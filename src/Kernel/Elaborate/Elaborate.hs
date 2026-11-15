@@ -252,7 +252,7 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
     throwError $ E.MakeError affineErrorList'
   liftIO $ mapM_ (reportTrace h Report.TermPhase "term" . weakenStmt) stmtList'
   mapM_ (detectCyclicTypes h) stmtList'
-  generatedStmtList <- liftIO $ reverse <$> readIORef (pendingSpecializationDefs h)
+  generatedStmtList <- liftIO $ reverse <$> readIORef (pendingInstanceDefs h)
   let stmtList'' = stmtList' ++ generatedStmtList
   typeObligationList <- liftIO $ reverse <$> readIORef (typeObligations h)
   obligationErrorList <- concat <$> mapM (checkTypeObligation h) typeObligationList
@@ -314,7 +314,7 @@ elaborateStmt h stmt = do
       usesEmbed <- liftIO $ S.member x <$> readIORef (embeddingDefs h)
       let traceEnabled = shouldTraceDefinition mDefKind || usesEmbed
       let allParams = impParams' ++ expParams' ++ map fst defaultParams'
-      (impParams'', defaultParams'', expParams'', codType'', e'') <- withFreshSpecializationTable h $ do
+      (impParams'', defaultParams'', expParams'', codType'', e'') <- withFreshInstanceTable h $ do
         e'' <-
           if not $ SK.isMacroStmtKind stmtKind
             then inlineDefinition h m traceEnabled allParams e'
@@ -1381,12 +1381,12 @@ elaborateWeakBinder h (m, k, x, t) = do
   t' <- elaborateType h t
   return (m, k, x, t')
 
-withFreshSpecializationTable :: Handle -> App a -> App a
-withFreshSpecializationTable h action = do
-  oldTable <- liftIO $ readIORef (specializationTable h)
-  liftIO $ writeIORef (specializationTable h) mempty
+withFreshInstanceTable :: Handle -> App a -> App a
+withFreshInstanceTable h action = do
+  oldTable <- liftIO $ readIORef (instanceTable h)
+  liftIO $ writeIORef (instanceTable h) mempty
   result <- action
-  liftIO $ writeIORef (specializationTable h) oldTable
+  liftIO $ writeIORef (instanceTable h) oldTable
   return result
 
 elaborateLet :: Handle -> (BinderF WT.WeakType, WT.WeakTerm) -> App (BinderF TM.Type, TM.Term)

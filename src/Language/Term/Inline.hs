@@ -452,7 +452,7 @@ inlineNormal h term = do
                   Just args -> do
                     (g, defInfo) <- registerLocalMeta h m identity attr impParams expParams defaultParams body
                     let DefInfo {defBody, codType} = defInfo
-                    asNormal <$> specializeLocalMeta h m g subType impArgs' (map fst params) defBody codType args
+                    asNormal <$> instantiateLocalMeta h m g subType impArgs' (map fst params) defBody codType args
                   Nothing ->
                     registerResidual h residual
               else do
@@ -478,8 +478,8 @@ inlineNormal h term = do
                     case mapM getGivenTerm params of
                       Just args -> do
                         Normal {normalTerm = _ :< tracedCall} <- registerResidual h residual
-                        let specializedCallTraceID = TraceSites.traceIDOf tracedCall
-                        asNormal <$> specializeMacro h m mUse specializedCallTraceID dd defKind subType impArgs' (map fst params) defBody codType args
+                        let instanceCallTraceID = TraceSites.traceIDOf tracedCall
+                        asNormal <$> instantiateMacro h m mUse instanceCallTraceID dd defKind subType impArgs' (map fst params) defBody codType args
                       Nothing ->
                         registerResidual h residual
                   _ -> do
@@ -501,7 +501,7 @@ inlineNormal h term = do
               reduceApplication Nothing defImpParams defExpParams defDefaultParams True $ \subType _ params ->
                 case mapM getGivenTerm params of
                   Just args ->
-                    asNormal <$> specializeLocalMeta h m dd subType impArgs' (map fst params) defBody codType args
+                    asNormal <$> instantiateLocalMeta h m dd subType impArgs' (map fst params) defBody codType args
                   Nothing ->
                     registerResidual h residual
         (_ :< TM.Prim (PV.Op op))
@@ -1094,25 +1094,25 @@ toFrameKind defKind = do
     DataIntro ->
       TermTrace.DataIntroFrame
 
-beginSpecialization :: Handle -> DD.DefiniteDescription -> [TM.Type] -> DD.DefiniteDescription -> App ()
-beginSpecialization h dd typeArgs specializedName = do
-  let entry = SpecializationEntry typeArgs specializedName
-  let Handle {specializationTable} = h
-  liftIO $ modifyIORef' specializationTable $ Map.insertWith (<>) dd [entry]
+beginInstance :: Handle -> DD.DefiniteDescription -> [TM.Type] -> DD.DefiniteDescription -> App ()
+beginInstance h dd typeArgs instanceName = do
+  let entry = InstanceEntry typeArgs instanceName
+  let Handle {instanceTable} = h
+  liftIO $ modifyIORef' instanceTable $ Map.insertWith (<>) dd [entry]
 
-completeSpecialization :: Handle -> Stmt.Stmt -> App ()
-completeSpecialization h stmt = do
-  let Handle {pendingSpecializationDefs} = h
-  liftIO $ modifyIORef' pendingSpecializationDefs (stmt :)
+completeInstance :: Handle -> Stmt.Stmt -> App ()
+completeInstance h stmt = do
+  let Handle {pendingInstanceDefs} = h
+  liftIO $ modifyIORef' pendingInstanceDefs (stmt :)
 
-lookupSpecialization :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe DD.DefiniteDescription)
-lookupSpecialization h dd typeArgs = do
-  let Handle {specializationTable} = h
-  table <- liftIO $ readIORef specializationTable
-  return $ specializationName <$> lookupSpecializationEntry typeArgs (Map.lookup dd table)
+lookupInstance :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe DD.DefiniteDescription)
+lookupInstance h dd typeArgs = do
+  let Handle {instanceTable} = h
+  table <- liftIO $ readIORef instanceTable
+  return $ instanceEntryName <$> lookupInstanceEntry typeArgs (Map.lookup dd table)
 
-lookupSpecializationEntry :: [TM.Type] -> Maybe [SpecializationEntry] -> Maybe SpecializationEntry
-lookupSpecializationEntry typeArgs =
+lookupInstanceEntry :: [TM.Type] -> Maybe [InstanceEntry] -> Maybe InstanceEntry
+lookupInstanceEntry typeArgs =
   go . fromMaybe []
   where
     go entries =
@@ -1120,7 +1120,7 @@ lookupSpecializationEntry typeArgs =
         [] ->
           Nothing
         entry : rest
-          | TermEq.eqTypes (specializationTypeArgs entry) typeArgs ->
+          | TermEq.eqTypes (instanceEntryTypeArgs entry) typeArgs ->
               Just entry
           | otherwise ->
               go rest
@@ -1157,15 +1157,15 @@ lookupTrope h m tropeName = do
     Nothing ->
       raiseCritical m $ "Unknown trope: `" <> DD.reify tropeName <> "`"
 
-createSpecializationName :: Handle -> DD.DefiniteDescription -> App DD.DefiniteDescription
-createSpecializationName h dd = do
+createInstanceName :: Handle -> DD.DefiniteDescription -> App DD.DefiniteDescription
+createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
   return $ DD.getKnotDD dd identity
 
-applySpecialization :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Term] -> TM.Term
-applySpecialization m traceID specializedName expArgsAll = do
+applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Term] -> TM.Term
+applyInstance m traceID instanceName expArgsAll = do
   let attr = AttrVG.new (Arity.fromInt $ length expArgsAll)
-  m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr specializedName) [] expArgsAll []
+  m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr instanceName) [] expArgsAll []
 
 withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
 withMacroHint h dd defKind hint action = do
@@ -1175,7 +1175,7 @@ withMacroHint h dd defKind hint action = do
   liftIO $ modifyIORef' macroCallStack (drop 1)
   return result
 
-specializeMacro ::
+instantiateMacro ::
   Handle ->
   Hint ->
   Hint ->
@@ -1189,30 +1189,30 @@ specializeMacro ::
   TM.Type ->
   [TM.Term] ->
   App TM.Term
-specializeMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
+instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
   mActiveDefineMeta <- lookupActiveDefineMeta h dd impArgs'
   case mActiveDefineMeta of
     Just activeDefineMeta -> do
       retargetTag h mUse activeDefineMeta
       let helperName = Stmt.defineMetaHelperName activeDefineMeta
-      mSpecializedName <- lookupSpecialization h helperName impArgs'
-      case mSpecializedName of
-        Just specializedName ->
-          return $ applySpecialization m callTraceID specializedName expArgsAll
+      mInstanceName <- lookupInstance h helperName impArgs'
+      case mInstanceName of
+        Just instanceName ->
+          return $ applyInstance m callTraceID instanceName expArgsAll
         Nothing -> do
           let expParams' = Stmt.defineMetaExpParams activeDefineMeta
           let body' = Stmt.defineMetaBody activeDefineMeta
           let codType' = Stmt.defineMetaCodType activeDefineMeta
-          specializeMacroBody h m callTraceID dd defKind helperName impArgs' IntMap.empty expParams' body' codType' expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind helperName impArgs' IntMap.empty expParams' body' codType' expArgsAll
     Nothing -> do
-      mSpecializedName <- lookupSpecialization h dd impArgs'
-      case mSpecializedName of
-        Just specializedName ->
-          return $ applySpecialization m callTraceID specializedName expArgsAll
+      mInstanceName <- lookupInstance h dd impArgs'
+      case mInstanceName of
+        Just instanceName ->
+          return $ applyInstance m callTraceID instanceName expArgsAll
         Nothing -> do
-          specializeMacroBody h m callTraceID dd defKind dd impArgs' subType expParams body codType expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind dd impArgs' subType expParams body codType expArgsAll
 
-specializeMacroBody ::
+instantiateMacroBody ::
   Handle ->
   Hint ->
   TraceID ->
@@ -1226,19 +1226,19 @@ specializeMacroBody ::
   TM.Type ->
   [TM.Term] ->
   App TM.Term
-specializeMacroBody h m callTraceID dd defKind specializationKey impArgs' subType expParams body codType expArgsAll = do
+instantiateMacroBody h m callTraceID dd defKind instancedName impArgs' subType expParams body codType expArgsAll = do
   let tracer = withMacroHint h dd defKind m
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
-  specializedName <- createSpecializationName h specializationKey
+  instanceName <- createInstanceName h instancedName
   codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-  beginSpecialization h specializationKey impArgs' specializedName
+  beginInstance h instancedName impArgs' instanceName
   let hDefineMeta = enterOpaqueDefineMetaBody h
   body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline hDefineMeta
-  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) specializedName [] expParams' [] codType' body''
-  completeSpecialization h stmt
-  return $ applySpecialization m callTraceID specializedName expArgsAll
+  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName [] expParams' [] codType' body''
+  completeInstance h stmt
+  return $ applyInstance m callTraceID instanceName expArgsAll
 
-specializeLocalMeta ::
+instantiateLocalMeta ::
   Handle ->
   Hint ->
   DD.DefiniteDescription ->
@@ -1249,7 +1249,7 @@ specializeLocalMeta ::
   TM.Type ->
   [TM.Term] ->
   App TM.Term
-specializeLocalMeta h m dd subType impArgs' expParams body codType expArgsAll = do
+instantiateLocalMeta h m dd subType impArgs' expParams body codType expArgsAll = do
   case lookupLocalMeta dd impArgs' (localMetaMemo h) of
     Just specSelfId ->
       return $ m :< TM.PiElim noTrace CC.normal (m :< TM.Var specSelfId) [] expArgsAll []

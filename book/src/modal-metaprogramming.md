@@ -6,7 +6,7 @@ Here, we'll see how to interact with the code type `'a`, which enables metaprogr
 
 - [Stages and the Code Modality](#stages-and-the-code-modality)
 - [Top-Level Meta Functions](#top-level-meta-functions)
-- [Custom Specializations](#custom-specializations)
+- [Custom Instances](#custom-instances)
 - [Compile-Time Primitives](#compile-time-primitives)
 - [More Tools for Code](#more-tools-for-code)
 
@@ -225,7 +225,7 @@ This is the same as:
 unquote {foo(quote {bar}, quote {baz})[width := quote {80}]}
 ```
 
-## Custom Specializations
+## Custom Instances
 
 A `trope` groups custom specializations of top-level `define-meta` functions:
 

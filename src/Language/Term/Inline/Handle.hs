@@ -1,11 +1,11 @@
 module Language.Term.Inline.Handle
   ( DefMap,
     TypeDefMap,
-    SpecializationTable,
+    InstanceTable,
     Handle (..),
     DefInfo (..),
     DefKind (..),
-    SpecializationEntry (..),
+    InstanceEntry (..),
     TropeMap,
     Normal (..),
     TropeDepth,
@@ -84,13 +84,13 @@ type TypeDefMap =
 type TropeMap =
   Map.HashMap DD.DefiniteDescription [Stmt.DefineMeta]
 
-data SpecializationEntry = SpecializationEntry
-  { specializationTypeArgs :: [TM.Type],
-    specializationName :: DD.DefiniteDescription
+data InstanceEntry = InstanceEntry
+  { instanceEntryTypeArgs :: [TM.Type],
+    instanceEntryName :: DD.DefiniteDescription
   }
 
-type SpecializationTable =
-  Map.HashMap DD.DefiniteDescription [SpecializationEntry]
+type InstanceTable =
+  Map.HashMap DD.DefiniteDescription [InstanceEntry]
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
@@ -104,8 +104,8 @@ data Handle = Handle
     inlineLimit :: Int,
     currentStepRef :: IORef Int,
     location :: Hint,
-    specializationTable :: IORef SpecializationTable,
-    pendingSpecializationDefs :: IORef [Stmt.Stmt],
+    instanceTable :: IORef InstanceTable,
+    pendingInstanceDefs :: IORef [Stmt.Stmt],
     traceEnabled :: Bool,
     macroCallStack :: IORef [(DD.DefiniteDescription, DefKind, Hint)],
     gensymHandle :: GensymHandle.Handle,

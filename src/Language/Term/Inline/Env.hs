@@ -23,8 +23,8 @@ data Env = Env
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
     inlineLimit :: Int,
-    specializationTable :: IORef SpecializationTable,
-    pendingSpecializationDefs :: IORef [Stmt.Stmt],
+    instanceTable :: IORef InstanceTable,
+    pendingInstanceDefs :: IORef [Stmt.Stmt],
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: Trace.Handle

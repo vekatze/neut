@@ -95,8 +95,8 @@ data Handle = Handle
     currentStep :: Int,
     varEnv :: BoundVarEnv,
     typeAliases :: IntMap.IntMap WT.WeakType,
-    specializationTable :: IORef InlineHandle.SpecializationTable,
-    pendingSpecializationDefs :: IORef [Stmt.Stmt],
+    instanceTable :: IORef InlineHandle.InstanceTable,
+    pendingInstanceDefs :: IORef [Stmt.Stmt],
     attributedTypeVars :: IORef (IntMap.IntMap (S.Set VK.TypeAttr)),
     typeObligations :: IORef [TypeObligation],
     embeddingDefs :: IORef (S.Set DD.DefiniteDescription),
@@ -129,8 +129,8 @@ new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..
   let varEnv = []
   let typeAliases = IntMap.empty
   let currentStep = 0
-  specializationTable <- newIORef mempty
-  pendingSpecializationDefs <- newIORef []
+  instanceTable <- newIORef mempty
+  pendingInstanceDefs <- newIORef []
   attributedTypeVars <- newIORef IntMap.empty
   typeObligations <- newIORef []
   embeddingDefs <- newIORef S.empty
@@ -167,8 +167,8 @@ inlineEnv h = do
         InlineEnv.dataHandle = dataHandle h,
         InlineEnv.optDataHandle = optDataHandle h,
         InlineEnv.inlineLimit = inlineLimit h,
-        InlineEnv.specializationTable = specializationTable h,
-        InlineEnv.pendingSpecializationDefs = pendingSpecializationDefs h,
+        InlineEnv.instanceTable = instanceTable h,
+        InlineEnv.pendingInstanceDefs = pendingInstanceDefs h,
         InlineEnv.mainModule = mainModule,
         InlineEnv.modulePathMap = modulePathMap h,
         InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h)
