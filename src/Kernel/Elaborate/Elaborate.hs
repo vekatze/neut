@@ -1182,14 +1182,23 @@ strictify' h m unwrapped t = do
       return BLT.Pointer
     _ :< TM.Data _ dataName []
       | S.notMember dataName unwrapped -> do
-          consInfoList <- DI.consInfoList <$> Data.lookupOrCritical (dataHandle h) m dataName
-          case consInfoList of
-            [DI.ConsInfo {DI.consParams = [(_, _, _, arg)]}] ->
-              strictify' h m (S.insert dataName unwrapped) (weakenType arg)
-            _ ->
+          unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
+          case unaryFieldTypeOrNone of
+            Just fieldType ->
+              strictify' h m (S.insert dataName unwrapped) (weakenType fieldType)
+            Nothing ->
               raiseNonStrictType m (weakenType t')
     _ :< _ ->
       raiseNonStrictType m (weakenType t')
+
+lookupUnaryFieldType :: Handle -> Hint -> DD.DefiniteDescription -> App (Maybe TM.Type)
+lookupUnaryFieldType h m dataName = do
+  representation <- liftIO $ OptimizableData.lookup (optDataHandle h) dataName
+  case representation of
+    Just OD.Unary ->
+      Just <$> specializeUnaryDataType h m dataName []
+    _ ->
+      return Nothing
 
 foreignPrimTypes :: [PT.PrimType]
 foreignPrimTypes =
@@ -1288,11 +1297,11 @@ strictifyDecimalType' h m unwrapped x t = do
       return (size, t')
     _ :< TM.Data _ dataName []
       | S.notMember dataName unwrapped -> do
-          consInfoList <- DI.consInfoList <$> Data.lookupOrCritical (dataHandle h) m dataName
-          case consInfoList of
-            [DI.ConsInfo {DI.consParams = [(_, _, _, arg)]}] ->
-              strictifyDecimalType' h m (S.insert dataName unwrapped) x (weakenType arg)
-            _ ->
+          unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
+          case unaryFieldTypeOrNone of
+            Just fieldType ->
+              strictifyDecimalType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
+            Nothing ->
               raiseNonDecimalType m x (weakenType t')
     _ :< _ ->
       raiseNonDecimalType m x (weakenType t')
@@ -1309,11 +1318,11 @@ strictifyFloatType' h m unwrapped x t = do
       return (size, t')
     _ :< TM.Data _ dataName []
       | S.notMember dataName unwrapped -> do
-          consInfoList <- DI.consInfoList <$> Data.lookupOrCritical (dataHandle h) m dataName
-          case consInfoList of
-            [DI.ConsInfo {DI.consParams = [(_, _, _, arg)]}] ->
-              strictifyFloatType' h m (S.insert dataName unwrapped) x (weakenType arg)
-            _ ->
+          unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
+          case unaryFieldTypeOrNone of
+            Just fieldType ->
+              strictifyFloatType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
+            Nothing ->
               raiseNonFloatType m x (weakenType t')
     _ :< _ ->
       raiseNonFloatType m x (weakenType t')

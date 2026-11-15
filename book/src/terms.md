@@ -403,7 +403,9 @@ The type of an integer is unknown in itself. It must be inferred to be one of th
 - `int32`
 - `int64`
 
-It can also be inferred as an ADT with no type parameters and exactly one constructor with one field, as long as tracing back from that type eventually reaches an integer type. For example, given
+An integer literal may also have an ADT type if the ADT has no type parameters and its only constructor has one field and no type variables. The field type must be an integer type or an ADT that satisfies the same rule.
+
+For example, given
 
 ```neut
 data inner {
@@ -415,7 +417,7 @@ data wrapper {
 }
 ```
 
-Then `42: wrapper` holds.
+the literal `42` can have type `wrapper`.
 
 As in LLVM, the value of a literal is its remainder modulo `2^N`, where `intN` is the integer type that is reached. Integer types are signless, so `-1: int8` and `255: int8` are the same value, and `256: int8` is `0`.
 
@@ -491,7 +493,9 @@ The type of a float is unknown in itself. It must be inferred to be one of the f
 - `float32`
 - `float64`
 
-It can also be inferred as an ADT with no type parameters and exactly one constructor with one field, as long as tracing back from that type eventually reaches a float type. For example, given
+A float literal may also have an ADT type if the ADT has no type parameters and its only constructor has one field and no type variables. The field type must be a float type or an ADT that satisfies the same rule.
+
+For example, given
 
 ```neut
 data inner {
@@ -503,7 +507,7 @@ data wrapper {
 }
 ```
 
-Then `3.14: wrapper` holds.
+the literal `3.14` can have type `wrapper`.
 
 ### Note
 
