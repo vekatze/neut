@@ -1459,9 +1459,10 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
   (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
   body' <- discern h''' body
-  ensureLayerClosedness m h''' body'
   let isDestPassing = RT.isDestPassing geist
-  return $ m :< WT.PiIntro (AttrL.normal' name isDestPassing lamID codType') impParams' expParams' defaultParams' body'
+  let lam = m :< WT.PiIntro (AttrL.normal' name isDestPassing lamID codType') impParams' expParams' defaultParams' body'
+  ensureLayerClosedness m h lam
+  return lam
 
 discernLet ::
   H.Handle ->
@@ -1566,9 +1567,9 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let hBody = H.withSymbolOwner hSelf self name
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  ensureLayerClosedness m hBody body'
   let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (mx, VK.normal, self, codType'), identity = lamID}
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
+  ensureLayerClosedness m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
   hCont <- extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
