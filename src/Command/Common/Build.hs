@@ -491,15 +491,19 @@ getForeignClangCommand loggerHandle platformHandle = do
 
 discardStaleBuildDir :: Handle -> Target -> M.Module -> App ()
 discardStaleBuildDir h target baseModule = do
-  recordPath <- Path.getExpandedClangOptionPath (Global.pathHandle (globalHandle h)) target baseModule
+  let pathHandle = Global.pathHandle (globalHandle h)
+  recordPath <- Path.getExpandedClangOptionPath pathHandle target baseModule
   let expandedClangOption = showExpandedClangOption target
   recordExists <- doesFileExist recordPath
   recordedClangOption <- if recordExists then Just <$> readTextFromPath recordPath else return Nothing
   when (recordedClangOption /= Just expandedClangOption) $ do
-    buildDir <- Path.getBuildDir (Global.pathHandle (globalHandle h)) target baseModule
-    reportDebug h "The expansion of the clang options changed; discarding the build directory"
-    ignoringAbsence $ removeDirRecur buildDir
-    ensureDir buildDir
+    reportDebug h "The expansion of the clang options changed; discarding the build directories"
+    unravelHandle <- liftIO $ Unravel.new (globalHandle h)
+    moduleList <- Unravel.unravelModule unravelHandle baseModule
+    forM_ moduleList $ \someModule -> do
+      buildDir <- Path.getBuildDir pathHandle target someModule
+      ignoringAbsence $ removeDirRecur buildDir
+    Path.getBuildDir pathHandle target baseModule >>= ensureDir
     liftIO $ writeText recordPath expandedClangOption
 
 showExpandedClangOption :: Target -> T.Text

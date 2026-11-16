@@ -145,7 +145,7 @@ Adding an element to `build-option` is the same as adding the element to both `c
 
 In `build-option`, you can use environment variables and shell interpolations.
 
-The options are expanded every time the target is built. If the expansion differs from the one of the previous build, the artifacts of the target are discarded and built again.
+The compiler expands these options on each build. If the expansion changes, the compiler rebuilds the target and the dependencies used by the build.
 
 The field `build-option` is optional. The default value of `build-option` is `[]`.
 
