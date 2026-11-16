@@ -289,10 +289,15 @@ elaborateStmt h stmt = do
       codType' <- elaborateType h codType
       let mDefKind = stmtKindToDefKind stmtKind defaultParams'
       e' <- elaborate' h e
+      let allParams = impParams' ++ expParams' ++ map fst defaultParams'
+      let inlineDefaultValue value =
+            if SK.isMacroStmtKind stmtKind
+              then return value
+              else inlineDefinition h m True allParams value
       case mDefKind of
         Just InlineHandle.NoInline -> do
           defaultParamsForSelf <- forM defaultParams' $ \(binder, value) -> do
-            value' <- inline h m value
+            value' <- inlineDefaultValue value
             return (binder, value')
           liftIO $
             Definition.insert'
@@ -313,7 +318,6 @@ elaborateStmt h stmt = do
         EnsureAffinity.ensureAffinity affHandle $ m :< TM.PiIntro dummyAttr impParams' expParams' defaultParams' e'
       usesEmbed <- liftIO $ S.member x <$> readIORef (embeddingDefs h)
       let traceEnabled = shouldTraceDefinition mDefKind || usesEmbed
-      let allParams = impParams' ++ expParams' ++ map fst defaultParams'
       (impParams'', defaultParams'', expParams'', codType'', e'') <- withFreshInstanceTable h $ do
         e'' <-
           if not $ SK.isMacroStmtKind stmtKind
@@ -322,7 +326,7 @@ elaborateStmt h stmt = do
         impParams'' <- mapM (inlineBinder h) impParams'
         defaultParams'' <- forM defaultParams' $ \(binder, value) -> do
           binder' <- inlineBinder h binder
-          value' <- inline h m value
+          value' <- inlineDefaultValue value
           return (binder', value')
         expParams'' <- mapM (inlineBinder h) expParams'
         codType'' <- inlineType h m codType'

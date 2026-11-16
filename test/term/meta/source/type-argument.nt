@@ -1,5 +1,7 @@
 import {
   core::int.io {print-int-line},
+  core::list {length},
+  core::type-value {Opaque},
 }
 
 alias _wrapped(a) {
@@ -27,7 +29,73 @@ inline-meta _local-meta-keys() -> 'int {
   sum{b := one(), a := sum{a := one(), b := one()}}
 }
 
+define-meta _duplicate<a>(!x: 'a) -> 'pair(a, a) {
+  quote {Pair(unquote {x}, unquote {x})}
+}
+
+define-meta _describe<a>() -> 'int {
+  match magic inspect-type(a) {
+  | Opaque =>
+    quote {100}
+  | _ =>
+    quote {1}
+  }
+}
+
+define-meta _count-down<a>(n: 'int) -> 'int {
+  quote {
+    if eq-int(unquote {n}, 0) {
+      unquote {_describe<list(a)>()}
+    } else {
+      unquote {_count-down<a>(quote {sub-int(unquote {n}, 1)})}
+    }
+  }
+}
+
+define _duplicate-generic<a>(x: a) -> pair(a, a) {
+  _duplicate::(x)
+}
+
+define _describe-generic<a>(x: a) -> int {
+  let _ = x;
+  add-int(unquote {_describe<a>()}, unquote {_count-down<a>(quote {3})})
+}
+
+define _describe-unpacked(t: type) -> int {
+  unpack-type b = t;
+  unquote {_describe<b>()}
+}
+
+define _describe-default<a>(x: a)[tag: int := unquote {_describe<a>()}] -> int {
+  let _ = x;
+  tag
+}
+
+inline _describe-default-inline<a>(x: a)[tag: int := unquote {_describe<a>()}] -> int {
+  let _ = x;
+  tag
+}
+
+inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := _describe<a>()] -> 'int {
+  quote {
+    let _ = unquote {x};
+    unquote {tag}
+  }
+}
+
 define report() -> unit {
   print-int-line(_is-list-of-int::());
   print-int-line(_local-meta-keys::());
+  let zs: list(int) = List::[1, 2, 3];
+  let Pair(xs, ys) = _duplicate-generic(zs);
+  let n on xs = length(xs);
+  let k on ys = length(ys);
+  let _ = xs;
+  let _ = ys;
+  print-int-line(add-int(n, k));
+  print-int-line(_describe-generic(True));
+  print-int-line(_describe-unpacked(pack-type {int}));
+  print-int-line(_describe-default(True));
+  print-int-line(_describe-default-inline(True));
+  print-int-line(_describe-default-meta::(True));
 }

@@ -568,7 +568,7 @@ inlineNormal h term = do
           expand (withTypeValues [(x, ty)] h) e2
         _ -> do
           (x', h') <- enterTypeBinder h x
-          e2' <- inline' h' e2
+          e2' <- inline' (withTypedIdents [(x', mx :< TM.Tau)] h') e2
           registerResidual h $ m :< TM.TauElim traceID (mx, k, x') e1' e2'
     m :< TM.Let mxt@(_, _, x, _) e1 e2 -> do
       e1' <- inlineNormal h e1
@@ -921,7 +921,7 @@ inlineCase h decisionCase = do
       dataTerms' <- mapM (inlineType' h) dataTerms
       dataTypes' <- mapM (inlineType' h) dataTypes
       (consImpBinders', hImp) <- inlineTypeParams h consImpBinders
-      (consBinders', hArgs) <- inlineTermBinders hImp consBinders
+      (consBinders', hArgs) <- inlineTermBinders (withBinders consImpBinders' hImp) consBinders
       cont' <- inlineDecisionTree (withBinders consBinders' hArgs) cont
       return $
         DT.ConsCase
@@ -1162,10 +1162,38 @@ createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
   return $ DD.getInstanceDD (instanceOwner h) dd identity
 
-applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Term] -> TM.Term
-applyInstance m traceID instanceName expArgsAll = do
+applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Type] -> [TM.Term] -> TM.Term
+applyInstance m traceID instanceName impArgs' expArgsAll = do
   let attr = AttrVG.new (Arity.fromInt $ length expArgsAll)
-  m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr instanceName) [] expArgsAll []
+  let typeArgs = map (\x -> m :< TM.TVar x) $ getCallerTypeVars impArgs'
+  m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr instanceName) typeArgs expArgsAll []
+
+getCallerTypeVars :: [TM.Type] -> [Ident]
+getCallerTypeVars impArgs' =
+  S.toList $ foldMap TM.freeVarsType impArgs'
+
+generalizeOverCallerTypeVars ::
+  Handle ->
+  Hint ->
+  [TM.Type] ->
+  [BinderF TM.Type] ->
+  TM.Type ->
+  TM.Term ->
+  App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
+generalizeOverCallerTypeVars h m impArgs' expParams codType body = do
+  let typeVars = getCallerTypeVars impArgs'
+  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
+  kinds <- forM typeVars $ \x -> do
+    case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
+      Just kind ->
+        return kind
+      Nothing ->
+        raiseCritical m $ "The kind of the type variable `" <> Ident.toText' x <> "` is unknown"
+  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
+  (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
+  codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
+  let impParams = zipWith (\x' kind -> (m, VK.normal, x', kind)) freshTypeVars kinds
+  return (impParams, expParams', codType', body')
 
 withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
 withMacroHint h dd defKind hint action = do
@@ -1198,7 +1226,7 @@ instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body
       mInstanceName <- lookupInstance h helperName impArgs'
       case mInstanceName of
         Just instanceName ->
-          return $ applyInstance m callTraceID instanceName expArgsAll
+          return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
         Nothing -> do
           let expParams' = Stmt.defineMetaExpParams activeDefineMeta
           let body' = Stmt.defineMetaBody activeDefineMeta
@@ -1208,7 +1236,7 @@ instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body
       mInstanceName <- lookupInstance h dd impArgs'
       case mInstanceName of
         Just instanceName ->
-          return $ applyInstance m callTraceID instanceName expArgsAll
+          return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
         Nothing -> do
           instantiateMacroBody h m callTraceID dd defKind dd impArgs' subType expParams body codType expArgsAll
 
@@ -1234,9 +1262,10 @@ instantiateMacroBody h m callTraceID dd defKind instancedName impArgs' subType e
   beginInstance h instancedName impArgs' instanceName
   let hDefineMeta = enterOpaqueDefineMetaBody h
   body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline hDefineMeta
-  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName [] expParams' [] codType' body''
+  (impParams, expParams'', codType'', body''') <- generalizeOverCallerTypeVars h m impArgs' expParams' codType' body''
+  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName impParams expParams'' [] codType'' body'''
   completeInstance h stmt
-  return $ applyInstance m callTraceID instanceName expArgsAll
+  return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
 
 instantiateLocalMeta ::
   Handle ->
