@@ -1,5 +1,6 @@
 import {
   core::debug {assert},
+  this::main {other-tag},
 }
 
 define arch-tag() -> int {
@@ -52,7 +53,8 @@ define check-introspect() -> unit {
   } else {
     eq-int(o, 20)
   });
-  assert("introspect in a type", eq-int(widen(7), 7))
+  assert("introspect in a type", eq-int(widen(7), 7));
+  assert("import from the main file of another target", eq-int(other-tag(), 30))
 }
 
 define main() -> unit {
