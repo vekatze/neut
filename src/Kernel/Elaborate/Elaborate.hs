@@ -1502,6 +1502,7 @@ elaborateDecisionTree h ctx mOrig m tree =
             raiseLiteralNonExhaustivePatternMatching m
           fallbackClause' <- elaborateDecisionTree h ctx mOrig m fallbackClause
           clauseList' <- mapM (elaborateClause h mOrig cursor cursorType' ctx) clauseList
+          ensureDistinctLiteralValues cursorType' $ zip clauseList clauseList'
           return $ DT.Switch (cursor, cursorType') (fallbackClause', clauseList')
         ConsSwitch consList -> do
           let activeConsList = DT.getConstructors clauseList
@@ -1566,6 +1567,35 @@ raiseNonStrictType m t = do
   raiseError m $
     "Expected:\n  an integer, a float, or a pointer\nFound:\n  "
       <> toTextTypeInMessage t
+
+ensureDistinctLiteralValues :: TM.Type -> [(DT.Case WT.WeakType WT.WeakTerm, DT.Case TM.Type TM.Term)] -> App ()
+ensureDistinctLiteralValues cursorType clausePairs = do
+  let literalPairs = [(mPat, written, value) | (DT.LiteralCase mPat written _, DT.LiteralCase _ value _) <- clausePairs]
+  let go seen pairs =
+        case pairs of
+          [] ->
+            return ()
+          (mPat, written, value) : rest ->
+            case lookup value seen of
+              Just earlier ->
+                raiseError mPat $
+                  "The literal `"
+                    <> showLiteral written
+                    <> "` is the same value as the literal `"
+                    <> showLiteral earlier
+                    <> "` at the type "
+                    <> toTextType (weakenType cursorType)
+              Nothing ->
+                go ((value, written) : seen) rest
+  go [] literalPairs
+
+showLiteral :: LI.Literal -> T.Text
+showLiteral literal =
+  case literal of
+    LI.Int i ->
+      T.pack (show i)
+    LI.Rune r ->
+      T.pack (show r)
 
 normalizeLiteralPattern :: Handle -> Hint -> TM.Type -> LI.Literal -> App LI.Literal
 normalizeLiteralPattern h m cursorType literal =
