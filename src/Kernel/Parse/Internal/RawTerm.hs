@@ -27,7 +27,7 @@ module Kernel.Parse.Internal.RawTerm
     parseDefaultParams,
     keyword,
     baseName,
-    ensureParamLinearity,
+    ensureDistinctBinderNames,
   )
 where
 
@@ -377,6 +377,7 @@ rawTypePi h = do
   impParams <- parseImplicitParams h
   expParams <- seriesParen $ binderOrType h SourceAdmissible
   defaultParams <- parseDefaultTypeParams h
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract (fst expParams) ++ SE.extract (fst defaultParams)
   (isDestPassing, cArrow) <- parseCodArrow ArrowObject
   let piKind = if isDestPassing then RT.PiDestPass else RT.PiNormal
   (cod, c) <- rawType h
@@ -389,7 +390,7 @@ rawTermLambda h = do
   impParams <- parseImplicitParams h
   expParams@(expSeries, _) <- seriesParen $ preBinder h SourceAdmissible
   defaultParams <- parseDefaultParams h
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   cod <- liftIO $ RT.createTypeHole (gensymHandle h) m
   (isDestPassing, cArrow) <- parseLambdaArrow
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
@@ -733,7 +734,7 @@ parseGeistWith arrowMode mode h nameParser = do
   defaultParams <- case mode of
     ParseDefaultParams -> parseDefaultParams h
     NoDefaultParams -> return RT.emptyDefaultParams
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
   return (RT.RawGeist {loc, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
@@ -749,7 +750,7 @@ parseAliasGeist h nameParser = do
           return (False, expDomParamList),
         return (True, (SE.emptySeries (Just SE.Paren) SE.Comma, []))
       ]
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries
   m <- getCurrentHint
   let cod = m :< RT.Tau
   let isDestPassing = False
@@ -808,6 +809,7 @@ parseConstantGeist h nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams)
   let isConstLike = True
   c2 <- delimiter ":"
   (cod, c) <- rawType h
@@ -902,8 +904,12 @@ unsafeTypeAttrMark =
     c <- keyword (VK.reifyUnsafeAttr attr)
     return (attr, c)
 
-ensureParamLinearity :: S.Set RawIdent -> [(Hint, RawIdent)] -> App ()
-ensureParamLinearity foundVarSet vs =
+ensureDistinctBinderNames :: [RawBinder a] -> App ()
+ensureDistinctBinderNames binders =
+  ensureDistinctNames S.empty $ map (\(m, _, x, _, _, _) -> (m, x)) binders
+
+ensureDistinctNames :: S.Set RawIdent -> [(Hint, RawIdent)] -> App ()
+ensureDistinctNames foundVarSet vs =
   case vs of
     [] ->
       return ()
@@ -911,7 +917,7 @@ ensureParamLinearity foundVarSet vs =
       | S.member name foundVarSet ->
           raiseError m $ "Found a non-linear occurrence of `" <> name <> "`."
       | otherwise ->
-          ensureParamLinearity (S.insert name foundVarSet) rest
+          ensureDistinctNames (S.insert name foundVarSet) rest
 
 parseDefInfoCod :: ArrowMode -> Handle -> Parser (Bool, C, (RT.RawType, C))
 parseDefInfoCod arrowMode h = do

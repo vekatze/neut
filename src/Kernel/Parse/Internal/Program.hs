@@ -12,7 +12,6 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Trans
 import Data.Either (lefts, rights)
-import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
 import Language.Common.BaseName qualified as BN
@@ -317,6 +316,11 @@ parseData h = do
   (dataName, c2) <- baseName
   dataParamsOrNone <- parseDataParams h
   (consSeries, loc, c) <- seriesBraceList' $ parseDefineDataClause h
+  let dataBinders = maybe [] (SE.extract . fst) dataParamsOrNone
+  lift $ ensureDistinctBinderNames dataBinders
+  forM_ (SE.extract consSeries) $ \consInfo -> do
+    let fieldBinders = maybe [] (map snd . SE.extract) (expParams consInfo)
+    lift $ ensureDistinctBinderNames $ dataBinders ++ SE.extract (impParams consInfo) ++ fieldBinders
   return (RawStmtDefineData c1 m (dataName, c2) dataParamsOrNone consSeries loc, c)
 
 parseTrope :: Handle -> Parser (RawStmt, C)
@@ -352,6 +356,7 @@ parseDefineMeta h = do
   target <- interpretName mTarget targetText
   targetArgs <- seriesAngle $ rawType h
   expParams <- seriesParen $ mandatoryBinder h SourceAdmissible
+  lift $ ensureDistinctBinderNames $ SE.extract (fst expParams)
   (_, cArrow, cod) <- parseDefInfoCod ArrowMeta h
   (c2, ((body, _), loc, c)) <- betweenBrace' $ rawExpr h
   return
@@ -437,6 +442,7 @@ parseNominalData h = do
   (name, c1) <- baseName
   paramsOrNone <- parseDataParams h
   let expParams = maybe RT.emptyParams id paramsOrNone
+  lift $ ensureDistinctBinderNames $ SE.extract (fst expParams)
   let isConstLike = maybe True (const False) paramsOrNone
   let geist =
         RT.RawGeist
@@ -466,8 +472,6 @@ parseDefineDataClause h = do
     lift $ raiseError loc "The name of a constructor must be capitalized"
   (impParams, cImpArgs) <- parseImplicitParams h
   (expParams, endLoc, c2) <- parseConsParams h
-  forM_ expParams $ \fields ->
-    lift $ ensureParamLinearity S.empty $ map (\(_, (mx, _, x, _, _, _)) -> (mx, x)) $ SE.extract fields
   return (RawConsInfo {loc, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
 
 parseConsParams :: Handle -> Parser (Maybe (SE.Series (FieldHint, RawBinder RT.RawType)), Loc, C)

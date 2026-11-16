@@ -301,6 +301,8 @@ define use-func-with-implicit-arg() -> int {
 }
 ```
 
+The implicit, ordinary, and default parameters of a function must have distinct names.
+
 A function with the same name can't be defined in the same file.
 
 Statements are order-sensitive as in F#. Thus, the following code results in an error:
@@ -684,6 +686,8 @@ define use-tagged(x: tagged(bool)) -> int {
 In this pattern, `t` names `bool` and `a` names the hidden type of `value`. The name `a` is in scope only within the clause.
 
 Constructor type variables can carry attributes, as in `| Held<actual a>(value: a)`.
+
+Within a constructor declaration, the data type parameters, constructor type variables, and fields must have distinct names.
 
 For an ADT to be [actual](./terms.md#lift), every constructor type variable must be declared `actual`.
 
