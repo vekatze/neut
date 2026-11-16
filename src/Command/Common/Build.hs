@@ -187,7 +187,6 @@ buildTarget h (M.MainModule baseModule) target = do
         ct
         (_shouldSkipLink h)
         didPerformForeignCompilation
-        resultArtifactTime
         moduleForeignList
         transitiveLinkOption
         liveSeq

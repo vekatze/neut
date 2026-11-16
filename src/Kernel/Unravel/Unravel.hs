@@ -96,8 +96,7 @@ data Handle = Handle
   }
 
 data Result = Result
-  { resultArtifactTime :: A.ArtifactTime,
-    resultSourceList :: [Source.Source],
+  { resultSourceList :: [Source.Source],
     resultLiveSourceSet :: S.Set (Path Abs File)
   }
 
@@ -163,12 +162,12 @@ unravel' :: Handle -> Target -> Module -> Source.Source -> App Result
 unravel' h t baseModule source = do
   registerShiftMap h
   prefetchSources h t [source]
-  (artifactTime, sourceSeq) <- unravel'' h t source
+  (_, sourceSeq) <- unravel'' h t source
   let sourceList = toList sourceSeq
   forM_ sourceSeq Source.ensureSourceExistence
   reportResolvedSources h sourceList
   liveSourceSet <- checkCapabilities h t baseModule [source]
-  return $ Result artifactTime sourceList liveSourceSet
+  return $ Result sourceList liveSourceSet
 
 reportResolvedSources ::
   Handle ->
@@ -471,13 +470,11 @@ unravelFoundational h t baseModule = do
   children <- Module.getAllSourceInModule baseModule
   children' <- mapM (STL.shiftToLatest shiftToLatestHandle) children
   prefetchSources h t children'
-  (artifactTimeList, seqList) <- mapAndUnzipM (unravel'' h t) children'
-  baseArtifactTime <- liftIO $ A.inject <$> getCurrentTime
-  let artifactTime = getArtifactTime artifactTimeList artifactTimeList baseArtifactTime
+  seqList <- mapM (fmap snd . unravel'' h t) children'
   let sourceList = toList $ foldl' (><) Seq.empty seqList
   reportResolvedSources h sourceList
   liveSourceSet <- checkCapabilities h t baseModule children'
-  return $ Result artifactTime sourceList liveSourceSet
+  return $ Result sourceList liveSourceSet
 
 getArtifactTime :: [A.ArtifactTime] -> [A.ArtifactTime] -> A.ArtifactTime -> A.ArtifactTime
 getArtifactTime artifactTimeList liveArtifactTimeList artifactTime = do
