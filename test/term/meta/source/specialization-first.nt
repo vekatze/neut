@@ -1,0 +1,7 @@
+import {
+  this::specialization {tag},
+}
+
+define get-first() -> int {
+  tag::(add-int(1, 0))
+}

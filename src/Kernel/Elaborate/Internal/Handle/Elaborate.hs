@@ -35,6 +35,7 @@ import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Type qualified as Type
+import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module (Module (moduleInlineLimit))
 import Kernel.Common.Source
@@ -53,6 +54,7 @@ import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.Term.Inline qualified as Inline
 import Language.Term.Inline.Env qualified as InlineEnv
@@ -90,6 +92,7 @@ data Handle = Handle
     weakTypeHandle :: WeakType.Handle,
     optDataHandle :: OptimizableData.Handle,
     currentSource :: Source,
+    currentGlobalLocator :: SGL.StrictGlobalLocator,
     cacheTimeStamp :: UTCTime,
     inlineLimit :: Int,
     currentStep :: Int,
@@ -135,6 +138,7 @@ new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..
   typeObligations <- newIORef []
   embeddingDefs <- newIORef S.empty
   let currentDefinition = Nothing
+  let currentGlobalLocator = Locator.getCurrentGlobalLocator locatorHandle
   return $ Handle {..}
 
 ensureUnfoldingBudget :: Handle -> Hint -> Int -> App ()
@@ -169,6 +173,7 @@ inlineEnv h = do
         InlineEnv.inlineLimit = inlineLimit h,
         InlineEnv.instanceTable = instanceTable h,
         InlineEnv.pendingInstanceDefs = pendingInstanceDefs h,
+        InlineEnv.instanceOwner = currentGlobalLocator h,
         InlineEnv.mainModule = mainModule,
         InlineEnv.modulePathMap = modulePathMap h,
         InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h)

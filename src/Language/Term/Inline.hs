@@ -1160,7 +1160,7 @@ lookupTrope h m tropeName = do
 createInstanceName :: Handle -> DD.DefiniteDescription -> App DD.DefiniteDescription
 createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
-  return $ DD.getKnotDD dd identity
+  return $ DD.getInstanceDD (instanceOwner h) dd identity
 
 applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Term] -> TM.Term
 applyInstance m traceID instanceName expArgsAll = do

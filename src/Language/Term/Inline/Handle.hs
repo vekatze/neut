@@ -29,6 +29,7 @@ import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident (Ident)
+import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
@@ -106,6 +107,7 @@ data Handle = Handle
     location :: Hint,
     instanceTable :: IORef InstanceTable,
     pendingInstanceDefs :: IORef [Stmt.Stmt],
+    instanceOwner :: SGL.StrictGlobalLocator,
     traceEnabled :: Bool,
     macroCallStack :: IORef [(DD.DefiniteDescription, DefKind, Hint)],
     gensymHandle :: GensymHandle.Handle,

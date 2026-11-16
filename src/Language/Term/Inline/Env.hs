@@ -10,6 +10,7 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Term.Inline.Handle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Trace qualified as Trace
@@ -25,6 +26,7 @@ data Env = Env
     inlineLimit :: Int,
     instanceTable :: IORef InstanceTable,
     pendingInstanceDefs :: IORef [Stmt.Stmt],
+    instanceOwner :: SGL.StrictGlobalLocator,
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: Trace.Handle

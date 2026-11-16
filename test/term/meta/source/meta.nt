@@ -2,6 +2,8 @@ import {
   core::int.io {print-int-line},
   this::free-variables,
   this::other,
+  this::specialization-first,
+  this::specialization-second,
   this::type-argument,
 }
 
@@ -47,6 +49,8 @@ define main() -> unit {
   this::free-variables::report();
   this::type-argument::report();
   this::other::report-default-origin();
+  print-int-line(this::specialization-first::get-first());
+  print-int-line(this::specialization-second::get-second());
 }
 
 define zen() -> unit {
