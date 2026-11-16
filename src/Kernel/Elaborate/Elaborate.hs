@@ -513,6 +513,8 @@ obligationErrorMessage attr site message =
       "A parameter declared `" <> VK.reifyAttr attr <> "` cannot be instantiated with " <> message <> "."
     LiftTarget ->
       "`lift` cannot be used on " <> message <> "."
+    PromoteTarget ->
+      "`promote` cannot be used on " <> message <> "."
     InlineField ->
       "An inline field cannot have " <> message <> "."
 

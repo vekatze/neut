@@ -316,23 +316,18 @@ the compiler can generate integer equality specialized to `int`, rather than a g
 Sometimes you want to embed a compile-time calculation result into code without changing the current stage. For this, Neut provides `promote`:
 
 ```neut
-define-meta make-message<a>() -> 'unit {
+import {
+  core::string {from-text},
+}
+
+inline-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
-    print(from-text(unquote {promote {t}}));
-    Unit
+    print(from-text(unquote {promote {t}}))
   }
 }
 ```
 
-`promote` is a variant of `quote`. The difference lies in the fact that `promote` doesn't shift stages:
+Here, `magic show-type(a)` runs at compile time. The generated code prints its result.
 
-```neut
-// stage n
-promote {
-  // stage n
-  ..
-}
-```
-
-`promote` is useful when a compile-time primitive returns a value that should later appear in runtime code.
+The operand of `promote` must have an [actual type](./terms.md#lift).

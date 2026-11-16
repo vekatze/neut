@@ -114,6 +114,7 @@ data ObligationSite
   | Destination
   | Instantiation
   | LiftTarget
+  | PromoteTarget
   | InlineField
 
 data TypeObligation

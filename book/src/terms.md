@@ -2440,11 +2440,14 @@ You can use `promote` to create code without changing stages.
 ### Example
 
 ```neut
-define-meta make-message<a>() -> 'unit {
+import {
+  core::string {from-text},
+}
+
+inline-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
-    print(from-text(unquote {promote {t}}));
-    Unit
+    print(from-text(unquote {promote {t}}))
   }
 }
 ```
@@ -2465,9 +2468,12 @@ promote {
 
 ```neut
 Γ ⊢ⁱ e: a
+(a is an "actual" type)
 --------------------
 Γ ⊢ⁱ promote {e}: 'a
 ```
+
+See [`lift`](#lift) for the definition of actual types.
 
 ### Note
 
