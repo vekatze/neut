@@ -95,6 +95,7 @@ import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.ModuleID qualified as MID
+import Language.Common.NominalTag (isMetaTag)
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimNumSize
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
@@ -151,11 +152,27 @@ saveLocationTree h t = do
 analyzeStmtList :: Handle -> [WeakStmt] -> App [WeakStmt]
 analyzeStmtList h stmtList = do
   requireBranchAgreement h
+  let nominalNames = S.fromList [G.name geist | WeakStmtNominal _ geistList <- stmtList, (_, geist) <- geistList]
   forM stmtList $ \stmt -> do
     liftIO $ reportTrace h Report.PreTermPhase "preterm" stmt
     stmt' <- Infer.inferStmt h stmt
+    when (any (`S.member` nominalNames) (getDefinedNames stmt')) $
+      void $
+        Unify.unifyCurrentConstraints h
     register h $ makeWeakRegistration stmt'
     return stmt'
+
+getDefinedNames :: WeakStmt -> [DD.DefiniteDescription]
+getDefinedNames stmt =
+  case stmt of
+    WeakStmtDefineTerm _ _ _ name _ _ _ _ _ ->
+      [name]
+    WeakStmtDefineType _ _ _ name _ _ _ _ _ ->
+      [name]
+    WeakStmtDefineResource _ name _ _ _ _ _ ->
+      [name]
+    _ ->
+      []
 
 requireBranchAgreement :: Handle -> App ()
 requireBranchAgreement h = do
@@ -397,6 +414,10 @@ elaborateStmt h stmt = do
     WeakStmtVariadic kind m dd -> do
       return ([StmtVariadic kind (SavedHint m) dd], [])
     WeakStmtNominal _ geistList -> do
+      forM_ geistList $ \(tag, geist) ->
+        when (isMetaTag tag) $
+          liftIO $
+            Definition.insertDeclaredMeta (defHandle h) (G.name geist)
       geistList' <- mapM (elaborateGeist h . snd) geistList
       mapM_ (PublicSignature.checkGeist (globalHandle h) (Source.sourceModule $ currentSource h)) geistList'
       return ([], [])

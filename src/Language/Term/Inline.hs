@@ -12,6 +12,7 @@ import Control.Monad
 import Control.Monad.IO.Class
 import Data.Bitraversable (bimapM)
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
@@ -19,6 +20,7 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
+import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Arity qualified as Arity
@@ -62,6 +64,7 @@ new :: Env.Env -> Hint -> Bool -> IO Handle
 new env location traceEnabled = do
   let Env.Env {..} = env
   let substHandle = Subst.new gensymHandle
+  let definitions = Definitions {dmap, declaredMetaSet}
   currentStepRef <- liftIO $ newIORef 0
   macroCallStack <- liftIO $ newIORef []
   localMetaDefMap <- liftIO $ newIORef Map.empty
@@ -417,7 +420,7 @@ inlineNormal h term = do
       expArgsNormal <- mapM (inlineNormal h) expArgs
       let expArgs' = map normalTerm expArgsNormal
       defaultArgs' <- mapM (traverse (inline' h)) defaultArgs
-      let Handle {dmap} = h
+      let Handle {definitions = Definitions {dmap, declaredMetaSet}} = h
       localDefMap <- liftIO $ readIORef (localMetaDefMap h)
       let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
       let reduceApplication mDefaultCallee impParams expParams defaultParams canReduce reduce =
@@ -511,6 +514,11 @@ inlineNormal h term = do
                   return $ asNormal result
                 Nothing ->
                   registerResidual h residual
+        (mUse :< TM.VarGlobal _ dd)
+          | not (HS.null declaredMetaSet),
+            HS.member dd declaredMetaSet ->
+              raiseError mUse $
+                "`" <> ModulePath.renderDD (modulePathMap h) dd <> "` cannot be evaluated before its definition"
         _ ->
           registerResidual h residual
     m :< TM.DataIntro attr consName dataArgs consImpArgs consArgs -> do

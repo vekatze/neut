@@ -4,6 +4,7 @@ module Language.Common.NominalTag
     sameNominalKind,
     isTermTag,
     isMacroTag,
+    isMetaTag,
     isDestPassingTag,
   )
 where
@@ -95,6 +96,18 @@ isMacroTag tag =
       True
     ConstantMeta ->
       False
+    _ ->
+      False
+
+isMetaTag :: NominalTag -> Bool
+isMetaTag tag =
+  case tag of
+    Macro ->
+      True
+    MacroInline ->
+      True
+    ConstantMeta ->
+      True
     _ ->
       False
 

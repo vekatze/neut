@@ -66,7 +66,35 @@ constant bar<_>: int {
   23
 }
 
+nominal {
+  alias number,
+  inline double(x: int) -> int,
+  constant base: int,
+}
+
+define keep(x: number) -> number {
+  x
+}
+
+define use-before-definitions() -> int {
+  add-int(double(3), base)
+}
+
+alias number {
+  int
+}
+
+inline double(x: int) -> int {
+  mul-int(x, 2)
+}
+
+constant base: int {
+  42
+}
+
 define main() -> unit {
+  let _: int = keep(41);
+  let _ = use-before-definitions();
   let _ = foo;
   let _ = bar<int>;
   let _ = bar<bool>;

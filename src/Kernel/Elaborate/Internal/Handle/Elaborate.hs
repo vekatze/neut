@@ -159,6 +159,7 @@ inline h m =
 inlineEnv :: Handle -> IO InlineEnv.Env
 inlineEnv h = do
   dmap <- Definition.get' (defHandle h)
+  declaredMetaSet <- Definition.getDeclaredMetaSet (defHandle h)
   typeDefMap <- TypeDef.get' (typeDefHandle h)
   tropeMap <- Trope.get (tropeHandle h)
   let mainModule = Env.getMainModule (envHandle h)
@@ -166,6 +167,7 @@ inlineEnv h = do
     InlineEnv.Env
       { InlineEnv.gensymHandle = gensymHandle h,
         InlineEnv.dmap = dmap,
+        InlineEnv.declaredMetaSet = declaredMetaSet,
         InlineEnv.typeDefMap = typeDefMap,
         InlineEnv.tropeMap = tropeMap,
         InlineEnv.tagHandle = tagHandle h,

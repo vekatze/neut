@@ -3,6 +3,8 @@ module Kernel.Elaborate.Internal.Handle.Def
     new,
     insert',
     insertMany,
+    insertDeclaredMeta,
+    getDeclaredMetaSet,
     makeEntry,
     get',
   )
@@ -10,6 +12,7 @@ where
 
 import Data.Foldable (toList)
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as S
 import Data.IORef
 import Data.IntSet qualified as IntSet
 import Kernel.Common.HashMapRef (insertEntries)
@@ -19,14 +22,24 @@ import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Term qualified as TM
 import Prelude hiding (lookup, read)
 
-newtype Handle = Handle
-  { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo)
+data Handle = Handle
+  { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo),
+    declaredMetaSetRef :: IORef (S.HashSet DD.DefiniteDescription)
   }
 
 new :: IO Handle
 new = do
   defMapRef <- newIORef Map.empty
+  declaredMetaSetRef <- newIORef S.empty
   return $ Handle {..}
+
+insertDeclaredMeta :: Handle -> DD.DefiniteDescription -> IO ()
+insertDeclaredMeta h dd =
+  modifyIORef' (declaredMetaSetRef h) (S.insert dd)
+
+getDeclaredMetaSet :: Handle -> IO (S.HashSet DD.DefiniteDescription)
+getDeclaredMetaSet h =
+  readIORef (declaredMetaSetRef h)
 
 insert' ::
   Handle ->

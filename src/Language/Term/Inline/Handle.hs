@@ -1,5 +1,6 @@
 module Language.Term.Inline.Handle
   ( DefMap,
+    Definitions (..),
     TypeDefMap,
     InstanceTable,
     Handle (..),
@@ -16,6 +17,7 @@ module Language.Term.Inline.Handle
 where
 
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as S
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
@@ -76,6 +78,11 @@ data DefInfo = DefInfo
     traceSiteIDs :: IntSet.IntSet
   }
 
+data Definitions = Definitions
+  { dmap :: DefMap,
+    declaredMetaSet :: S.HashSet DD.DefiniteDescription
+  }
+
 type DefMap =
   Map.HashMap DD.DefiniteDescription DefInfo
 
@@ -95,7 +102,7 @@ type InstanceTable =
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
-    dmap :: DefMap,
+    definitions :: Definitions,
     localMetaDefMap :: IORef (Map.HashMap DD.DefiniteDescription DefInfo),
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
