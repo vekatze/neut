@@ -380,12 +380,14 @@ The field `source` defines the path to the directory where source files are stor
 ```ens
 {
   // ..
-  source ".",
+  source "src",
   // ..
 }
 ```
 
 The field `source` is optional. The default value of `source` is `./source/`.
+
+The source directory must not overlap the cache directory or the archive directory.
 
 ## `foreign`
 

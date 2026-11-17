@@ -49,12 +49,11 @@ fromFilePath moduleFilePath = do
   antecedents <- mapM interpretAntecedent $ SE.extract antecedentsEns
   (_, staticFileEns) <- liftEither $ E.access' keyStaticFile E.emptyDict ens >>= E.toDictionary
   staticFileMap <- interpretStaticFiles staticFileEns
-  archiveDirEns <- liftEither $ E.access' keyArchive (E.ensPath archiveRelDir) ens
-  archiveDir <- interpretDirPath archiveDirEns
-  cacheDirEns <- liftEither $ E.access' keyCache (E.ensPath cacheRelDir) ens
-  cacheDir <- interpretDirPath cacheDirEns
   sourceDirEns <- liftEither $ E.access' keySource (E.ensPath sourceRelDir) ens
   sourceDir <- interpretDirPath sourceDirEns
+  let moduleRootDir = parent moduleFilePath
+  archiveDir <- interpretOutputDir moduleRootDir (sourceDirEns, sourceDir) keyArchive archiveRelDir ens
+  cacheDir <- interpretOutputDir moduleRootDir (sourceDirEns, sourceDir) keyCache cacheRelDir ens
   foreignRuleList <- interpretRuleList keyForeign interpretPlatformPattern interpretForeignDict ens
   mInlineLimit <- interpretInlineLimit ens
   (_, universal) <- liftEither $ E.access' keyUniversal (E.Bool True) ens >>= E.toBool
@@ -330,6 +329,24 @@ interpretDirPath :: E.Ens -> App (Path Rel Dir)
 interpretDirPath ens = do
   (m, pathText) <- liftEither $ E.toString ens
   interpretRelDir m pathText
+
+interpretOutputDir :: Path Abs Dir -> (E.Ens, Path Rel Dir) -> T.Text -> Path Rel Dir -> E.Ens -> App (Path Rel Dir)
+interpretOutputDir moduleRootDir (mSource :< _, sourceDir) key defaultDir ens = do
+  dirEns@(mDir :< _) <- liftEither $ E.access' key (E.ensPath defaultDir) ens
+  dir <- interpretDirPath dirEns
+  let sourceDir' = moduleRootDir </> sourceDir
+  let dir' = moduleRootDir </> dir
+  let overlaps = sourceDir' == dir' || isProperPrefixOf sourceDir' dir' || isProperPrefixOf dir' sourceDir'
+  when overlaps $ do
+    raiseError (if E.hasKey key ens then mDir else mSource) $
+      "The source directory `"
+        <> T.pack (toFilePath sourceDir)
+        <> "` overlaps the "
+        <> key
+        <> " directory `"
+        <> T.pack (toFilePath dir)
+        <> "`"
+  return dir
 
 interpretInlineLimit :: E.Ens -> App (Maybe Int)
 interpretInlineLimit ens =
