@@ -17,6 +17,7 @@ import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefaultArgs qualified as DefaultArgs
+import Language.Common.ExactFloat (doubleToExactFloat)
 import Language.Common.Foreign qualified as F
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.LamKind qualified as LK
@@ -258,7 +259,7 @@ weakenPrimValue prim =
     PV.Int t _ integer ->
       WPV.Int (weakenType t) integer
     PV.Float t _ float ->
-      WPV.Float (weakenType t) float
+      WPV.Float (weakenType t) (doubleToExactFloat float)
     PV.Op op ->
       WPV.Op op
     PV.NoeticString t text ->

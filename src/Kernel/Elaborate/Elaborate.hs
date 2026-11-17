@@ -81,6 +81,7 @@ import Language.Common.DataSize qualified as DS
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefaultArgs qualified as DefaultArgs
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.ExactFloat (ExactFloat (..), roundExactFloat, showExactFloat)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.ForeignCodType qualified as FCT
@@ -1149,7 +1150,13 @@ elaboratePrimValue h m primValue =
       return $ PV.Int t' intSize (Wrap.unsignedOf intSize x)
     WPV.Float t x -> do
       (size, t') <- strictifyFloatType h m x t
-      return $ PV.Float t' size x
+      let rounded = roundExactFloat size x
+      case x of
+        Finite {}
+          | isInfinite rounded ->
+              raiseError m $ "This float literal is too large for `" <> PrimType.toText (PT.Float size) <> "`"
+        _ ->
+          return $ PV.Float t' size rounded
     WPV.Op op ->
       return $ PV.Op op
     WPV.String coreModuleID t bytes -> do
@@ -1312,11 +1319,11 @@ strictifyDecimalType' h m unwrapped x t = do
     _ :< _ ->
       raiseNonDecimalType m x (weakenType t')
 
-strictifyFloatType :: Handle -> Hint -> Double -> WT.WeakType -> App (FloatSize, TM.Type)
+strictifyFloatType :: Handle -> Hint -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
 strictifyFloatType h m =
   strictifyFloatType' h m S.empty
 
-strictifyFloatType' :: Handle -> Hint -> UnwrappedTypes -> Double -> WT.WeakType -> App (FloatSize, TM.Type)
+strictifyFloatType' :: Handle -> Hint -> UnwrappedTypes -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
 strictifyFloatType' h m unwrapped x t = do
   t' <- reduceWeakType h t >>= elaborateType h
   case t' of
@@ -1623,11 +1630,11 @@ raiseNonDecimalType m x t = do
       <> "` is an integer, but its type is: "
       <> toTextTypeInMessage t
 
-raiseNonFloatType :: Hint -> Double -> WT.WeakType -> App a
+raiseNonFloatType :: Hint -> ExactFloat -> WT.WeakType -> App a
 raiseNonFloatType m x t = do
   raiseError m $
     "The term `"
-      <> T.pack (show x)
+      <> T.pack (showExactFloat x)
       <> "` is a float, but its type is: "
       <> toTextTypeInMessage t
 

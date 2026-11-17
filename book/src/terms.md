@@ -511,6 +511,8 @@ the literal `3.14` can have type `wrapper`.
 
 ### Note
 
+- Each decimal or hexadecimal literal is rounded to the nearest value of its underlying float type, with ties to even.
+- A literal that rounds to infinity is an error.
 - The type `float` is also available. For more, see [Primitives](./primitives.md#primitive-types).
 
 ## Runes

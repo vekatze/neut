@@ -22,6 +22,7 @@ import Kernel.Emit.LowType (emitLowType)
 import Kernel.Emit.PrimType (emitPrimType)
 import Language.Common.DataSize qualified as DS
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.ExactFloat (roundToFloatSize)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident
 import Language.Common.LowType qualified as LT
@@ -67,35 +68,34 @@ data FloatLiteral = FloatLiteral
   }
 
 floatLiteral :: FloatSize -> Double -> FloatLiteral
-floatLiteral size x =
+floatLiteral size x = do
+  let rounded = roundToFloatSize size x
+  if isNaN rounded || isInfinite rounded
+    then bitsOnly $ specialFloatBits size rounded
+    else FloatLiteral {floatLiteralBits = finiteFloatBits size rounded, floatLiteralDecimal = Just rounded}
+
+finiteFloatBits :: FloatSize -> Double -> Integer
+finiteFloatBits size x =
+  case size of
+    FloatSize16 ->
+      toInteger $ getHalf $ toHalf $ double2Float x
+    FloatSize32 ->
+      toInteger $ castFloatToWord32 $ double2Float x
+    FloatSize64 ->
+      toInteger $ castDoubleToWord64 x
+
+specialFloatBits :: FloatSize -> Double -> Integer
+specialFloatBits size x =
   case size of
     FloatSize16
       | isNaN x ->
-          bitsOnly $ halfPreferredNaNBits x
-      | isInfinite x || abs x >= halfOverflowThreshold ->
-          bitsOnly $ halfInfinityBits x
-      | otherwise -> do
-          let x' = realToFrac x :: Half
-          let rounded = realToFrac x' :: Double
-          case () of
-            _
-              | isInfinite rounded ->
-                  bitsOnly $ halfInfinityBits x
-              | rounded == 0 && isNegativeDouble x ->
-                  bitsOnly (0x8000 :: Word16)
-              | otherwise ->
-                  FloatLiteral {floatLiteralBits = toInteger $ getHalf x', floatLiteralDecimal = Just rounded}
-    FloatSize32 -> do
-      let x' = realToFrac x :: Float
-      let bits = toInteger $ castFloatToWord32 x'
-      if isNaN x' || isInfinite x'
-        then bitsOnly bits
-        else FloatLiteral {floatLiteralBits = bits, floatLiteralDecimal = Just (realToFrac x')}
-    FloatSize64 -> do
-      let bits = toInteger $ castDoubleToWord64 x
-      if isNaN x || isInfinite x
-        then bitsOnly bits
-        else FloatLiteral {floatLiteralBits = bits, floatLiteralDecimal = Just x}
+          toInteger $ halfPreferredNaNBits x
+      | otherwise ->
+          toInteger $ halfInfinityBits x
+    FloatSize32 ->
+      toInteger $ castFloatToWord32 $ double2Float x
+    FloatSize64 ->
+      toInteger $ castDoubleToWord64 x
 
 bitsOnly :: (Integral a) => a -> FloatLiteral
 bitsOnly bits =
@@ -136,10 +136,6 @@ halfInfinityBits x =
 isNegativeDouble :: Double -> Bool
 isNegativeDouble x =
   castDoubleToWord64 x >= 0x8000000000000000
-
-halfOverflowThreshold :: Double
-halfOverflowThreshold =
-  65520
 
 emitHexWord :: (Integral a) => Int -> a -> Builder
 emitHexWord width bits = do

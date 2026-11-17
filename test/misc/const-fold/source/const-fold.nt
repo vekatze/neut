@@ -3,27 +3,39 @@ import {
 }
 
 define opaque-float(x: float) -> float {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define opaque-float32(x: float32) -> float32 {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define opaque-float16(x: float16) -> float16 {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define opaque-int(x: int) -> int {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define opaque-int32(x: int32) -> int32 {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define opaque-int8(x: int8) -> int8 {
-  magic opaque-value {x}
+  magic opaque-value {
+    x
+  }
 }
 
 define same-float(label: &string, folded: float, computed: float) -> unit {
@@ -143,6 +155,18 @@ constant folded-fptrunc16: float16 {
   fptrunc-float-float16(1.0e300)
 }
 
+constant folded-fptrunc16-near-tie: float16 {
+  fptrunc-float-float16(1.0004882821813226)
+}
+
+constant folded-sitofp32-near-tie: float32 {
+  sitofp-int-float32(1152921573326323713)
+}
+
+constant folded-uitofp32-near-tie: float32 {
+  uitofp-int-float32(1152921573326323713)
+}
+
 constant folded-sitofp: float {
   sitofp-int-float(-1)
 }
@@ -167,6 +191,9 @@ define test-conv() -> unit {
   same-float("fpext", folded-fpext, fpext-float32-float(opaque-float32(0.5)));
   same-float32("fptrunc", folded-fptrunc, fptrunc-float-float32(opaque-float(0.1)));
   same-float16("fptrunc16", folded-fptrunc16, fptrunc-float-float16(opaque-float(1.0e300)));
+  same-float16("fptrunc16 near a tie", folded-fptrunc16-near-tie, fptrunc-float-float16(opaque-float(1.0004882821813226)));
+  same-float32("sitofp32 near a tie", folded-sitofp32-near-tie, sitofp-int-float32(opaque-int(1152921573326323713)));
+  same-float32("uitofp32 near a tie", folded-uitofp32-near-tie, uitofp-int-float32(opaque-int(1152921573326323713)));
   same-float("sitofp", folded-sitofp, sitofp-int-float(opaque-int(-1)));
   same-float("uitofp", folded-uitofp, uitofp-int-float(opaque-int(-1)));
   same-int("fptosi", folded-fptosi, fptosi-float-int(opaque-float(-3.7)));

@@ -5,6 +5,7 @@ where
 
 import Control.Comonad.Cofree
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
+import Language.Common.ExactFloat (integerToExactFloat, roundExactFloat, roundToFloatSize)
 import Language.Common.PrimNumSize qualified as PNS
 import Language.Common.PrimNumSize.ToInt (intSizeToInt)
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
@@ -18,7 +19,6 @@ import Language.Common.Rune qualified as Rune
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Term qualified as TM
 import Logger.Hint
-import Numeric.Half
 
 bitMask :: PNS.IntSize -> Integer
 bitMask size =
@@ -83,20 +83,20 @@ evaluateConvOp m convOp dom cod arg =
     (ConvOp.Sext, PT.Int size1, PT.Int size2, _ :< TM.Prim (PV.Int _ _ val)) ->
       intResult m size2 $ Wrap.unsignedOf size2 (Wrap.signedOf size1 val)
     (ConvOp.Fptrunc, PT.Float size1, PT.Float size2, _ :< TM.Prim (PV.Float _ _ val)) ->
-      floatResult m size2 $ roundFloat size2 (roundFloat size1 val)
+      floatResult m size2 $ roundToFloatSize size2 (roundToFloatSize size1 val)
     (ConvOp.Fpext, PT.Float size1, PT.Float size2, _ :< TM.Prim (PV.Float _ _ val)) ->
-      floatResult m size2 $ roundFloat size2 (roundFloat size1 val)
+      floatResult m size2 $ roundToFloatSize size2 (roundToFloatSize size1 val)
     (ConvOp.Uitofp, PT.Int size1, PT.Float size2, _ :< TM.Prim (PV.Int _ _ val)) ->
-      floatResult m size2 $ roundFloat size2 (fromInteger (Wrap.unsignedOf size1 val))
+      floatResult m size2 $ roundExactFloat size2 (integerToExactFloat (Wrap.unsignedOf size1 val))
     (ConvOp.Sitofp, PT.Int size1, PT.Float size2, _ :< TM.Prim (PV.Int _ _ val)) ->
-      floatResult m size2 $ roundFloat size2 (fromInteger (Wrap.signedOf size1 val))
+      floatResult m size2 $ roundExactFloat size2 (integerToExactFloat (Wrap.signedOf size1 val))
     (ConvOp.Fptoui, PT.Float size1, PT.Int size2, _ :< TM.Prim (PV.Float _ _ val)) -> do
-      truncated <- truncateToInteger (roundFloat size1 val)
+      truncated <- truncateToInteger (roundToFloatSize size1 val)
       if 0 <= truncated && truncated <= bitMask size2
         then intResult m size2 (Wrap.unsignedOf size2 truncated)
         else Nothing
     (ConvOp.Fptosi, PT.Float size1, PT.Int size2, _ :< TM.Prim (PV.Float _ _ val)) -> do
-      truncated <- truncateToInteger (roundFloat size1 val)
+      truncated <- truncateToInteger (roundToFloatSize size1 val)
       if negate (signBitOf size2) <= truncated && truncated < signBitOf size2
         then intResult m size2 (Wrap.unsignedOf size2 truncated)
         else Nothing
@@ -202,10 +202,10 @@ shiftOf interpret size f val1 val2 = do
 
 applyFloatBinaryOp :: PNS.FloatSize -> BinOp.BinaryOp -> Double -> Double -> Maybe Double
 applyFloatBinaryOp size op val1 val2 = do
-  let val1' = roundFloat size val1
-  let val2' = roundFloat size val2
+  let val1' = roundToFloatSize size val1
+  let val2' = roundToFloatSize size val2
   result <- applyFloatBinaryOp' op val1' val2'
-  return $ roundFloat size result
+  return $ roundToFloatSize size result
 
 applyFloatBinaryOp' :: BinOp.BinaryOp -> Double -> Double -> Maybe Double
 applyFloatBinaryOp' op val1 val2 =
@@ -235,27 +235,10 @@ fmod val1 val2 = do
 
 applyFloatUnaryOp :: PNS.FloatSize -> UnOp.UnaryOp -> Double -> Maybe Double
 applyFloatUnaryOp size op val = do
-  let val' = roundFloat size val
+  let val' = roundToFloatSize size val
   case op of
     UnOp.FNeg ->
-      Just $ roundFloat size (-val')
-
-roundFloat :: PNS.FloatSize -> Double -> Double
-roundFloat size value =
-  case size of
-    PNS.FloatSize16
-      | isNaN value || isInfinite value ->
-          value
-      | abs value >= halfOverflowThreshold ->
-          if value < 0 then -1 / 0 else 1 / 0
-      | otherwise -> do
-          let rounded = realToFrac (realToFrac value :: Half)
-          restoreNegativeZero value rounded
-    PNS.FloatSize32 -> do
-      let rounded = realToFrac (realToFrac value :: Float)
-      restoreNegativeZero value rounded
-    PNS.FloatSize64 ->
-      value
+      Just $ roundToFloatSize size (-val')
 
 restoreNegativeZero :: Double -> Double -> Double
 restoreNegativeZero original rounded =
@@ -266,10 +249,6 @@ restoreNegativeZero original rounded =
 isFiniteDouble :: Double -> Bool
 isFiniteDouble value =
   not (isInfinite value || isNaN value)
-
-halfOverflowThreshold :: Double
-halfOverflowThreshold =
-  65520
 
 applyIntCmpOp :: PNS.IntSize -> CmpOp.CmpOp -> Integer -> Integer -> Maybe Bool
 applyIntCmpOp size op val1 val2 =
@@ -299,8 +278,8 @@ applyIntCmpOp size op val1 val2 =
 
 applyFloatCmpOp :: PNS.FloatSize -> CmpOp.CmpOp -> Double -> Double -> Maybe Bool
 applyFloatCmpOp size op val1 val2 = do
-  let val1' = roundFloat size val1
-  let val2' = roundFloat size val2
+  let val1' = roundToFloatSize size val1
+  let val2' = roundToFloatSize size val2
   let unordered = isNaN val1' || isNaN val2'
   case op of
     CmpOp.FOEq ->

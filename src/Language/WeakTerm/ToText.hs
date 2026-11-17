@@ -26,6 +26,7 @@ import Language.Common.CallSite (IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.ExactFloat (showExactFloat)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.HoleID qualified as HID
@@ -652,7 +653,7 @@ showPrimValue primValue =
     WPV.Int _ v ->
       T.pack (show v)
     WPV.Float _ v ->
-      T.pack (show v)
+      T.pack (showExactFloat v)
     WPV.Op op ->
       case op of
         PO.PrimUnaryOp name _ _ ->
