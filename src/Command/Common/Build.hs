@@ -25,10 +25,13 @@ import Control.Exception (mask_)
 import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class
+import Data.Binary (decodeFileOrFail, encodeFile)
+import Data.Binary.Get (ByteOffset)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (lefts)
 import Data.Foldable
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.Int (Int64)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8With)
@@ -80,7 +83,7 @@ import Logger.Print qualified as Logger
 import Path
 import Path.IO
 import Path.Read (readTextFromPath)
-import Path.Write (writeText)
+import Path.Write (placeAtomically, writeText)
 import ProgressIndicator.ShowProgress qualified as Indicator
 import SyntaxTree.Series qualified as SE
 import System.Console.ANSI
@@ -422,9 +425,13 @@ compileForeign' h t startTime (m, foreignInfo) = do
     ensureDir $ either parent parent outputPath
   inputTime <- Path.getLastModifiedSup inputPathList
   outputTime <- fmap concat (mapM (liftIO . Path.unrollPath) outputPathList) >>= Path.getLastModifiedInf
+  inputModTimeList <- mapM (fmap Cache.toRecordedModTime . either getModificationTime getModificationTime) inputPathList
+  inputRecordPath <- Path.getForeignInputRecordPath (Global.pathHandle (globalHandle h)) t m
+  recordedInputModTimeList <- liftIO $ readForeignInputRecord inputRecordPath
   case (inputTime, outputTime) of
     (Just t1, Just t2)
-      | t1 <= t2 -> do
+      | t1 <= t2,
+        recordedInputModTimeList == Just inputModTimeList -> do
           reportDebug h $
             "Cache found; skipping foreign compilation of `" <> MID.reify (M.moduleID m) <> "`"
           return False
@@ -459,7 +466,22 @@ compileForeign' h t startTime (m, foreignInfo) = do
       producedPathList <- fmap concat $ mapM (liftIO . Path.unrollPath) outputPathList
       forM_ producedPathList $ \producedPath -> do
         either (`setModificationTime` startTime) (`setModificationTime` startTime) producedPath
+      liftIO $ placeAtomically inputRecordPath startTime $ \stagingPath ->
+        encodeFile (toFilePath stagingPath) inputModTimeList
       return $ not $ null cmdList
+
+readForeignInputRecord :: Path Abs File -> IO (Maybe [Int64])
+readForeignInputRecord recordPath = do
+  exists <- doesFileExist recordPath
+  if not exists
+    then return Nothing
+    else do
+      recordOrError <- decodeFileOrFail (toFilePath recordPath) :: IO (Either (ByteOffset, String) [Int64])
+      case recordOrError of
+        Left _ ->
+          return Nothing
+        Right record ->
+          return $ Just record
 
 getForeignResolver :: Handle -> Path Abs Dir -> M.Module -> Placeholder.Resolver
 getForeignResolver h foreignDir hostModule hint name = do

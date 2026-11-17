@@ -68,6 +68,10 @@ foreignRelDir :: Path Rel Dir
 foreignRelDir =
   $(mkRelDir "foreign")
 
+foreignInputRelFile :: Path Rel File
+foreignInputRelFile =
+  $(mkRelFile "foreign-input")
+
 allocatorRelDir :: Path Rel Dir
 allocatorRelDir =
   $(mkRelDir "allocator")

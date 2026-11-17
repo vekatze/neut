@@ -475,7 +475,12 @@ In the field `script`, you can use the following placeholders:
 
 These expand as in `execute`: one or more arguments, each quoted. `{{clang}}` expands to several since it carries the options that select the platform, such as `-target` and the sysroot.
 
-The compiler skips running `script` when all outputs are newer than all inputs. For a directory in `output`, this check includes the files inside it.
+The compiler skips `script` when both conditions are met:
+
+1. Every output is at least as new as every input.
+2. Every input has the same modification time as on the previous run.
+
+If an output is a directory, the first check also applies to the files inside it.
 
 When running the `script`, the compiler sets the current working directory to the module's root directory.
 
