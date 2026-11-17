@@ -41,6 +41,7 @@ import Kernel.Common.Handle.Global.Resource qualified as Resource
 import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.ManageCache qualified as Cache
+import Kernel.Common.Module qualified as Module
 import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.StorageWidth qualified as StorageWidth
@@ -135,7 +136,7 @@ elaborate h t logs cacheOrStmt = do
       let stmtList = Cache.stmtList cache
       let traceSiteIDsList = maybe (repeat Nothing) (map Just) $ Cache.knownTraceSiteIDs cache
       register h $ mconcat $ zipWith makeRegistration traceSiteIDsList stmtList
-      liftIO $ GlobalRemark.insert (globalRemarkHandle h) logs
+      insertRemarks h logs
       liftIO $ Gensym.setCount (gensymHandle h) $ Cache.countSnapshot cache
       return stmtList
     Right (stmtList, topLevelReferences) -> do
@@ -143,6 +144,12 @@ elaborate h t logs cacheOrStmt = do
       catchError action $ \e -> do
         saveLocationTree h t
         throwError e
+
+insertRemarks :: Handle -> [L.Log] -> App ()
+insertRemarks h logs =
+  when (Module.moduleID (Source.sourceModule (currentSource h)) == MID.Main) $
+    liftIO $
+      GlobalRemark.insert (globalRemarkHandle h) logs
 
 saveLocationTree :: Handle -> Target -> App ()
 saveLocationTree h t = do
@@ -290,7 +297,7 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
       }
   liftIO $ Tag.flushSuspended (tagHandle h)
   saveLocationTree h t
-  liftIO $ GlobalRemark.insert (globalRemarkHandle h) logs'
+  insertRemarks h logs'
   return stmtList''
 
 elaborateStmt :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
