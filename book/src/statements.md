@@ -552,7 +552,11 @@ constant-meta foo: 'int {
 }
 
 constant-meta bar<a>: 'int {
-  quote {20}
+  if magic eq-type(a, int) {
+    quote {20}
+  } else {
+    quote {30}
+  }
 }
 
 define use-meta-constants() -> unit {
@@ -569,7 +573,11 @@ constant-meta foo: 'int {
 }
 
 constant-meta bar<a>: 'int {
-  quote {20}
+  if magic eq-type(a, int) {
+    quote {20}
+  } else {
+    quote {30}
+  }
 }
 
 define use-meta-constants() -> unit {
@@ -584,7 +592,11 @@ inline-meta foo(): 'int {
 }
 
 inline-meta bar<a>(): 'int {
-  quote {20}
+  if magic eq-type(a, int) {
+    quote {20}
+  } else {
+    quote {30}
+  }
 }
 
 define use-meta-constants() -> unit {

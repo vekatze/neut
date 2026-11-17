@@ -171,7 +171,11 @@ A meta constant can also have implicit parameters:
 
 ```neut
 constant-meta bar<a>: 'int {
-  quote {20}
+  if magic eq-type(a, int) {
+    quote {20}
+  } else {
+    quote {30}
+  }
 }
 
 define use-meta-constant() -> int {
