@@ -29,6 +29,7 @@ import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.WeakDecl qualified as WeakDecl
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Elaborate.Internal.TypeMessage (showTypeInMessage)
 import Kernel.Elaborate.Internal.Unify qualified as Unify
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Annotation qualified as Annotation
@@ -73,7 +74,6 @@ import Language.Common.VarKind qualified as VK
 import Language.LowComp.DeclarationName qualified as DN
 import Language.WeakTerm.CreateHole qualified as WT
 import Language.WeakTerm.Subst qualified as Subst
-import Language.WeakTerm.ToText (toTextTypeInMessage)
 import Language.WeakTerm.WeakPrimValue qualified as WPV
 import Language.WeakTerm.WeakStmt
 import Language.WeakTerm.WeakTerm qualified as WT
@@ -169,8 +169,9 @@ inferDefineMeta h defineMeta = do
         expParams' <- substTermBinders h subType expParams
         cod' <- liftIO $ Subst.substType (substHandle h) subType cod
         return (expParams', cod')
-      _ ->
-        raiseError m $ "Expected a `define-meta` target, but got: " <> toTextTypeInMessage targetType'
+      _ -> do
+        typeText <- liftIO $ showTypeInMessage h targetType'
+        raiseError m $ "Expected a `define-meta` target, but got: " <> typeText
   (expParams', h') <- inferBinder' h $ weakDefineMetaExpParams defineMeta
   cod' <- inferType h' $ weakDefineMetaCod defineMeta
   let expectedHelperType = m :< WT.Pi PK.normal [] expectedExpParams [] expectedCod
@@ -650,14 +651,15 @@ expandPiElimExact h m e = do
       let spec = CCS.AsMarked isDestPassing sourceArgs
       let body = m :< WT.PiElim spec e' (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
       return $ m :< WT.PiIntro attr [] expParams' [] body
-    _ ->
-      raiseError m $ "Expected a function type, but got: " <> toTextTypeInMessage t'
+    _ -> do
+      typeText <- liftIO $ showTypeInMessage h t'
+      raiseError m $ "Expected a function type, but got: " <> typeText
 
 inferScrutinees :: Handle -> [(Ident, WT.WeakTerm, WT.WeakType)] -> App [(Ident, WT.WeakTerm, WT.WeakType)]
 inferScrutinees h oets = do
   let (os, es, _) = unzip3 oets
   (es', ts') <- mapAndUnzipM (infer h) es
-  liftIO $ forM_ (zip os ts') $ uncurry $ WeakType.insert (weakTypeHandle h)
+  liftIO $ forM_ (zip3 os es' ts') $ \(o, mo :< _, t) -> WeakType.insert (weakTypeHandle h) mo o t
   return $ zip3 os es' ts'
 
 inferBoxElimHead ::
@@ -683,14 +685,14 @@ inferTauElimHead :: Handle -> (Hint, VK.VarKind, Ident) -> WT.WeakTerm -> App (W
 inferTauElimHead h (mx, k, x) e1 = do
   let tau = mx :< WT.Tau
   e1' <- check h e1 tau
-  liftIO $ WeakType.insert (weakTypeHandle h) x tau
+  liftIO $ WeakType.insert (weakTypeHandle h) mx x tau
   declareTypeAttrs h mx k x tau
   return (e1', extendHandle (mx, k, x, tau) h)
 
 inferLetTypeHead :: Handle -> (Hint, Ident) -> WT.WeakType -> App Handle
-inferLetTypeHead h (_, x) t = do
+inferLetTypeHead h (mx, x) t = do
   (_, kind) <- inferTypeWithKind h t
-  liftIO $ WeakType.insert (weakTypeHandle h) x kind
+  liftIO $ WeakType.insert (weakTypeHandle h) mx x kind
   return $ h {typeAliases = IntMap.insert (Ident.toInt x) t (typeAliases h)}
 
 elaborateLetBinding :: Handle -> BinderF WT.WeakType -> WT.WeakTerm -> App (BinderF WT.WeakType, WT.WeakTerm)
@@ -698,7 +700,7 @@ elaborateLetBinding h (mx, k, x, t) e1 = do
   t' <- inferType h t
   e1' <- check h e1 t'
   t'' <- resolveType h t'
-  liftIO $ WeakType.insert (weakTypeHandle h) x t''
+  liftIO $ WeakType.insert (weakTypeHandle h) mx x t''
   return ((mx, k, x, t''), e1')
 
 inferPiIntro ::
@@ -729,7 +731,7 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
           checkIsCodeType h''' mp t
         checkIsCodeType h''' mx codType
       requireSizedForDestination h piKind mx codType
-      liftIO $ WeakType.insert (weakTypeHandle h) x piType
+      liftIO $ WeakType.insert (weakTypeHandle h) mx x piType
     LK.Normal {} ->
       requireSizedForDestination h piKind m codType
   liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
@@ -816,8 +818,9 @@ inferTypeWithKind h ty =
             liftIO $ Constraint.insert (constraintHandle h) tParam tArg
           _ :< cod' <- liftIO $ Subst.substType (substHandle h) subType cod
           return (m :< WT.TyApp t' args', m :< cod')
-        _ ->
-          raiseError m $ "Expected a function type, but got: " <> toTextTypeInMessage k'
+        _ -> do
+          typeText <- liftIO $ showTypeInMessage h k'
+          raiseError m $ "Expected a function type, but got: " <> typeText
     m :< WT.Pi piKind impParams expParams defaultParams t -> do
       (impParams', h') <- inferImpBinder h impParams
       (expParams', h'') <- inferBinder' h' expParams
@@ -867,7 +870,7 @@ inferImpBinder h binderList =
     (mx, k, x, t) : rest -> do
       t' <- inferType h t
       declareTypeAttrs h mx k x t'
-      liftIO $ WeakType.insert (weakTypeHandle h) x t'
+      liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
       let h' = extendHandle (mx, k, x, t') h
       (rest', h'') <- inferImpBinder h' rest
       return ((mx, k, x, t') : rest', h'')
@@ -880,7 +883,7 @@ inferImpBinderWithDefaults h binderList =
     ((mx, k, x, t), defaultValue) : rest -> do
       t' <- inferType h t
       defaultValue' <- check h defaultValue t'
-      liftIO $ WeakType.insert (weakTypeHandle h) x t'
+      liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
       (rest', h') <- inferImpBinderWithDefaults h rest
       return (((mx, k, x, t'), defaultValue') : rest', h')
 
@@ -893,7 +896,7 @@ inferBinder' h binder =
       t' <- inferType h t
       when (VK.isSource k) $ do
         require h VK.Sized SourceSlot mx t'
-      liftIO $ WeakType.insert (weakTypeHandle h) x t'
+      liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
       (xts', h') <- inferBinder' h xts
       return ((mx, k, x, t') : xts', h')
 
@@ -904,14 +907,14 @@ inferBinder'' h binder =
       return []
     (mx, k, x, t) : xts -> do
       t' <- inferType h t
-      liftIO $ WeakType.insert (weakTypeHandle h) x t'
+      liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
       xts' <- inferBinder'' h xts
       return $ (mx, k, x, t') : xts'
 
 inferBinder1 :: Handle -> BinderF WT.WeakType -> App (BinderF WT.WeakType)
 inferBinder1 h (mx, k, x, t) = do
   t' <- inferType h t
-  liftIO $ WeakType.insert (weakTypeHandle h) x t'
+  liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
   return (mx, k, x, t')
 
 inferQuoteSeq ::
@@ -969,8 +972,9 @@ inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDes
     _ :< WT.BoxNoema (_ :< WT.Pi piKind impParams expParams defaultParams cod) -> do
       ensureDestMarkAgreement m piKind isDestCall
       inferCore (CC.fromNoeticPiKind piKind) impParams expParams defaultParams cod
-    _ ->
-      raiseError m $ "Expected a function type, but got: " <> toTextTypeInMessage t'
+    _ -> do
+      typeText <- liftIO $ showTypeInMessage h t'
+      raiseError m $ "Expected a function type, but got: " <> typeText
   where
     inferCore mkKind impParams expParams defaultParams cod = do
       ensureArityCorrectness h e (length expParams) (length expArgs)

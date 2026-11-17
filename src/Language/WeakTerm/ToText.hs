@@ -1,19 +1,21 @@
 module Language.WeakTerm.ToText
   ( Kit (..),
-    HoleNumbering,
-    numberHoles,
+    MessageNaming,
+    makeMessageNaming,
+    getNamedTypeVars,
     toTextIndented,
     toTextType,
-    toTextTypeInMessage,
-    toTextTypeNumbered,
+    toTextTypeNamed,
     toTextTypeVerbose,
   )
 where
 
 import Control.Comonad.Cofree
 import Data.ByteString qualified as BS
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.IntMap qualified as IntMap
+import Data.IntSet qualified as IntSet
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Language.Common.Attr.Data qualified as AttrD
@@ -48,15 +50,18 @@ import Language.WeakTerm.WeakTerm qualified as WT
 
 data Handle = Handle
   { showDD :: DD.DefiniteDescription -> T.Text,
-    holeNumbering :: Maybe HoleNumbering
+    messageNaming :: Maybe MessageNaming
   }
 
-newtype HoleNumbering
-  = HoleNumbering (IntMap.IntMap Int)
+data MessageNaming = MessageNaming
+  { holeNumbers :: IntMap.IntMap Int,
+    namedTypeVars :: [(Ident, T.Text)],
+    typeVarNames :: IntMap.IntMap T.Text
+  }
 
 makeHandle :: (DD.DefiniteDescription -> T.Text) -> Handle
 makeHandle f =
-  Handle {showDD = f, holeNumbering = Nothing}
+  Handle {showDD = f, messageNaming = Nothing}
 
 data Kit = Kit
   { level :: Int,
@@ -404,23 +409,89 @@ toTextTypeVerbose :: ModulePath.ModulePathMap -> WT.WeakType -> T.Text
 toTextTypeVerbose modulePathMap =
   toTextType' (makeHandle (ModulePath.renderDD modulePathMap))
 
-toTextTypeInMessage :: WT.WeakType -> T.Text
-toTextTypeInMessage ty =
-  toTextTypeNumbered DD.localLocator (numberHoles [ty]) ty
-
-numberHoles :: [WT.WeakType] -> HoleNumbering
-numberHoles tys = do
+makeMessageNaming :: [WT.WeakType] -> MessageNaming
+makeMessageNaming tys = do
   let holeIDs = nubOrd $ concatMap collectPrintedHoles tys
-  HoleNumbering $ IntMap.fromList $ zip holeIDs [0 ..]
+  let typeVars = nubOrdOn Ident.toInt $ concatMap (collectPrintedTypeVars IntSet.empty) tys
+  let namedTypeVars = nameTypeVars typeVars
+  MessageNaming
+    { holeNumbers = IntMap.fromList $ zip holeIDs [0 ..],
+      namedTypeVars,
+      typeVarNames = IntMap.fromList $ map (\(x, name) -> (Ident.toInt x, name)) namedTypeVars
+    }
 
-toTextTypeNumbered :: (DD.DefiniteDescription -> T.Text) -> HoleNumbering -> WT.WeakType -> T.Text
-toTextTypeNumbered f numbering =
-  toTextType' (Handle {showDD = f, holeNumbering = Just numbering})
+nameTypeVars :: [Ident] -> [(Ident, T.Text)]
+nameTypeVars xs = do
+  let groups = Map.fromListWith (flip (++)) $ map (\x -> (Ident.toText x, [x])) xs
+  let numbered = IntMap.fromList $ concatMap numberCollidingGroup $ Map.toList groups
+  map (\x -> (x, IntMap.findWithDefault (Ident.toText x) (Ident.toInt x) numbered)) xs
+
+numberCollidingGroup :: (T.Text, [Ident]) -> [(Int, T.Text)]
+numberCollidingGroup (name, xs) =
+  case xs of
+    [_] ->
+      []
+    _ ->
+      zipWith (\x i -> (Ident.toInt x, name <> "#" <> T.pack (show i))) xs [(1 :: Int) ..]
+
+getNamedTypeVars :: MessageNaming -> [(Ident, T.Text)]
+getNamedTypeVars =
+  namedTypeVars
+
+toTextTypeNamed :: (DD.DefiniteDescription -> T.Text) -> MessageNaming -> WT.WeakType -> T.Text
+toTextTypeNamed f naming =
+  toTextType' (Handle {showDD = f, messageNaming = Just naming})
 
 lookupHoleNumber :: Handle -> HID.HoleID -> Maybe Int
 lookupHoleNumber h i = do
-  HoleNumbering numbering <- holeNumbering h
-  IntMap.lookup (HID.reify i) numbering
+  naming <- messageNaming h
+  IntMap.lookup (HID.reify i) (holeNumbers naming)
+
+showTypeVar :: Handle -> Ident -> T.Text
+showTypeVar h x =
+  case messageNaming h >>= IntMap.lookup (Ident.toInt x) . typeVarNames of
+    Just name ->
+      name
+    Nothing ->
+      showVariable False x
+
+collectPrintedTypeVars :: IntSet.IntSet -> WT.WeakType -> [Ident]
+collectPrintedTypeVars bound ty =
+  case ty of
+    _ :< WT.Tau ->
+      []
+    _ :< WT.TVar x ->
+      if isHole x || IntSet.member (Ident.toInt x) bound
+        then []
+        else [x]
+    _ :< WT.TVarGlobal {} ->
+      []
+    _ :< WT.TyApp t args ->
+      collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
+    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+      let bound' = foldr (IntSet.insert . Ident.toInt . getBinderIdent) bound (impParams ++ expParams ++ defaultParams)
+      let printedBinders = if isForAllShaped piKind then impParams ++ defaultParams else expParams ++ defaultParams
+      concatMap (\(_, _, _, t) -> collectPrintedTypeVars bound' t) printedBinders ++ collectPrintedTypeVars bound' cod
+    _ :< WT.Data (AttrD.Attr {..}) _ es ->
+      if isConstLike
+        then []
+        else concatMap (collectPrintedTypeVars bound) es
+    _ :< WT.Box t ->
+      collectPrintedTypeVars bound t
+    _ :< WT.BoxNoema t ->
+      collectPrintedTypeVars bound t
+    _ :< WT.Embed t ->
+      collectPrintedTypeVars bound t
+    _ :< WT.Code t ->
+      collectPrintedTypeVars bound t
+    _ :< WT.PrimType _ ->
+      []
+    _ :< WT.Void ->
+      []
+    _ :< WT.Resource {} ->
+      []
+    _ :< WT.TypeHole {} ->
+      []
 
 collectPrintedHoles :: WT.WeakType -> [Int]
 collectPrintedHoles ty =
@@ -483,7 +554,7 @@ toTextType' h ty =
     _ :< WT.Tau ->
       "type"
     _ :< WT.TVar x ->
-      showVariable False x
+      showTypeVar h x
     _ :< WT.TVarGlobal _ x ->
       showDD h x
     _ :< WT.TyApp t args -> do

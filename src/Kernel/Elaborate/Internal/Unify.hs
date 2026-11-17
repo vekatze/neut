@@ -22,6 +22,7 @@ import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
 import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Elaborate.Internal.TypeMessage (describeTypeVars)
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Arity qualified as Arity
@@ -36,7 +37,7 @@ import Language.WeakTerm.Eq qualified as WT
 import Language.WeakTerm.FreeVars
 import Language.WeakTerm.Holes
 import Language.WeakTerm.Subst qualified as Subst
-import Language.WeakTerm.ToText (numberHoles, toTextTypeNumbered)
+import Language.WeakTerm.ToText (makeMessageNaming, toTextTypeNamed)
 import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Log qualified as L
 import Logger.LogLevel qualified as L
@@ -76,7 +77,8 @@ constraintToRemark h sub c = do
     C.Eq expected actual -> do
       expected' <- fillAsMuchAsPossible h sub expected
       actual' <- fillAsMuchAsPossible h sub actual
-      return $ L.newLog (WT.metaOfType actual) L.Error $ constructErrorMessageEq h actual' expected'
+      message <- liftIO $ constructErrorMessageEq h actual' expected'
+      return $ L.newLog (WT.metaOfType actual) L.Error message
 
 fillAsMuchAsPossible :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillAsMuchAsPossible h sub e = do
@@ -84,18 +86,19 @@ fillAsMuchAsPossible h sub e = do
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
 
-constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> T.Text
+constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
 constructErrorMessageEq h found expected = do
   let showCanonicalDD = ModulePath.renderCanonicalDD (modulePathMap h)
   let collidingNameSet = collidingNames expected found
   let showCollidingDD dd = if S.member dd collidingNameSet then showCanonicalDD dd else DD.localLocator dd
-  let numbering = numberHoles [expected, found]
-  let renderWith showDD = (toTextTypeNumbered showDD numbering expected, toTextTypeNumbered showDD numbering found)
+  let naming = makeMessageNaming [expected, found]
+  let renderWith showDD = (toTextTypeNamed showDD naming expected, toTextTypeNamed showDD naming found)
   let (expected', found') =
         firstDistinctRendering
           (renderWith showCanonicalDD)
           [renderWith DD.localLocator, renderWith showCollidingDD]
-  "Expected:\n  " <> expected' <> "\nFound:\n  " <> found'
+  description <- describeTypeVars h naming
+  return $ "Expected:\n  " <> expected' <> "\nFound:\n  " <> found' <> description
 
 firstDistinctRendering :: (T.Text, T.Text) -> [(T.Text, T.Text)] -> (T.Text, T.Text)
 firstDistinctRendering fallback renderingList =

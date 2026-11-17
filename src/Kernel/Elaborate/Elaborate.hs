@@ -60,6 +60,7 @@ import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.Infer qualified as Infer
 import Kernel.Elaborate.Internal.Registration
+import Kernel.Elaborate.Internal.TypeMessage (showTypeInMessage)
 import Kernel.Elaborate.Internal.TypeUtil (inlineType)
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Internal.Unify qualified as Unify
@@ -1228,9 +1229,9 @@ strictify' h m unwrapped t = do
             Just fieldType ->
               strictify' h m (S.insert dataName unwrapped) (weakenType fieldType)
             Nothing ->
-              raiseNonStrictType m (weakenType t')
+              raiseNonStrictType h m (weakenType t')
     _ :< _ ->
-      raiseNonStrictType m (weakenType t')
+      raiseNonStrictType h m (weakenType t')
 
 lookupUnaryFieldType :: Handle -> Hint -> DD.DefiniteDescription -> App (Maybe TM.Type)
 lookupUnaryFieldType h m dataName = do
@@ -1343,9 +1344,9 @@ strictifyDecimalType' h m unwrapped x t = do
             Just fieldType ->
               strictifyDecimalType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
             Nothing ->
-              raiseNonDecimalType m x (weakenType t')
+              raiseNonDecimalType h m x (weakenType t')
     _ :< _ ->
-      raiseNonDecimalType m x (weakenType t')
+      raiseNonDecimalType h m x (weakenType t')
 
 strictifyFloatType :: Handle -> Hint -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
 strictifyFloatType h m =
@@ -1364,9 +1365,9 @@ strictifyFloatType' h m unwrapped x t = do
             Just fieldType ->
               strictifyFloatType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
             Nothing ->
-              raiseNonFloatType m x (weakenType t')
+              raiseNonFloatType h m x (weakenType t')
     _ :< _ ->
-      raiseNonFloatType m x (weakenType t')
+      raiseNonFloatType h m x (weakenType t')
 
 strictifyStringLiteral :: Handle -> Hint -> MID.ModuleID -> BS.ByteString -> WT.WeakType -> App (PV.PrimValue TM.Type)
 strictifyStringLiteral h m coreModuleID bytes t = do
@@ -1388,9 +1389,9 @@ strictifyStringLiteral h m coreModuleID bytes t = do
         else
           if isBinaryObjectType binaryDD inner'
             then return $ PV.NoeticBinary inner bytes
-            else raiseNonStringType m bytes (weakenType t')
+            else raiseNonStringType h m bytes (weakenType t')
     _ :< _ ->
-      raiseNonStringType m bytes (weakenType t')
+      raiseNonStringType h m bytes (weakenType t')
 
 decodeStringLiteralBytes :: Hint -> BS.ByteString -> App T.Text
 decodeStringLiteralBytes m bytes = do
@@ -1599,11 +1600,12 @@ elaborateClause h mOrig cursor cursorType ctx decisionCase = do
               DT.cont = cont'
             }
 
-raiseNonStrictType :: Hint -> WT.WeakType -> App a
-raiseNonStrictType m t = do
+raiseNonStrictType :: Handle -> Hint -> WT.WeakType -> App a
+raiseNonStrictType h m t = do
+  typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "Expected:\n  an integer, a float, or a pointer\nFound:\n  "
-      <> toTextTypeInMessage t
+      <> typeText
 
 ensureDistinctLiteralValues :: TM.Type -> [(DT.Case WT.WeakType WT.WeakTerm, DT.Case TM.Type TM.Term)] -> App ()
 ensureDistinctLiteralValues cursorType clausePairs = do
@@ -1650,29 +1652,32 @@ normalizeLiteralPattern h m cursorType literal =
               <> toTextType (weakenType cursorType')
               <> "."
 
-raiseNonDecimalType :: Hint -> Integer -> WT.WeakType -> App a
-raiseNonDecimalType m x t = do
+raiseNonDecimalType :: Handle -> Hint -> Integer -> WT.WeakType -> App a
+raiseNonDecimalType h m x t = do
+  typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "The term `"
       <> T.pack (show x)
       <> "` is an integer, but its type is: "
-      <> toTextTypeInMessage t
+      <> typeText
 
-raiseNonFloatType :: Hint -> ExactFloat -> WT.WeakType -> App a
-raiseNonFloatType m x t = do
+raiseNonFloatType :: Handle -> Hint -> ExactFloat -> WT.WeakType -> App a
+raiseNonFloatType h m x t = do
+  typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "The term `"
       <> T.pack (showExactFloat x)
       <> "` is a float, but its type is: "
-      <> toTextTypeInMessage t
+      <> typeText
 
-raiseNonStringType :: Hint -> BS.ByteString -> WT.WeakType -> App a
-raiseNonStringType m bytes t = do
+raiseNonStringType :: Handle -> Hint -> BS.ByteString -> WT.WeakType -> App a
+raiseNonStringType h m bytes t = do
+  typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "The term `"
       <> T.pack (show bytes)
       <> "` is a string literal, but its type is neither text, blob, &string, nor &binary: "
-      <> toTextTypeInMessage t
+      <> typeText
 
 raiseLiteralNonExhaustivePatternMatching :: Hint -> App a
 raiseLiteralNonExhaustivePatternMatching m =
