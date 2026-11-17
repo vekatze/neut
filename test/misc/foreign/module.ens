@@ -141,9 +141,9 @@
   ],
   dependency {
     core {
-      digest "U0di-DrJSIaBBKq1kVsSzQNp_DedAAcKQQxv_HRP7Rg",
+      digest "phjo96YMwMY_L7I2dMpQmYZWJvbRaBU-k9vDnjfK2yI",
       mirror [
-        "https://github.com/vekatze/neut-core/raw/main/archive/0.57.12.tar.zst",
+        "https://github.com/vekatze/neut-core/raw/main/archive/0.57.13.tar.zst",
       ],
       enable-preset true,
     },
