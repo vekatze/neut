@@ -44,6 +44,7 @@ import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.Import
+import Kernel.Common.ManageCache qualified as ManageCache
 import Kernel.Common.Module
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.AliasLink qualified as AliasLink
@@ -69,15 +70,6 @@ import Path.Read (readTextFromPath)
 import SyntaxTree.Series qualified as SE
 import UnliftIO.Async (pooledForConcurrently)
 import UnliftIO.Exception (tryAny)
-
-type CacheTime =
-  Maybe UTCTime
-
-type LLVMTime =
-  Maybe UTCTime
-
-type ObjectTime =
-  Maybe UTCTime
 
 type PublicEdgeMap =
   Map.HashMap MID.ModuleID (S.Set MID.ModuleID)
@@ -518,11 +510,13 @@ getBaseArtifactTime h t source =
 
 readBaseArtifactTime :: Path.Handle -> Target -> Source.Source -> App A.ArtifactTime
 readBaseArtifactTime h t source = do
-  cacheTime <- getFreshCacheTime h t source
+  sourceModTime <- getModificationTime $ Source.sourceFilePath source
+  cachePath <- Path.getSourceCachePath h t source
+  cacheTime <- liftIO $ getFreshCacheTime sourceModTime cachePath
   case t of
     Main {} -> do
-      llvmTime <- getFreshLLVMTime h t source
-      objectTime <- getFreshObjectTime h t source
+      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
+      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime cacheTime
       return A.ArtifactTime {cacheTime, llvmTime, objectTime}
     Peripheral ->
       return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
@@ -544,32 +538,32 @@ getItemTime' mTimeList mTime = do
         then Just time
         else Nothing
 
-getFreshCacheTime :: Path.Handle -> Target -> Source.Source -> App CacheTime
-getFreshCacheTime h t source = do
-  cachePath <- Path.getSourceCachePath h t source
-  liftIO $ getFreshTime source cachePath
-
-getFreshLLVMTime :: Path.Handle -> Target -> Source.Source -> App LLVMTime
-getFreshLLVMTime h t source = do
-  llvmPath <- Path.sourceToOutputPath h t OK.LLVM source
-  liftIO $ getFreshTime source llvmPath
-
-getFreshObjectTime :: Path.Handle -> Target -> Source.Source -> App ObjectTime
-getFreshObjectTime h t source = do
-  objectPath <- Path.sourceToOutputPath h t OK.Object source
-  liftIO $ getFreshTime source objectPath
-
-getFreshTime :: Source.Source -> Path Abs File -> IO (Maybe UTCTime)
-getFreshTime source itemPath = do
-  existsItem <- doesFileExist itemPath
-  if not existsItem
+getFreshCacheTime :: UTCTime -> Path Abs File -> IO (Maybe UTCTime)
+getFreshCacheTime sourceModTime cachePath = do
+  existsCache <- doesFileExist cachePath
+  if not existsCache
     then return Nothing
     else do
-      srcModTime <- getModificationTime $ Source.sourceFilePath source
-      itemModTime <- getModificationTime itemPath
-      if itemModTime > srcModTime
-        then return $ Just itemModTime
+      cacheModTime <- getModificationTime cachePath
+      recordedModTime <- ManageCache.readRecordedSourceModTime cachePath
+      if cacheModTime > sourceModTime && recordedModTime == Just (ManageCache.toRecordedModTime sourceModTime)
+        then return $ Just cacheModTime
         else return Nothing
+
+getFreshDerivedTime :: Maybe UTCTime -> Path Abs File -> IO (Maybe UTCTime)
+getFreshDerivedTime cacheTime itemPath = do
+  case cacheTime of
+    Nothing ->
+      return Nothing
+    Just cacheModTime -> do
+      existsItem <- doesFileExist itemPath
+      if not existsItem
+        then return Nothing
+        else do
+          itemModTime <- getModificationTime itemPath
+          if itemModTime >= cacheModTime
+            then return $ Just itemModTime
+            else return Nothing
 
 raiseCyclicPath :: Path Abs File -> [Path Abs File] -> App a
 raiseCyclicPath path pathList = do

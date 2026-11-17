@@ -5,6 +5,8 @@ module Kernel.Common.ManageCache
     saveCompletionCache,
     saveLocationCache,
     loadCache,
+    readRecordedSourceModTime,
+    toRecordedModTime,
     loadCompletionCacheOptimistically,
     loadLocationCache,
     isEntryPointCompilationSkippable,
@@ -16,9 +18,14 @@ where
 import App.App (App)
 import Control.Monad.IO.Class
 import Data.Binary
+import Data.Binary.Get (ByteOffset, runGetOrFail)
+import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as L
+import Data.Int (Int64)
 import Data.Maybe
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime)
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Kernel.Common.Artifact qualified as A
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
@@ -34,6 +41,7 @@ import Logger.Handle qualified as Logger
 import Path
 import Path.IO
 import Path.Write (placeAtomically)
+import System.IO (IOMode (ReadMode), withBinaryFile)
 
 data Handle = Handle
   { pathHandle :: Path.Handle,
@@ -52,8 +60,22 @@ saveCache globalHandle h t source timeStamp cache = do
   cachePath <- Path.getSourceCachePath h t source
   ensureDir $ parent cachePath
   lowCache <- liftIO $ Cache.compress (Global.termTraceHandle globalHandle) cache
+  sourceModTime <- getModificationTime $ Source.sourceFilePath source
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
-    encodeFile (toFilePath stagingPath) lowCache
+    encodeFile (toFilePath stagingPath) (toRecordedModTime sourceModTime, lowCache)
+
+toRecordedModTime :: UTCTime -> Int64
+toRecordedModTime time =
+  floor $ utcTimeToPOSIXSeconds time * 1000000000
+
+readRecordedSourceModTime :: Path Abs File -> IO (Maybe Int64)
+readRecordedSourceModTime cachePath = do
+  header <- withBinaryFile (toFilePath cachePath) ReadMode $ \handle -> B.hGet handle 8
+  case runGetOrFail get (L.fromStrict header) of
+    Right (_, _, recorded) ->
+      return $ Just recorded
+    Left _ ->
+      return Nothing
 
 saveCompletionCache :: Path.Handle -> Target -> Source.Source -> Cache.CompletionCache -> App ()
 saveCompletionCache h t source cache = do
@@ -86,7 +108,7 @@ loadCache h t source = do
           return Nothing
         _ -> do
           dataOrErr <-
-            liftIO $ Reuse.rememberCache (reuseHandle h) cachePath $ decodeFileOrFail (toFilePath cachePath)
+            liftIO $ Reuse.rememberCache (reuseHandle h) cachePath $ fmap (fmap snd) $ decodeRecordedCache cachePath
           case dataOrErr of
             Left _ -> do
               liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache file is invalid and will be removed)"
@@ -96,6 +118,10 @@ loadCache h t source = do
               liftIO $ Logger.report (loggerHandle h) $ "Cache hit: " <> renderSource source
               cache <- liftIO $ Cache.extend (termTraceHandle h) content
               return $ Just cache
+
+decodeRecordedCache :: Path Abs File -> IO (Either (ByteOffset, String) (Int64, Cache.LowCache))
+decodeRecordedCache cachePath =
+  decodeFileOrFail (toFilePath cachePath)
 
 renderSource :: Source.Source -> T.Text
 renderSource source =
