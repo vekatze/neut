@@ -3,6 +3,7 @@ module Language.Common.ExactFloat
     Sign (..),
     doubleToExactFloat,
     integerToExactFloat,
+    integerLog2,
     roundExactFloat,
     roundToFloatSize,
     showExactFloat,

@@ -13,6 +13,7 @@ import Data.Char (digitToInt, isDigit)
 import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Ratio ((%))
+import Data.Ratio qualified as R
 import Data.Text qualified as T
 import Language.Common.ExactFloat
 
@@ -138,8 +139,37 @@ readFloatingMaybe numeralSystem exponentMarker exponentBase text = do
   guard $ hasFraction || hasExponent
   guard $ T.null exponentRest
   let mantissaValue = wholeValue + fractionValue
-  let exponentScale = exponentToScale exponentBase exponentSign exponentValue
-  return $ Finite (integerToSign sign) (mantissaValue * exponentScale)
+  let signedExponent = exponentSign * exponentValue
+  return $ Finite (integerToSign sign) (scaleMantissa exponentBase signedExponent mantissaValue)
+
+scaleMantissa :: Integer -> Integer -> Rational -> Rational
+scaleMantissa exponentBase signedExponent mantissaValue
+  | mantissaValue == 0 =
+      0
+  | otherwise = do
+      let mantissaLog2 = integerLog2 (R.numerator mantissaValue) - integerLog2 (R.denominator mantissaValue)
+      let baseLog2Floor = integerLog2 exponentBase
+      let baseLog2Ceiling = if 2 ^ baseLog2Floor == exponentBase then baseLog2Floor else baseLog2Floor + 1
+      let (scaleLog2Lower, scaleLog2Upper) =
+            if signedExponent >= 0
+              then (signedExponent * baseLog2Floor, signedExponent * baseLog2Ceiling)
+              else (signedExponent * baseLog2Ceiling, signedExponent * baseLog2Floor)
+      case () of
+        _
+          | mantissaLog2 - 1 + scaleLog2Lower > maxFloatExponent ->
+              2 ^ (maxFloatExponent + 1)
+          | mantissaLog2 + 1 + scaleLog2Upper < minFloatExponent ->
+              0
+          | otherwise ->
+              mantissaValue * exponentToScale exponentBase (signum signedExponent) (abs signedExponent)
+
+maxFloatExponent :: Integer
+maxFloatExponent =
+  1024
+
+minFloatExponent :: Integer
+minFloatExponent =
+  -1076
 
 readMinusSign :: T.Text -> (T.Text, Integer)
 readMinusSign text =
