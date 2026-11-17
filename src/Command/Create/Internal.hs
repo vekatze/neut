@@ -97,7 +97,7 @@ constructDefaultModule moduleName mTargetName = do
         moduleLocation = moduleRootDir </> moduleFile,
         moduleStaticFiles = Map.empty,
         moduleForeign = [],
-        moduleInlineLimit = Nothing,
+        moduleReductionLimit = Nothing,
         moduleUniversal = True,
         modulePresetMap = Map.empty
       }

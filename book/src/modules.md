@@ -19,7 +19,7 @@ The string literals in `module.ens` use the same escape sequences as [the string
 - [static-file](#static-file)
 - [preset](#preset)
 - [universal](#universal)
-- [inline-limit](#inline-limit)
+- [reduction-limit](#reduction-limit)
 - [antecedent](#antecedent)
 
 ## `target`
@@ -650,31 +650,26 @@ For more on capabilities, see [require](./statements.md#require).
 
 The field `universal` is optional. The default value of `universal` is `true`.
 
-## `inline-limit`
+## `reduction-limit`
 
-The field `inline-limit` defines the limit on recursion performed during compilation. It should look like the following:
+The field `reduction-limit` sets a limit on reduction during type checking and compile-time evaluation. It should look like the following:
 
 ```ens
 {
   // ..
-  inline-limit 100000,
+  reduction-limit 100000, // a non-negative integer
   // ..
 }
 ```
 
-During compilation, the compiler performs possibly recursive computation when:
-
-- type-checking, and
-- expanding the definitions of inline functions.
-
-The `inline-limit` specifies a limit here. For type-checking, it bounds the number of steps taken while reducing a type. For inlining, it bounds the number of expansions performed within one definition, where an expansion is the application of an inline function, a meta function, or a type alias, or the reduction of a `match` or an `unquote` at compile time. If the limit is exceeded, the compiler reports an error like the following:
+When the limit is exceeded, the compiler reports an error:
 
 ```text
 /path/to/file.nt:123:45
-Error: Exceeded max recursion depth of N during (..)
+Error: Exceeded the reduction limit of 100000
 ```
 
-The field `inline-limit` is optional. The default value of `inline-limit` is `1000000`.
+The field `reduction-limit` is optional. The default value of `reduction-limit` is `1000000`.
 
 ## `antecedent`
 

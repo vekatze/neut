@@ -145,14 +145,11 @@ collectGlobalDDs ty =
 
 detectPossibleInfiniteLoop :: Handle -> C.Constraint -> App ()
 detectPossibleInfiniteLoop h c = do
-  let Handle {inlineLimit, currentStep} = h
-  when (inlineLimit < currentStep) $ do
+  let Handle {reductionLimit, currentStep} = h
+  when (reductionLimit < currentStep) $ do
     sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
     l <- constraintToRemark h sub c
-    let suffix =
-          "\n(Exceeded max recursion depth of "
-            <> T.pack (show inlineLimit)
-            <> " during unification)"
+    let suffix = "\n(Exceeded the reduction limit of " <> T.pack (show reductionLimit) <> ")"
     throwError $ E.MakeError [l {L.content = L.content l <> suffix}]
 
 simplify :: Handle -> [SuspendedConstraint] -> [(C.Constraint, C.Constraint)] -> App [SuspendedConstraint]

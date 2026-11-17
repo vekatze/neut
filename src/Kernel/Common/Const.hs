@@ -84,8 +84,8 @@ zenRelDir :: Path Rel Dir
 zenRelDir =
   $(mkRelDir "zen")
 
-defaultInlineLimit :: Int
-defaultInlineLimit =
+defaultReductionLimit :: Int
+defaultReductionLimit =
   1000000
 
 core :: T.Text

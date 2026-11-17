@@ -1189,7 +1189,7 @@ resolveType h t = do
 
 reduceWeakType' :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 reduceWeakType' h holeSubst =
-  reduceWeakTypeWithin h holeSubst (inlineLimit h)
+  reduceWeakTypeWithin h holeSubst (reductionLimit h)
 
 reduceWeakTypeWithin :: Handle -> THS.TypeHoleSubst -> Int -> WT.WeakType -> App WT.WeakType
 reduceWeakTypeWithin h holeSubst budget t = do

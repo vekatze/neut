@@ -16,6 +16,7 @@ import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
+import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as S
 import Data.Text qualified as T
@@ -58,6 +59,7 @@ import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceID
 import Language.Term.TraceSites qualified as TraceSites
+import Language.Term.TypeKey (TypeKey, makeTypeKeys)
 import Logger.Hint
 
 new :: Env.Env -> Hint -> Bool -> IO Handle
@@ -71,7 +73,7 @@ new env location traceEnabled = do
   let initialStage = 0
   let currentStage = initialStage
   let insideDefineMeta = False
-  let localMetaMemo = []
+  let localMetaMemo = OrdMap.empty
   let activeDefineMetaList = []
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
@@ -365,9 +367,13 @@ inlineType h t = do
   inlineType' h t
 
 incrementStep :: Handle -> IO ()
-incrementStep h = do
+incrementStep h =
+  chargeSteps h 1
+
+chargeSteps :: Handle -> Int -> IO ()
+chargeSteps h cost = do
   let Handle {currentStepRef} = h
-  modifyIORef' currentStepRef (+ 1)
+  modifyIORef' currentStepRef (+ cost)
 
 isActive :: Handle -> Bool
 isActive h =
@@ -379,10 +385,10 @@ enterOpaqueDefineMetaBody h =
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
-  let Handle {inlineLimit, currentStepRef, location} = h
+  let Handle {reductionLimit, currentStepRef, location} = h
   currentStep <- liftIO $ readIORef currentStepRef
-  when (inlineLimit < currentStep) $ do
-    raiseError location $ "Exceeded max recursion depth of " <> T.pack (show inlineLimit)
+  when (reductionLimit < currentStep) $ do
+    raiseError location $ "Exceeded the reduction limit of " <> T.pack (show reductionLimit)
 
 inline' :: Handle -> TM.Term -> App TM.Term
 inline' h e =
@@ -444,7 +450,10 @@ inlineNormal h term = do
                           let (expValues, defaultValues) = splitAt (length expArgs') (map normalTerm values)
                           registerResidual h $
                             m :< TM.PiElim callTraceID conv' e' impArgs' expValues (map Just defaultValues)
-                  else reduce subType defaultFrameCtx params
+                  else do
+                    liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
+                    detectPossibleInfiniteLoop h
+                    reduce subType defaultFrameCtx params
       case e' of
         (_ :< TM.PiIntro attr@(AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body) -> do
           let canReduce = isLocalDefineMeta lamKind || canReduceByLamKind lamKind
@@ -1102,36 +1111,21 @@ toFrameKind defKind = do
     DataIntro ->
       TermTrace.DataIntroFrame
 
-beginInstance :: Handle -> DD.DefiniteDescription -> [TM.Type] -> DD.DefiniteDescription -> App ()
-beginInstance h dd typeArgs instanceName = do
-  let entry = InstanceEntry typeArgs instanceName
+beginInstance :: Handle -> DD.DefiniteDescription -> [TypeKey] -> DD.DefiniteDescription -> App ()
+beginInstance h dd typeKeys instanceName = do
   let Handle {instanceTable} = h
-  liftIO $ modifyIORef' instanceTable $ Map.insertWith (<>) dd [entry]
+  liftIO $ modifyIORef' instanceTable $ Map.insertWith OrdMap.union dd (OrdMap.singleton typeKeys instanceName)
 
 completeInstance :: Handle -> Stmt.Stmt -> App ()
 completeInstance h stmt = do
   let Handle {pendingInstanceDefs} = h
   liftIO $ modifyIORef' pendingInstanceDefs (stmt :)
 
-lookupInstance :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe DD.DefiniteDescription)
-lookupInstance h dd typeArgs = do
+lookupInstance :: Handle -> DD.DefiniteDescription -> [TypeKey] -> App (Maybe DD.DefiniteDescription)
+lookupInstance h dd typeKeys = do
   let Handle {instanceTable} = h
   table <- liftIO $ readIORef instanceTable
-  return $ instanceEntryName <$> lookupInstanceEntry typeArgs (Map.lookup dd table)
-
-lookupInstanceEntry :: [TM.Type] -> Maybe [InstanceEntry] -> Maybe InstanceEntry
-lookupInstanceEntry typeArgs =
-  go . fromMaybe []
-  where
-    go entries =
-      case entries of
-        [] ->
-          Nothing
-        entry : rest
-          | TermEq.eqTypes (instanceEntryTypeArgs entry) typeArgs ->
-              Just entry
-          | otherwise ->
-              go rest
+  return $ Map.lookup dd table >>= OrdMap.lookup typeKeys
 
 lookupActiveDefineMeta :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.DefineMeta)
 lookupActiveDefineMeta h targetName targetArgs = do
@@ -1226,12 +1220,13 @@ instantiateMacro ::
   [TM.Term] ->
   App TM.Term
 instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
+  let typeKeys = makeTypeKeys impArgs'
   mActiveDefineMeta <- lookupActiveDefineMeta h dd impArgs'
   case mActiveDefineMeta of
     Just activeDefineMeta -> do
       retargetTag h mUse activeDefineMeta
       let helperName = Stmt.defineMetaHelperName activeDefineMeta
-      mInstanceName <- lookupInstance h helperName impArgs'
+      mInstanceName <- lookupInstance h helperName typeKeys
       case mInstanceName of
         Just instanceName ->
           return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
@@ -1239,14 +1234,14 @@ instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body
           let expParams' = Stmt.defineMetaExpParams activeDefineMeta
           let body' = Stmt.defineMetaBody activeDefineMeta
           let codType' = Stmt.defineMetaCodType activeDefineMeta
-          instantiateMacroBody h m callTraceID dd defKind helperName impArgs' IntMap.empty expParams' body' codType' expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind helperName typeKeys impArgs' IntMap.empty expParams' body' codType' expArgsAll
     Nothing -> do
-      mInstanceName <- lookupInstance h dd impArgs'
+      mInstanceName <- lookupInstance h dd typeKeys
       case mInstanceName of
         Just instanceName ->
           return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
         Nothing -> do
-          instantiateMacroBody h m callTraceID dd defKind dd impArgs' subType expParams body codType expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind dd typeKeys impArgs' subType expParams body codType expArgsAll
 
 instantiateMacroBody ::
   Handle ->
@@ -1255,6 +1250,7 @@ instantiateMacroBody ::
   DD.DefiniteDescription ->
   DefKind ->
   DD.DefiniteDescription ->
+  [TypeKey] ->
   [TM.Type] ->
   Subst.TypeSubst ->
   [BinderF TM.Type] ->
@@ -1262,12 +1258,12 @@ instantiateMacroBody ::
   TM.Type ->
   [TM.Term] ->
   App TM.Term
-instantiateMacroBody h m callTraceID dd defKind instancedName impArgs' subType expParams body codType expArgsAll = do
+instantiateMacroBody h m callTraceID dd defKind instancedName typeKeys impArgs' subType expParams body codType expArgsAll = do
   let tracer = withMacroHint h dd defKind m
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
   instanceName <- createInstanceName h instancedName
   codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-  beginInstance h instancedName impArgs' instanceName
+  beginInstance h instancedName typeKeys instanceName
   let hDefineMeta = enterOpaqueDefineMetaBody h
   body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline hDefineMeta
   (impParams, expParams'', codType'', body''') <- generalizeOverCallerTypeVars h m impArgs' expParams' codType' body''
@@ -1287,35 +1283,21 @@ instantiateLocalMeta ::
   [TM.Term] ->
   App TM.Term
 instantiateLocalMeta h m dd subType impArgs' expParams body codType expArgsAll = do
-  case lookupLocalMeta dd impArgs' (localMetaMemo h) of
+  let typeKeys = makeTypeKeys impArgs'
+  case OrdMap.lookup (dd, typeKeys) (localMetaMemo h) of
     Just specSelfId ->
       return $ m :< TM.PiElim noTrace CC.normal (m :< TM.Var specSelfId) [] expArgsAll []
     Nothing -> do
       specSelfId <- liftIO $ Sym.newIdentFromText (gensymHandle h) "meta-spec"
       (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
       codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-      let hInner = (enterOpaqueDefineMetaBody h) {localMetaMemo = (dd, impArgs', specSelfId) : localMetaMemo h}
+      let hInner = (enterOpaqueDefineMetaBody h) {localMetaMemo = OrdMap.insert (dd, typeKeys) specSelfId (localMetaMemo h)}
       body'' <- liftIO (Subst.refresh (substHandle h) body') >>= inline hInner
       lamID <- liftIO $ Gensym.newCount (gensymHandle h)
       let fixKind = LK.Fix LDK.Define False (m, VK.normal, specSelfId, codType')
       let fixAttr = AttrL.Attr {lamKind = fixKind, identity = lamID}
       let fixLam = m :< TM.PiIntro fixAttr [] expParams' [] body''
       return $ m :< TM.PiElim noTrace CC.normal fixLam [] expArgsAll []
-
-lookupLocalMeta ::
-  DD.DefiniteDescription ->
-  [TM.Type] ->
-  [(DD.DefiniteDescription, [TM.Type], Ident)] ->
-  Maybe Ident
-lookupLocalMeta dd typeArgs memo =
-  case memo of
-    [] ->
-      Nothing
-    (dd', typeArgs', specSelfId) : rest
-      | dd == dd' && TermEq.eqTypes typeArgs' typeArgs ->
-          Just specSelfId
-      | otherwise ->
-          lookupLocalMeta dd typeArgs rest
 
 isLocalDefineMeta :: LK.LamKindF a -> Bool
 isLocalDefineMeta lamKind =

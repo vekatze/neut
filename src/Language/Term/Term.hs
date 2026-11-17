@@ -7,6 +7,7 @@ module Language.Term.Term
     insTypeEnv,
     isValue,
     fromLetSeq,
+    getTypeSize,
   )
 where
 
@@ -137,3 +138,23 @@ instance Binary (Cofree TypeF ()) where
 instance Binary (Cofree TermF ()) where
   put (m :< e) = put m >> put e
   get = (:<) <$> get <*> get
+
+getTypeSize :: Type -> Int
+getTypeSize (_ :< t) =
+  case t of
+    TyApp t1 args ->
+      1 + getTypeSize t1 + sum (map getTypeSize args)
+    Pi _ impParams expParams defaultParams cod ->
+      1 + sum (map (\(_, _, _, t1) -> getTypeSize t1) (impParams ++ expParams ++ defaultParams)) + getTypeSize cod
+    Data _ _ args ->
+      1 + sum (map getTypeSize args)
+    Box t1 ->
+      1 + getTypeSize t1
+    BoxNoema t1 ->
+      1 + getTypeSize t1
+    Embed t1 ->
+      1 + getTypeSize t1
+    Code t1 ->
+      1 + getTypeSize t1
+    _ ->
+      1

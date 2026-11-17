@@ -23,7 +23,7 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Gensym.Handle qualified as Gensym
-import Kernel.Common.Const (defaultInlineLimit)
+import Kernel.Common.Const (defaultReductionLimit)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Data qualified as Data
@@ -37,7 +37,7 @@ import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
-import Kernel.Common.Module (Module (moduleInlineLimit))
+import Kernel.Common.Module (Module (moduleReductionLimit))
 import Kernel.Common.Source
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
@@ -94,7 +94,7 @@ data Handle = Handle
     currentSource :: Source,
     currentGlobalLocator :: SGL.StrictGlobalLocator,
     cacheTimeStamp :: UTCTime,
-    inlineLimit :: Int,
+    reductionLimit :: Int,
     currentStep :: Int,
     varEnv :: BoundVarEnv,
     typeAliases :: IntMap.IntMap WT.WeakType,
@@ -126,7 +126,7 @@ new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..
   localLogsHandle <- LocalLogs.new
   let substHandle = Subst.new gensymHandle
   let termSubstHandle = TmSubst.new gensymHandle
-  let inlineLimit = fromMaybe defaultInlineLimit $ moduleInlineLimit (sourceModule currentSource)
+  let reductionLimit = fromMaybe defaultReductionLimit $ moduleReductionLimit (sourceModule currentSource)
   constraintHandle <- Constraint.new
   holeHandle <- Hole.new
   weakTypeHandle <- WeakType.new
@@ -146,7 +146,7 @@ ensureUnfoldingBudget :: Handle -> Hint -> Int -> App ()
 ensureUnfoldingBudget h m budget =
   when (budget <= 0) $
     raiseError m $
-      "Exceeded max recursion depth of " <> T.pack (show (inlineLimit h)) <> " while reducing a type"
+      "Exceeded the reduction limit of " <> T.pack (show (reductionLimit h))
 
 fillType :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillType h sub t = do
@@ -173,7 +173,7 @@ inlineEnv h = do
         InlineEnv.tagHandle = tagHandle h,
         InlineEnv.dataHandle = dataHandle h,
         InlineEnv.optDataHandle = optDataHandle h,
-        InlineEnv.inlineLimit = inlineLimit h,
+        InlineEnv.reductionLimit = reductionLimit h,
         InlineEnv.instanceTable = instanceTable h,
         InlineEnv.pendingInstanceDefs = pendingInstanceDefs h,
         InlineEnv.instanceOwner = currentGlobalLocator h,

@@ -6,7 +6,6 @@ module Language.Term.Inline.Handle
     Handle (..),
     DefInfo (..),
     DefKind (..),
-    InstanceEntry (..),
     TropeMap,
     Normal (..),
     TropeDepth,
@@ -21,6 +20,7 @@ import Data.HashSet qualified as S
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
+import Data.Map.Strict qualified as OrdMap
 import Gensym.Handle qualified as GensymHandle
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
@@ -36,6 +36,7 @@ import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as Trace
+import Language.Term.TypeKey (TypeKey)
 import Logger.Hint
 
 data Normal = Normal
@@ -92,13 +93,8 @@ type TypeDefMap =
 type TropeMap =
   Map.HashMap DD.DefiniteDescription [Stmt.DefineMeta]
 
-data InstanceEntry = InstanceEntry
-  { instanceEntryTypeArgs :: [TM.Type],
-    instanceEntryName :: DD.DefiniteDescription
-  }
-
 type InstanceTable =
-  Map.HashMap DD.DefiniteDescription [InstanceEntry]
+  Map.HashMap DD.DefiniteDescription (OrdMap.Map [TypeKey] DD.DefiniteDescription)
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
@@ -109,7 +105,7 @@ data Handle = Handle
     tagHandle :: Tag.Handle,
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
-    inlineLimit :: Int,
+    reductionLimit :: Int,
     currentStepRef :: IORef Int,
     location :: Hint,
     instanceTable :: IORef InstanceTable,
@@ -121,7 +117,7 @@ data Handle = Handle
     currentStage :: Int,
     initialStage :: Int,
     insideDefineMeta :: Bool,
-    localMetaMemo :: [(DD.DefiniteDescription, [TM.Type], Ident)],
+    localMetaMemo :: OrdMap.Map (DD.DefiniteDescription, [TypeKey]) Ident,
     activeDefineMetaList :: [Stmt.DefineMeta],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),

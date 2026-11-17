@@ -1722,7 +1722,7 @@ isLiteralCase decisionCase =
 
 reduceWeakType :: Handle -> WT.WeakType -> App WT.WeakType
 reduceWeakType h =
-  reduceWeakTypeWithin h (inlineLimit h)
+  reduceWeakTypeWithin h (reductionLimit h)
 
 reduceWeakTypeWithin :: Handle -> Int -> WT.WeakType -> App WT.WeakType
 reduceWeakTypeWithin h budget t = do

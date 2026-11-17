@@ -15,7 +15,7 @@ data PiKind
   = Normal IsConstLike
   | DestPass IsConstLike
   | DataIntro IsConstLike
-  deriving (Show, Eq)
+  deriving (Show, Eq, Ord)
 
 normal :: PiKind
 normal =

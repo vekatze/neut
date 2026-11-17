@@ -55,7 +55,7 @@ fromFilePath moduleFilePath = do
   archiveDir <- interpretOutputDir moduleRootDir (sourceDirEns, sourceDir) keyArchive archiveRelDir ens
   cacheDir <- interpretOutputDir moduleRootDir (sourceDirEns, sourceDir) keyCache cacheRelDir ens
   foreignRuleList <- interpretRuleList keyForeign interpretPlatformPattern interpretForeignDict ens
-  mInlineLimit <- interpretInlineLimit ens
+  mReductionLimit <- interpretReductionLimit ens
   (_, universal) <- liftEither $ E.access' keyUniversal (E.Bool True) ens >>= E.toBool
   (mPreset, presetEns) <- liftEither $ E.access' keyPreset E.emptyDict ens >>= E.toDictionary
   presetMap <- liftEither $ interpretPresetMap mPreset presetEns
@@ -74,7 +74,7 @@ fromFilePath moduleFilePath = do
         moduleLocation = moduleFilePath,
         moduleStaticFiles = staticFileMap,
         moduleForeign = foreignRuleList,
-        moduleInlineLimit = mInlineLimit,
+        moduleReductionLimit = mReductionLimit,
         moduleUniversal = universal,
         modulePresetMap = presetMap
       }
@@ -348,13 +348,13 @@ interpretOutputDir moduleRootDir (mSource :< _, sourceDir) key defaultDir ens = 
         <> "`"
   return dir
 
-interpretInlineLimit :: E.Ens -> App (Maybe Int)
-interpretInlineLimit ens =
-  if not (E.hasKey keyInlineLimit ens)
+interpretReductionLimit :: E.Ens -> App (Maybe Int)
+interpretReductionLimit ens =
+  if not (E.hasKey keyReductionLimit ens)
     then return Nothing
     else do
-      limitEns@(m :< _) <- liftEither $ E.access keyInlineLimit ens
+      limitEns@(m :< _) <- liftEither $ E.access keyReductionLimit ens
       limit <- liftEither $ E.toInt limitEns
       if limit < 0
-        then raiseError m $ "The inline limit must not be negative, but is: " <> T.pack (show limit)
+        then raiseError m $ "The reduction limit must not be negative, but is: " <> T.pack (show limit)
         else return $ Just limit

@@ -26,7 +26,7 @@ data Env = Env
     tagHandle :: Tag.Handle,
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
-    inlineLimit :: Int,
+    reductionLimit :: Int,
     instanceTable :: IORef InstanceTable,
     pendingInstanceDefs :: IORef [Stmt.Stmt],
     instanceOwner :: SGL.StrictGlobalLocator,
