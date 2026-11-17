@@ -56,7 +56,7 @@ data TypeValue
   | Float32
   | Float64
   | Pointer
-  | Null
+  | Void
   | Rune
   | Binary
   | Vector TM.Type
@@ -101,8 +101,8 @@ toTypeTag tv =
       TT.Float64
     Pointer ->
       TT.Pointer
-    Null ->
-      TT.Null
+    Void ->
+      TT.Void
     Rune ->
       TT.Rune
     Binary ->

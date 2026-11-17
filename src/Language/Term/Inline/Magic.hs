@@ -132,6 +132,8 @@ evaluateInspectType h m moduleID typeExpr = do
       returnTypeValueIntValue m moduleID TypeValue.Pointer
     _ :< TM.PrimType PT.Rune ->
       returnTypeValueIntValue m moduleID TypeValue.Rune
+    _ :< TM.Void ->
+      returnTypeValueIntValue m moduleID TypeValue.Void
     _ :< TM.Resource name _ -> do
       let binarySGL = SGL.new moduleID SL.binaryLocator
       let binaryDD = DD.newByGlobalLocator binarySGL BN.binary

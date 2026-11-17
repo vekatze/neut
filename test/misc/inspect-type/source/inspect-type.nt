@@ -1,6 +1,7 @@
 import {
   core::eq.generic {eq-data},
   core::int.io {print-int-line},
+  core::type-value {Void},
 }
 
 data phantom(a) {
@@ -29,6 +30,15 @@ define to-int(b: bool) -> int {
   }
 }
 
+inline-meta is-void<a>() -> 'int {
+  match magic inspect-type(a) {
+  | Void =>
+    quote {1}
+  | _ =>
+    quote {0}
+  }
+}
+
 define main() -> unit {
   let a: phantom(int) = Left-P;
   let b: phantom(int) = Right-P;
@@ -44,6 +54,8 @@ define main() -> unit {
   let r4 on y, z = eq-paren(y, z);
   print-int-line(to-int(r3));
   print-int-line(to-int(r4));
+  print-int-line(unquote {is-void<void>()});
+  print-int-line(unquote {is-void<int>()});
   let _ = a;
   let _ = b;
   let _ = c;

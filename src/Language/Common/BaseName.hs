@@ -349,8 +349,8 @@ fromTypeTag tt =
       MakeBaseName "Float64"
     TT.Pointer ->
       MakeBaseName "Pointer"
-    TT.Null ->
-      MakeBaseName "Null"
+    TT.Void ->
+      MakeBaseName "Void"
     TT.Rune ->
       MakeBaseName "Rune"
     TT.Binary ->
