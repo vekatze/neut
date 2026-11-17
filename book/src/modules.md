@@ -547,7 +547,7 @@ define use-some-file() -> unit {
 
 After specifying a key for a static file in `import`, you can use `static` to embed the file's content into the source file at compile time. `static` is resolved as `text`, `blob`, `&string`, or `&binary` according to the surrounding type context; UTF-8 is required only when it resolves as `text` or `&string`. For the term-level details of `static`, see [Terms](./terms.md#static) and [Primitives](./primitives.md#primitive-types).
 
-The compiler triggers recompilation when necessary by comparing the modification times of static resources and source files. In the code above, for example, the compiler recompiles `foo.nt` if you modify the content of `some-file.txt`.
+The compiler records the modification times of static files imported by each source file. In the example above, `foo.nt` is recompiled if the modification time of `some-file.txt` changes.
 
 The field `static-file` is optional. The default value of `static-file` is `{}`.
 

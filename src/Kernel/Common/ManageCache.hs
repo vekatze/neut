@@ -5,7 +5,7 @@ module Kernel.Common.ManageCache
     saveCompletionCache,
     saveLocationCache,
     loadCache,
-    readRecordedSourceModTime,
+    readRecordedInputModTimes,
     toRecordedModTime,
     loadCompletionCacheOptimistically,
     loadLocationCache,
@@ -19,7 +19,6 @@ import App.App (App)
 import Control.Monad.IO.Class
 import Data.Binary
 import Data.Binary.Get (ByteOffset, runGetOrFail)
-import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Int (Int64)
 import Data.Maybe
@@ -60,22 +59,23 @@ saveCache globalHandle h t source timeStamp cache = do
   cachePath <- Path.getSourceCachePath h t source
   ensureDir $ parent cachePath
   lowCache <- liftIO $ Cache.compress (Global.termTraceHandle globalHandle) cache
-  sourceModTime <- getModificationTime $ Source.sourceFilePath source
+  inputModTimes <- Artifact.lookupInputModTimes (Global.artifactHandle globalHandle) (Source.sourceFilePath source)
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
-    encodeFile (toFilePath stagingPath) (toRecordedModTime sourceModTime, lowCache)
+    encodeFile (toFilePath stagingPath) (inputModTimes, lowCache)
 
 toRecordedModTime :: UTCTime -> Int64
 toRecordedModTime time =
   floor $ utcTimeToPOSIXSeconds time * 1000000000
 
-readRecordedSourceModTime :: Path Abs File -> IO (Maybe Int64)
-readRecordedSourceModTime cachePath = do
-  header <- withBinaryFile (toFilePath cachePath) ReadMode $ \handle -> B.hGet handle 8
-  case runGetOrFail get (L.fromStrict header) of
-    Right (_, _, recorded) ->
-      return $ Just recorded
-    Left _ ->
-      return Nothing
+readRecordedInputModTimes :: Path Abs File -> IO (Maybe [Int64])
+readRecordedInputModTimes cachePath = do
+  withBinaryFile (toFilePath cachePath) ReadMode $ \handle -> do
+    content <- L.hGetContents handle
+    case runGetOrFail get content of
+      Right (_, _, modTimes) ->
+        return $ Just modTimes
+      Left _ ->
+        return Nothing
 
 saveCompletionCache :: Path.Handle -> Target -> Source.Source -> Cache.CompletionCache -> App ()
 saveCompletionCache h t source cache = do
@@ -119,7 +119,7 @@ loadCache h t source = do
               cache <- liftIO $ Cache.extend (termTraceHandle h) content
               return $ Just cache
 
-decodeRecordedCache :: Path Abs File -> IO (Either (ByteOffset, String) (Int64, Cache.LowCache))
+decodeRecordedCache :: Path Abs File -> IO (Either (ByteOffset, String) ([Int64], Cache.LowCache))
 decodeRecordedCache cachePath =
   decodeFileOrFail (toFilePath cachePath)
 

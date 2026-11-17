@@ -419,13 +419,13 @@ unravel'' h t source = do
       liftIO $ pushToTraceSourceList h source
       children <- getChildren h source
       results <- forM children $ \item -> do
-        (childArtifactTime, childSeq) <- unravelImportItem h t item
-        return (item, childArtifactTime, childSeq)
+        (childArtifactTimeOrNone, childSeq) <- unravelImportItem h t item
+        return (item, childArtifactTimeOrNone, childSeq)
       _ <- liftIO $ popFromTraceSourceList h
       liftIO $ insertToVisitEnv h path VI.Finish
       baseArtifactTime <- getBaseArtifactTime h t source
-      let artifactTimeList = [childTime | (_, childTime, _) <- results]
-      let liveArtifactTimeList = [childTime | (item, childTime, _) <- results, isItemLiveIn (targetEnvironment h) item]
+      let artifactTimeList = [childTime | (_, Just childTime, _) <- results]
+      let liveArtifactTimeList = [childTime | (item, Just childTime, _) <- results, isItemLiveIn (targetEnvironment h) item]
       let seqList = [childSeq | (_, _, childSeq) <- results]
       let artifactTime = getArtifactTime artifactTimeList liveArtifactTimeList baseArtifactTime
       liftIO $ Artifact.insert (Global.artifactHandle (globalHandle h)) (Source.sourceFilePath source) artifactTime
@@ -443,18 +443,14 @@ popFromTraceSourceList :: Handle -> IO ()
 popFromTraceSourceList h =
   modifyIORef' (traceSourceListRef h) (drop 1)
 
-unravelImportItem :: Handle -> Target -> ImportItem -> App (A.ArtifactTime, Seq Source.Source)
+unravelImportItem :: Handle -> Target -> ImportItem -> App (Maybe A.ArtifactTime, Seq Source.Source)
 unravelImportItem h t importItem = do
   case importItem of
-    ImportItem _ source _ ->
-      unravel'' h t source
-    StaticFileKey staticFileList -> do
-      let pathList = map snd staticFileList
-      itemModTime <- forM pathList $ \(m, p) -> do
-        ensureFileExistence p m
-        getModificationTime p
-      let newestArtifactTime = maximum $ map A.inject itemModTime
-      return (newestArtifactTime, Seq.empty)
+    ImportItem _ source _ -> do
+      (artifactTime, sourceSeq) <- unravel'' h t source
+      return (Just artifactTime, sourceSeq)
+    StaticFileKey {} ->
+      return (Nothing, Seq.empty)
 
 unravelFoundational :: Handle -> Target -> Module -> App Result
 unravelFoundational h t baseModule = do
@@ -505,14 +501,24 @@ prefetchSource h t source = do
 
 getBaseArtifactTime :: Handle -> Target -> Source.Source -> App A.ArtifactTime
 getBaseArtifactTime h t source =
-  rememberByPath (baseArtifactTimeMapRef h) (Source.sourceFilePath source) $
-    readBaseArtifactTime (Global.pathHandle (globalHandle h)) t source
+  rememberByPath (baseArtifactTimeMapRef h) (Source.sourceFilePath source) $ do
+    children <- getChildren h source
+    let staticFilePathList = [path | StaticFileKey staticFileList <- children, (_, path) <- staticFileList]
+    readBaseArtifactTime (globalHandle h) t source staticFilePathList
 
-readBaseArtifactTime :: Path.Handle -> Target -> Source.Source -> App A.ArtifactTime
-readBaseArtifactTime h t source = do
+readBaseArtifactTime :: Global.Handle -> Target -> Source.Source -> [(Hint, Path Abs File)] -> App A.ArtifactTime
+readBaseArtifactTime gh t source staticFilePathList = do
+  let h = Global.pathHandle gh
   sourceModTime <- getModificationTime $ Source.sourceFilePath source
+  staticFileModTimeList <- forM staticFilePathList $ \(m, path) -> do
+    ensureFileExistence path m
+    getModificationTime path
+  let inputModTimeList = sourceModTime : staticFileModTimeList
+  liftIO $
+    Artifact.insertInputModTimes (Global.artifactHandle gh) (Source.sourceFilePath source) $
+      map ManageCache.toRecordedModTime inputModTimeList
   cachePath <- Path.getSourceCachePath h t source
-  cacheTime <- liftIO $ getFreshCacheTime sourceModTime cachePath
+  cacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
   case t of
     Main {} -> do
       llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
@@ -538,15 +544,15 @@ getItemTime' mTimeList mTime = do
         then Just time
         else Nothing
 
-getFreshCacheTime :: UTCTime -> Path Abs File -> IO (Maybe UTCTime)
-getFreshCacheTime sourceModTime cachePath = do
+getFreshCacheTime :: [UTCTime] -> Path Abs File -> IO (Maybe UTCTime)
+getFreshCacheTime inputModTimeList cachePath = do
   existsCache <- doesFileExist cachePath
   if not existsCache
     then return Nothing
     else do
       cacheModTime <- getModificationTime cachePath
-      recordedModTime <- ManageCache.readRecordedSourceModTime cachePath
-      if cacheModTime > sourceModTime && recordedModTime == Just (ManageCache.toRecordedModTime sourceModTime)
+      recordedModTimeList <- ManageCache.readRecordedInputModTimes cachePath
+      if all (cacheModTime >) inputModTimeList && recordedModTimeList == Just (map ManageCache.toRecordedModTime inputModTimeList)
         then return $ Just cacheModTime
         else return Nothing
 
