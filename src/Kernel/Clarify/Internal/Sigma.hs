@@ -13,16 +13,14 @@ module Kernel.Clarify.Internal.Sigma
     returnSigmaDataS4,
     returnSigmaEnumS4,
     introCell,
-    FieldSlots,
-    fieldSlotVars,
-    makeFieldSlotVars,
-    bindFieldValues,
     bindFieldsInPlace,
+    materializeInlineField,
   )
 where
 
 import Control.Monad
 import Control.Monad.IO.Class (MonadIO (liftIO))
+import Data.IntMap qualified as IntMap
 import Data.Maybe (mapMaybe)
 import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Linearize qualified as Linearize
@@ -38,11 +36,13 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
+import Language.Common.Ident.Reify (toInt)
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Opacity qualified as O
 import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase qualified as EC
+import Language.Comp.Subst qualified as Subst
 import Language.Comp.Switcher qualified as Switcher
 
 data Handle = Handle
@@ -436,48 +436,6 @@ unpackChunks :: ChunkUnpack -> C.Comp -> C.Comp
 unpackChunks (ChunkUnpack chunks chunkNames value) body =
   C.SigmaElim True 0 (CL.chunkCell chunks) chunkNames value body
 
-data FieldSlots
-  = DirectSlot Ident Ident
-  | FlattenedSlots Ident CL.Chunks [Ident]
-
-fieldSlotVars :: FieldSlots -> [Ident]
-fieldSlotVars fieldSlots =
-  case fieldSlots of
-    DirectSlot _ slot ->
-      [slot]
-    FlattenedSlots _ _ slots ->
-      slots
-
-makeFieldSlotVars :: Gensym.Handle -> [(Ident, CL.FieldStorage)] -> IO [FieldSlots]
-makeFieldSlotVars gensymHandle fields =
-  case fields of
-    [] ->
-      return []
-    (x, field) : rest -> do
-      entry <-
-        case field of
-          CL.StoredDirect _ -> do
-            slot <- Gensym.newIdentFromText gensymHandle "field"
-            return $ DirectSlot x slot
-          CL.StoredFlat chunks -> do
-            slots <- mapM (const $ Gensym.newIdentFromText gensymHandle "field") chunks
-            return $ FlattenedSlots x chunks slots
-      rest' <- makeFieldSlotVars gensymHandle rest
-      return $ entry : rest'
-
-bindFieldValues :: [FieldSlots] -> C.Comp -> C.Comp
-bindFieldValues fieldSlots body =
-  case fieldSlots of
-    [] ->
-      body
-    entry : rest -> do
-      let body' = bindFieldValues rest body
-      case entry of
-        DirectSlot x slot ->
-          C.UpElim True x (C.UpIntro (C.VarLocal slot)) body'
-        FlattenedSlots x chunks slots ->
-          C.UpElim False x (C.UpIntro (C.SigmaIntro (CL.chunkCell chunks) (map C.VarLocal slots))) body'
-
 bindFieldsInPlace :: Handle -> C.Value -> CL.CellLayout -> Int -> [(Ident, CL.FieldStorage)] -> C.Comp -> IO C.Comp
 bindFieldsInPlace h v layout slotIndex fields body =
   case fields of
@@ -490,6 +448,16 @@ bindFieldsInPlace h v layout slotIndex fields body =
           return $ C.SigmaElim False slotIndex layout [x] v rest'
         CL.StoredFlat _ ->
           return $ C.UpElim True x (fieldAddress v layout slotIndex) rest'
+
+materializeInlineField :: Handle -> Ident -> CL.Chunks -> C.Comp -> IO C.Comp
+materializeInlineField h x chunks body = do
+  slots <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "field") chunks
+  cell <- Gensym.newIdentFromIdent (gensymHandle h) x
+  body' <- Subst.subst (Subst.new (gensymHandle h)) (IntMap.singleton (toInt x) (C.VarLocal cell)) body
+  let cellLayout = CL.chunkCell chunks
+  return $
+    C.SigmaElim False 0 cellLayout slots (C.VarLocal x) $
+      C.UpElim False cell (C.UpIntro (C.SigmaIntro cellLayout (map C.VarLocal slots))) body'
 
 discriminantToEnumCase :: D.Discriminant -> EC.EnumCase
 discriminantToEnumCase discriminant =
