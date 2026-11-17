@@ -13,8 +13,11 @@ import Prelude hiding (log)
 reflect :: MainModule -> T.Text -> App PV.PackageVersion
 reflect mainModule versionText = do
   case PV.reflect versionText of
-    Nothing ->
-      raiseError' "The version must be something like X.Y.Z"
+    Nothing
+      | Just _ <- PV.readComponents versionText ->
+          raiseError' "The version must contain a non-zero component"
+      | otherwise ->
+          raiseError' "The version must be a dot-separated sequence of non-negative integers without leading zeros"
     Just packageVersion -> do
       ensureNewVersionSanity mainModule packageVersion
       return packageVersion
