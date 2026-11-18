@@ -2,22 +2,46 @@ module Command.Common.ExposedName (findConflicts) where
 
 import App.Error qualified as E
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as S
 import Data.List qualified as List
+import Kernel.Common.Allocator (allocatorFunctionNames)
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Parse.Parse (SourceUnit)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
-import Language.Term.Stmt (StmtF (StmtExpose))
-import Language.WeakTerm.WeakStmt (WeakStmt (WeakStmtExpose))
+import Language.Common.Foreign qualified as F
+import Language.Term.Stmt (StmtF (StmtExpose, StmtForeign))
+import Language.WeakTerm.WeakStmt (WeakStmt (WeakStmtExpose, WeakStmtForeign))
 import Logger.Hint
 
 type ExposedName =
   (Hint, DD.DefiniteDescription, EN.ExternalName)
 
 findConflicts :: ModulePath.ModulePathMap -> [SourceUnit (Either Cache.Cache ([WeakStmt], a), b)] -> [E.Error]
-findConflicts modulePathMap =
-  findConflicts' modulePathMap Map.empty . List.sortOn getSourcePosition . concatMap getExposedNames
+findConflicts modulePathMap sourceUnits = do
+  let exposedNameList = List.sortOn getSourcePosition $ concatMap getExposedNames sourceUnits
+  let foreignNameSet = S.fromList $ concatMap getForeignNames sourceUnits
+  let allocatorNameSet = S.fromList allocatorFunctionNames
+  findConflicts' modulePathMap Map.empty exposedNameList
+    ++ concatMap (findDeclaredConflict foreignNameSet allocatorNameSet) exposedNameList
+
+findDeclaredConflict :: S.HashSet EN.ExternalName -> S.HashSet EN.ExternalName -> ExposedName -> [E.Error]
+findDeclaredConflict foreignNameSet allocatorNameSet (m, _, extName)
+  | S.member extName allocatorNameSet =
+      [E.newError m $ "`" <> EN.reify extName <> "` is already declared as an allocator function"]
+  | S.member extName foreignNameSet =
+      [E.newError m $ "`" <> EN.reify extName <> "` is already declared by a `foreign`"]
+  | otherwise =
+      []
+
+getForeignNames :: SourceUnit (Either Cache.Cache ([WeakStmt], a), b) -> [EN.ExternalName]
+getForeignNames (_, _, (_, (cacheOrStmtList, _))) =
+  case cacheOrStmtList of
+    Left cache ->
+      [name | StmtForeign foreignList <- Cache.stmtList cache, F.Foreign _ name _ <- foreignList]
+    Right (stmtList, _) ->
+      [name | WeakStmtForeign foreignList <- stmtList, F.Foreign _ name _ <- foreignList]
 
 getSourcePosition :: ExposedName -> (FilePath, Loc)
 getSourcePosition (m, _, _) =

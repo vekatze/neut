@@ -1324,13 +1324,15 @@ int64_t my_app_add_const(int64_t x);
 int64_t y = my_app_add_const(7); // 107
 ```
 
-Each entry names a function defined in the same file, optionally followed by `as` and its external name. Without `as`, the name of the function is used.
+Each entry names a `define` in the current file, optionally followed by `as` and an external name. Without `as`, the name of the function is used.
 
 Every external name in `expose` must satisfy the following:
 
-- The name is unique within the target, including its dependencies
-- The name isn't the entry point of the target (`main`, or `__main_argc_argv` on wasm32)
+- The name is unique among `expose` entries in the target and its dependencies
 - The name doesn't start with `llvm.`
+- The name isn't the target's entry point (`main`, or `__main_argc_argv` on wasm32)
+- The name isn't used by an allocator function
+- The name isn't declared by `foreign` in the target or its dependencies
 
 The compiler emits a wrapper with the C calling convention for each entry. On native targets, the external name becomes a public symbol. On wasm targets, it also becomes a wasm export.
 
@@ -1339,3 +1341,5 @@ An exposed function must have a signature that a [foreign](#foreign) entry can d
 - the type is of the form `(x1: a1, ..., xn: an) -> b`
 - every input type compiles to one of `int32`, `int64`, `float32`, `float64`, or `pointer`
 - the output type compiles to one of `int32`, `int64`, `float32`, `float64`, `pointer`, or `void`
+
+An exposed function cannot have implicit or default parameters, or use source-passing or destination-passing style.
