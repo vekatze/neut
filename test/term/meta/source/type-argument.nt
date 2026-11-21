@@ -4,10 +4,6 @@ import {
   core::type-value {Algebraic, Opaque},
 }
 
-alias _wrapped(a) {
-  list(a)
-}
-
 inline-meta _is-list-of-int() -> 'int {
   inline-meta probe<f: (type) -> type>() -> 'int {
     if magic eq-type(f(int), list(int)) {
@@ -16,7 +12,7 @@ inline-meta _is-list-of-int() -> 'int {
       quote {0}
     }
   };
-  probe<_wrapped>()
+  probe<list>()
 }
 
 inline-meta _local-meta-keys() -> 'int {

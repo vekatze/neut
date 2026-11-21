@@ -798,10 +798,10 @@ inferTypeWithKind h ty =
           _ :< k <- WeakType.lookup (weakTypeHandle h) m x
           return (ty, m :< k)
     m :< WT.TVarGlobal _ name -> do
-      _ :< k <- Type.lookup' (typeHandle h) m name
-      return (ty, m :< k)
+      ensureAliasApplied h m name
+      inferGlobalType h m name ty
     m :< WT.TyApp t args -> do
-      (t', k) <- inferTypeWithKind h t
+      (t', k) <- inferTypeAppHead h t
       argsWithKinds <- mapM (inferTypeWithKind h) args
       let args' = map fst argsWithKinds
       let argKinds = map snd argsWithKinds
@@ -859,6 +859,39 @@ inferTypeWithKind h ty =
           holeType <- liftIO $ WT.createTypeHole (gensymHandle h) m holeArgs
           liftIO $ Hole.insert (holeHandle h) rawHoleID holeTerm holeType
           return (holeTerm, holeType)
+
+inferTypeAppHead :: Handle -> WT.WeakType -> App (WT.WeakType, WT.WeakType)
+inferTypeAppHead h ty =
+  case ty of
+    m :< WT.TVarGlobal _ name ->
+      inferGlobalType h m name ty
+    _ ->
+      inferTypeWithKind h ty
+
+inferGlobalType :: Handle -> Hint -> DD.DefiniteDescription -> WT.WeakType -> App (WT.WeakType, WT.WeakType)
+inferGlobalType h m name ty = do
+  _ :< k <- Type.lookup' (typeHandle h) m name
+  return (ty, m :< k)
+
+ensureAliasApplied :: Handle -> Hint -> DD.DefiniteDescription -> App ()
+ensureAliasApplied h m name = do
+  typeDefOrNone <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
+  case typeDefOrNone of
+    Just (WeakTypeDef.TypeDef {typeDefParams, typeDefBody})
+      | not (null typeDefParams),
+        not (isDataType typeDefBody) -> do
+          aliasName <- readableDDCached h name
+          raiseError m $ "The alias `" <> aliasName <> "` is not applied to its arguments"
+    _ ->
+      return ()
+
+isDataType :: WT.WeakType -> Bool
+isDataType ty =
+  case ty of
+    _ :< WT.Data {} ->
+      True
+    _ ->
+      False
 
 inferImpBinder :: Handle -> [BinderF WT.WeakType] -> App ([BinderF WT.WeakType], Handle)
 inferImpBinder h binderList =

@@ -21,7 +21,6 @@ data NominalTag
   | ConstantMeta
   | Macro
   | MacroInline
-  | Alias
   | Data
   | Resource
   | ResourceActual
@@ -46,8 +45,6 @@ nominalTagToText tag =
       "define-meta"
     MacroInline ->
       "inline-meta"
-    Alias ->
-      "alias"
     Data ->
       "data"
     Resource ->
@@ -78,8 +75,6 @@ isTermTag tag =
       True
     MacroInline ->
       True
-    Alias ->
-      False
     Data ->
       False
     Resource ->

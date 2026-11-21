@@ -899,6 +899,20 @@ define use-my-type(xs: &mylist(int), y: my-type) -> my-type {
 }
 ```
 
+An alias must be applied to all of its parameters. For example, consider the following code:
+
+```neut
+data wrap(f: (type) -> type) {
+| Wrap(f(int))
+}
+
+define use-wrap(_: wrap(list)) -> unit {
+  Unit
+}
+```
+
+The code above typechecks, but replacing `list` with `mylist` results in an error since `mylist` is an alias.
+
 ## `resource`
 
 `resource` defines a new type by specifying how to discard/copy the values of the type. It should look like the following:
@@ -1126,7 +1140,6 @@ nominal {
   constant answer: int,
   define-meta emit(x: 'int) -> 'int,
   constant-meta limit: 'int,
-  alias number,
   data stream(a: type),
   resource buffer,
   resource-actual bytes,
@@ -1172,7 +1185,6 @@ The following kinds of top-level items can be declared in `nominal`:
 - `define-meta`
 - `inline-meta`
 - `constant-meta`
-- `alias`
 - `data`
 - `resource`
 - `resource-actual`

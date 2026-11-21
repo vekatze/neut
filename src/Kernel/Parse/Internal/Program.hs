@@ -410,11 +410,6 @@ parseNominalEntry h =
         loc <- getCurrentLoc
         return ((MacroInline, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
-        cTag <- keyword "alias"
-        (geist, cGeist) <- parseAliasGeist h baseName
-        loc <- getCurrentLoc
-        return ((Alias, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
         cTag <- keyword "data"
         (geist, cGeist) <- parseNominalData h
         loc <- getCurrentLoc

@@ -543,8 +543,6 @@ decNominalGeist (tag, geist, _) = do
           RT.decGeist (D.text . BN.reify) geist
         ConstantMeta ->
           RT.decGeist (D.text . BN.reify) geist
-        Alias ->
-          RT.decGeistSimple (D.text . BN.reify) geist
         Data ->
           RT.decGeistSimple (D.text . BN.reify) geist
         Resource ->

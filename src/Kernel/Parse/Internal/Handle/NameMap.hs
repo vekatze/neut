@@ -414,6 +414,6 @@ stmtKindTypeToNominalTag :: SK.BaseStmtKindType binder -> Maybe NominalTag
 stmtKindTypeToNominalTag stmtKind =
   case stmtKind of
     SK.Alias ->
-      Just Alias
+      Nothing
     SK.Data {} ->
       Just Data
