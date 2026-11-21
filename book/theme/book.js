@@ -58,6 +58,7 @@ hljs.registerLanguage("neut", function (hljs) {
         "quote",
         "require",
         "resource",
+        "resource-actual",
         "rule-left",
         "rule-right",
         "tie",
@@ -109,7 +110,7 @@ hljs.registerLanguage("neut", function (hljs) {
       },
       {
         begin: [
-          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|alias-opaque|constant-meta|constant|data|resource|trope|namespace)/,
+          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|alias-opaque|constant-meta|constant|data|resource-actual|resource|trope|namespace)/,
           /\s+/,
           /[\w-]+/,
         ],

@@ -64,11 +64,23 @@ define _unbox-item(x: ^item) -> int {
   _item-code(y)
 }
 
+resource-actual _plain-word {
+  (_: pointer, _: int) => {
+    Unit
+  },
+  (v: pointer, _: pointer) => {
+    v
+  },
+  -1,
+}
+
 define use-actual-define() -> unit {
   letbox-T n: int = _box-value(7);
   assert("define.actual: primitive\n", eq-int(n, 7));
   assert("define.actual: adt\n", eq-int(_unbox-item(_box-value(Foo(3))), 3));
-  assert("define.actual: relayed\n", eq-int(_unbox-item(_relay-box-value(Bar(True))), 1000))
+  assert("define.actual: relayed\n", eq-int(_unbox-item(_relay-box-value(Bar(True))), 1000));
+  letbox-T w = _box-value(magic cast(int, _plain-word, 5));
+  assert("define.actual: resource-actual\n", eq-int(magic cast(_plain-word, int, w), 5))
 }
 
 define _item-code-N(x: &item) -> int {

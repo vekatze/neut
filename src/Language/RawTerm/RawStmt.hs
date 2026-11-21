@@ -34,6 +34,7 @@ import Language.Common.DataInfo (FieldHint)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
+import Language.Common.IsActual (IsActual)
 import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.RuleKind
@@ -101,6 +102,7 @@ data BaseRawStmt name
   | RawStmtDefineResource
       C
       Hint
+      IsActual
       (name, C)
       (C, RT.RawTerm) -- discarder
       (C, RT.RawTerm) -- copier
@@ -149,6 +151,7 @@ data PostRawStmt
   | PostRawStmtDefineResource
       C
       Hint
+      IsActual
       (DD.DefiniteDescription, C)
       (C, RT.RawTerm) -- discarder
       (C, RT.RawTerm) -- copier

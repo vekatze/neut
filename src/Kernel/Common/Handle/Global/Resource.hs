@@ -1,9 +1,11 @@
 module Kernel.Common.Handle.Global.Resource
   ( Handle,
     ResourceLayout (..),
+    ResourceInfo (..),
     new,
     insertMany,
     lookup,
+    isActual,
     layoutOf,
   )
 where
@@ -13,6 +15,7 @@ import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.IsActual (IsActual)
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Term qualified as TM
@@ -34,8 +37,13 @@ layoutOf term =
     _ ->
       Nothing
 
+data ResourceInfo = ResourceInfo
+  { layout :: ResourceLayout,
+    isActualResource :: IsActual
+  }
+
 newtype Handle = Handle
-  { resourceMapRef :: IORef (Map.HashMap DD.DefiniteDescription ResourceLayout)
+  { resourceMapRef :: IORef (Map.HashMap DD.DefiniteDescription ResourceInfo)
   }
 
 new :: IO Handle
@@ -43,11 +51,16 @@ new = do
   resourceMapRef <- newIORef Map.empty
   return $ Handle {..}
 
-insertMany :: Handle -> [(DD.DefiniteDescription, ResourceLayout)] -> IO ()
+insertMany :: Handle -> [(DD.DefiniteDescription, ResourceInfo)] -> IO ()
 insertMany h =
   insertEntries (resourceMapRef h)
+
+isActual :: Handle -> DD.DefiniteDescription -> IO Bool
+isActual h dd = do
+  resourceMap <- readIORef (resourceMapRef h)
+  return $ maybe False isActualResource $ Map.lookup dd resourceMap
 
 lookup :: Handle -> DD.DefiniteDescription -> IO (Maybe ResourceLayout)
 lookup h dd = do
   resourceMap <- readIORef (resourceMapRef h)
-  return $ Map.lookup dd resourceMap
+  return $ layout <$> Map.lookup dd resourceMap

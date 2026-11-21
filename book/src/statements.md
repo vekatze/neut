@@ -16,6 +16,7 @@
 - [alias](#alias)
 - [alias-opaque](#alias-opaque)
 - [resource](#resource)
+- [resource-actual](#resource-actual)
 - [rule-right](#rule-right)
 - [rule-left](#rule-left)
 - [nominal](#nominal)
@@ -967,7 +968,13 @@ A value of type `boxed-int` prints `"discarded!\n"` when the value is discarded.
 
 `resource` can be used to define low-level types like arrays.
 
-You can find an example usage of `resource` in the `binary.nt` in the [core library](https://github.com/vekatze/neut-core/blob/main/source/binary.nt).
+A type defined by `resource` isn't [actual](./terms.md#lift).
+
+## `resource-actual`
+
+`resource-actual` is the same as `resource` except that a type defined by this statement is treated as [actual](./terms.md#lift).
+
+See [`binary.nt`](https://github.com/vekatze/neut-core/blob/main/source/binary.nt) in the core library for an example.
 
 ## `rule-right`
 
@@ -1132,6 +1139,7 @@ nominal {
   alias-opaque handle(a),
   data stream(a: type),
   resource buffer,
+  resource-actual bytes,
 }
 ```
 
@@ -1178,6 +1186,7 @@ The following kinds of top-level items can be declared in `nominal`:
 - `alias-opaque`
 - `data`
 - `resource`
+- `resource-actual`
 
 Default parameters can't be used in `nominal`.
 

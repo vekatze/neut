@@ -19,6 +19,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
+import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind (isMacroStmtKind)
@@ -63,6 +64,7 @@ data StmtF t a
       t
   | StmtDefineResource
       SavedHint
+      IsActual
       DD.DefiniteDescription
       Int
       t -- unitType
@@ -90,7 +92,7 @@ getStmtName' stmt =
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
-    StmtDefineResource (SavedHint m) name _ _ _ _ _ ->
+    StmtDefineResource (SavedHint m) _ name _ _ _ _ _ ->
       return (m, name)
     StmtTrope (SavedHint m) name _ ->
       return (m, name)

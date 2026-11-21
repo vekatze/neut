@@ -10,6 +10,7 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Geist qualified as G
+import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.NominalTag
 import Language.Common.RuleKind (RuleKind)
@@ -46,6 +47,7 @@ data WeakStmt
       WT.WeakType
   | WeakStmtDefineResource
       Hint
+      IsActual
       DD.DefiniteDescription
       Int
       WT.WeakType -- unitType

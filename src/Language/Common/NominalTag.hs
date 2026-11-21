@@ -25,6 +25,7 @@ data NominalTag
   | AliasOpaque
   | Data
   | Resource
+  | ResourceActual
   deriving (Eq, Ord, Show)
 
 nominalTagToText :: NominalTag -> T.Text
@@ -54,6 +55,8 @@ nominalTagToText tag =
       "data"
     Resource ->
       "resource"
+    ResourceActual ->
+      "resource-actual"
 
 sameNominalKind :: NominalTag -> NominalTag -> Bool
 sameNominalKind tag1 tag2 =
@@ -85,6 +88,8 @@ isTermTag tag =
     Data ->
       False
     Resource ->
+      False
+    ResourceActual ->
       False
 
 isMacroTag :: NominalTag -> Bool

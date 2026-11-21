@@ -38,6 +38,7 @@ import Language.Common.BaseName qualified as BN
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident.Reify qualified as Ident
+import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.IsDestPassing
 import Language.Common.NominalTag
@@ -230,8 +231,8 @@ _getGlobalNames stmt = do
       [(name, (m, Nothing, GN.Rule kind))]
     PostRawStmtNominal {} -> do
       []
-    PostRawStmtDefineResource _ m (name, _) _ _ _ _ -> do
-      [(name, (m, Just Resource, GN.TopLevelFuncType Arity.zero True False))]
+    PostRawStmtDefineResource _ m isActual (name, _) _ _ _ _ -> do
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True False))]
     PostRawStmtTrope _ m (name, _) _ _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
@@ -313,7 +314,7 @@ _getGlobalNames' stmt = do
           let consNameArrowList = map (toConsNameArrow (\(_, _, x, _) -> Ident.toText x) dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
-    StmtDefineResource (SavedHint m) name _ _ _ _ _ -> do
+    StmtDefineResource (SavedHint m) _ name _ _ _ _ _ -> do
       [(name, (m, Nothing, GN.TopLevelFuncType Arity.arityS4 True False))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
@@ -406,6 +407,12 @@ nominalTagToGlobalName tag arity isConstLike isDestPassing =
       GN.TopLevelMetaTerm arity isConstLike
     _ ->
       GN.TopLevelFuncTerm arity isConstLike isDestPassing
+
+resourceTag :: IsActual -> NominalTag
+resourceTag isActual =
+  if isActual
+    then ResourceActual
+    else Resource
 
 stmtKindTypeToNominalTag :: SK.BaseStmtKindType binder -> Maybe NominalTag
 stmtKindTypeToNominalTag stmtKind =

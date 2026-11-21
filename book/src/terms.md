@@ -2632,6 +2632,7 @@ Here, an "actual" type is a type that satisfies all the following conditions:
 - It doesn't contain any noetic types
 - It doesn't contain any function types
 - It doesn't contain any type defined by `alias-opaque`
+- It doesn't contain any type defined by [`resource`](./statements.md#resource)
 - It doesn't contain any "dubious" ADTs
 
 The conditions above don't look inside `$`. That is, `$t` is an actual type for every `t`, even when `t` is noetic or functional.

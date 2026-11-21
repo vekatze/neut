@@ -124,7 +124,7 @@ inferStmt h stmt =
       body' <- inferType h''' body
       stmtKind' <- inferStmtKindType h''' stmtKind
       return $ WeakStmtDefineType isConstLike stmtKind' m x impParams' expParams' defaultParams' codType' body'
-    WeakStmtDefineResource m dd resourceID unitType discarder copier resourceSize -> do
+    WeakStmtDefineResource m isActual dd resourceID unitType discarder copier resourceSize -> do
       unitType' <- inferType h unitType
       (discarderType, copierType) <- liftIO $ makeResourceHandlerTypes h m unitType'
       discarder' <- check h discarder discarderType
@@ -132,7 +132,7 @@ inferStmt h stmt =
       resourceSize' <- check h resourceSize (WT.intType m)
       let piType = m :< WT.Pi (PK.Normal True) [] [] [] (m :< WT.Tau)
       liftIO $ insertType h dd piType
-      return $ WeakStmtDefineResource m dd resourceID unitType' discarder' copier' resourceSize'
+      return $ WeakStmtDefineResource m isActual dd resourceID unitType' discarder' copier' resourceSize'
     WeakStmtTrope m name defineMetaList -> do
       defineMetaList' <- mapM (inferDefineMeta h) defineMetaList
       return $ WeakStmtTrope m name defineMetaList'

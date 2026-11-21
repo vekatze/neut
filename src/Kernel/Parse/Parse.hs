@@ -159,9 +159,9 @@ postprocess' h nsPath stmt = do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let consInfo' = fmap (liftRawCons h nsPath) consInfo
       defineData m name' params (SE.extract consInfo') loc
-    RawStmtDefineResource c m (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
+    RawStmtDefineResource c m isActual (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtDefineResource c m (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
+      [PostRawStmtDefineResource c m isActual (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
     RawStmtTrope c m (name, c1) defineMetaList loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let liftDefineMeta index (RawDefineMeta defineMetaLoc' defineMetaTarget' defineMetaTargetArgs' defineMetaExpParams' defineMetaCod' defineMetaBody' defineMetaEndLoc' _ _) = do

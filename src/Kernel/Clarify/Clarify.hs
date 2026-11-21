@@ -431,7 +431,7 @@ clarifyStmt h stmt =
           let context' = extendContext xts context
           body' <- clarifyStmtDefineTypeBody h context' xts'' body
           return $ C.Def f (SK.toLowOpacityType stmtKind) (map fst xts'') body'
-    StmtDefineResource (SavedHint m) dd resourceID _ discarder copier resourceSize -> do
+    StmtDefineResource (SavedHint m) _ dd resourceID _ discarder copier resourceSize -> do
       let liftedName = DD.makeResourceName dd resourceID
       let context = newContext liftedName
       switch <- liftIO $ Gensym.createVar (gensymHandle h) "switch"

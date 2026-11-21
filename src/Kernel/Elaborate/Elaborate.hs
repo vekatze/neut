@@ -177,7 +177,7 @@ getDefinedNames stmt =
       [name]
     WeakStmtDefineType _ _ _ name _ _ _ _ _ ->
       [name]
-    WeakStmtDefineResource _ name _ _ _ _ _ ->
+    WeakStmtDefineResource _ _ name _ _ _ _ _ ->
       [name]
     _ ->
       []
@@ -397,7 +397,7 @@ elaborateStmt' h stmt = do
             StmtDefineType isConstLike stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' body''
       register h $ makeRegistration Nothing result
       return ([result], [])
-    WeakStmtDefineResource m dd resourceID unitType discarder copier resourceSize -> do
+    WeakStmtDefineResource m isActual dd resourceID unitType discarder copier resourceSize -> do
       discarder' <- elaborate' h discarder
       copier' <- elaborate' h copier
       resourceSize' <- elaborate' h resourceSize
@@ -413,7 +413,7 @@ elaborateStmt' h stmt = do
         Nothing ->
           raiseError mSize "Could not reduce the size of this resource into an integer"
       unitType'' <- inlineType h m unitType'
-      let result = StmtDefineResource (SavedHint m) dd resourceID unitType'' discarder'' copier'' resourceSize''
+      let result = StmtDefineResource (SavedHint m) isActual dd resourceID unitType'' discarder'' copier'' resourceSize''
       register h $ makeRegistration Nothing result
       return ([result], remarks)
     WeakStmtTrope m name defineMetaList -> do
@@ -514,7 +514,7 @@ ensureEmbeddableStmt h stmt =
       unless (SK.isMacroStmtKind stmtKind) $ do
         let headLabel = toTextStmtKind stmtKind <> " " <> TraceSites.sourceLevelName x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
-    StmtDefineResource _ x _ _ discarder copier resourceSize -> do
+    StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
       let headLabel = "resource " <> TraceSites.sourceLevelName x
       mapM_ (ensureEmbeddable h headLabel) [discarder, copier, resourceSize]
     StmtDefineType {} ->
@@ -648,8 +648,11 @@ checkActualityType h dataNameSet m t = do
       return $ Right ()
     _ :< TM.Void ->
       return $ Right ()
-    _ :< TM.Resource {} ->
-      return $ Right ()
+    _ :< TM.Resource dd _ -> do
+      isActual <- liftIO $ Resource.isActual (Global.resourceHandle (globalHandle h)) dd
+      if isActual
+        then return $ Right ()
+        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `resource-actual`"
     _ :< TM.TVar x -> do
       isActual <- hasTypeAttr h VK.Actual x
       if isActual
@@ -694,11 +697,11 @@ makeTermRegistration knownTraceSiteIDs stmt =
           dataInfoEntries = makeDataInfoEntries f stmtKind,
           typeDefEntries = TypeDef.makeEntry (SK.toOpacityType stmtKind) f allParams body
         }
-    StmtDefineResource (SavedHint m) dd resourceID _ _ _ resourceSize ->
+    StmtDefineResource (SavedHint m) isActual dd resourceID _ _ _ resourceSize ->
       mempty
         { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) [] [] [] (m :< TM.Tau)))],
           typeDefEntries = TypeDef.makeEntry (SK.toOpacityType SK.Alias) dd [] (m :< TM.Resource dd resourceID),
-          resourceEntries = map (dd,) $ toList $ Resource.layoutOf resourceSize
+          resourceEntries = [(dd, Resource.ResourceInfo layout isActual) | layout <- toList $ Resource.layoutOf resourceSize]
         }
     StmtTrope _ name defineMetaList ->
       mempty {tropeEntries = [(name, defineMetaList)]}
@@ -722,7 +725,7 @@ makeWeakRegistration stmt = do
         { weakTypeDefEntries = WeakTypeDef.makeEntry (SK.toOpacityType stmtKind) f params body,
           weakDataInfoEntries = makeDataInfoEntries f stmtKind
         }
-    WeakStmtDefineResource m dd resourceID _ _ _ _ -> do
+    WeakStmtDefineResource m _ dd resourceID _ _ _ _ -> do
       let resourceType = m :< WT.Resource dd resourceID
       mempty {weakTypeDefEntries = WeakTypeDef.makeEntry (SK.toOpacityType SK.Alias) dd [] resourceType}
     WeakStmtTrope {} ->

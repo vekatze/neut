@@ -432,6 +432,11 @@ parseNominalEntry h =
         loc <- getCurrentLoc
         return ((Data, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
+        cTag <- keyword "resource-actual"
+        (geist, cGeist) <- parseResourceGeist baseName
+        loc <- getCurrentLoc
+        return ((ResourceActual, RT.pushCommentToGeist cTag geist, loc), cGeist),
+      do
         cTag <- keyword "resource"
         (geist, cGeist) <- parseResourceGeist baseName
         loc <- getCurrentLoc
@@ -500,13 +505,17 @@ parseDataClauseParamBinder h = do
 
 parseResource :: Handle -> Parser (RawStmt, C)
 parseResource h = do
-  c1 <- keyword "resource"
+  (isActual, c1) <-
+    choice
+      [ (True,) <$> keyword "resource-actual",
+        (False,) <$> keyword "resource"
+      ]
   m <- getCurrentHint
   (name, c2) <- baseName
   (handlers, c) <- seriesBrace $ rawExpr h
   case SE.elems handlers of
     [discarder, copier, resourceSize] -> do
-      return (RawStmtDefineResource c1 m (name, c2) discarder copier resourceSize (SE.trailingComment handlers), c)
+      return (RawStmtDefineResource c1 m isActual (name, c2) discarder copier resourceSize (SE.trailingComment handlers), c)
     _ ->
       lift $
         raiseError m $

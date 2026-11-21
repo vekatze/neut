@@ -346,7 +346,7 @@ decStmt stmt =
             D.text " ",
             SE.decode $ fmap decConsInfo consInfo
           ]
-    RawStmtDefineResource c1 _ (name, c2) discarder copier resourceSize trailingComment -> do
+    RawStmtDefineResource c1 _ isActual (name, c2) discarder copier resourceSize trailingComment -> do
       let series =
             SE.Series
               { elems = [discarder, copier, resourceSize],
@@ -358,7 +358,7 @@ decStmt stmt =
               }
       attachStmtComment (c1 ++ c2) $
         PI.arrange
-          [ PI.horizontal $ D.text "resource",
+          [ PI.horizontal $ D.text $ if isActual then "resource-actual" else "resource",
             PI.horizontal $ D.text $ BN.reify name,
             PI.inject $ SE.decode $ fmap RT.toDoc series
           ]
@@ -553,6 +553,8 @@ decNominalGeist (tag, geist, _) = do
         Data ->
           RT.decGeistSimple (D.text . BN.reify) geist
         Resource ->
+          RT.decGeistSimple (D.text . BN.reify) geist
+        ResourceActual ->
           RT.decGeistSimple (D.text . BN.reify) geist
   PI.arrange
     [ PI.horizontal $ D.text keyword,
