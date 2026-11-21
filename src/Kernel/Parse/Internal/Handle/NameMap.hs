@@ -366,8 +366,6 @@ stmtKindTermToNominalTag stmtKind =
       Just Inline
     SK.Constant ->
       Just Constant
-    SK.ConstantMeta ->
-      Just ConstantMeta
     SK.Macro ->
       Just Macro
     SK.MacroInline ->
@@ -385,12 +383,10 @@ stmtKindTermToGlobalName ::
   GN.GlobalName
 stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing =
   case stmtKind of
-    SK.ConstantMeta ->
-      GN.TopLevelMetaTerm arity isConstLike
     SK.Macro ->
-      GN.TopLevelMetaTerm arity isConstLike
+      GN.TopLevelMetaTerm arity
     SK.MacroInline ->
-      GN.TopLevelMetaTerm arity isConstLike
+      GN.TopLevelMetaTerm arity
     _ ->
       GN.TopLevelFuncTerm arity isConstLike isDestPassing
 
@@ -402,12 +398,10 @@ nominalTagToGlobalName ::
   GN.GlobalName
 nominalTagToGlobalName tag arity isConstLike isDestPassing =
   case tag of
-    ConstantMeta ->
-      GN.TopLevelMetaTerm arity isConstLike
     Macro ->
-      GN.TopLevelMetaTerm arity isConstLike
+      GN.TopLevelMetaTerm arity
     MacroInline ->
-      GN.TopLevelMetaTerm arity isConstLike
+      GN.TopLevelMetaTerm arity
     _ ->
       GN.TopLevelFuncTerm arity isConstLike isDestPassing
 

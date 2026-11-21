@@ -97,8 +97,6 @@ inferStmt h stmt =
           forM_ (expParams' ++ map fst defaultParams') $ \(mx, _, _, t) ->
             checkIsCodeType h''' mx t
           checkIsCodeType h''' m codType'
-        SK.ConstantMeta -> do
-          checkIsCodeType h''' m codType'
         _ ->
           return ()
       when (SK.isDestPassingStmtKind stmtKind) $ do
@@ -221,8 +219,6 @@ inferStmtKindTerm h stmtKind =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.ConstantMeta ->
-      return SK.ConstantMeta
     SK.Macro ->
       return SK.Macro
     SK.MacroInline ->

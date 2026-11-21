@@ -27,7 +27,6 @@ data BaseStmtKindTerm name binder t
   | DestPassingInline
   | Inline
   | Constant
-  | ConstantMeta
   | Macro
   | MacroInline
   | Main t
@@ -56,8 +55,6 @@ toOpacityTerm stmtKind =
       O.Clear
     Constant ->
       O.Clear
-    ConstantMeta ->
-      O.Clear
     Macro ->
       O.Clear
     MacroInline ->
@@ -80,8 +77,6 @@ toLowOpacityTerm stmtKind =
       O.Opaque
     Constant ->
       O.Opaque
-    ConstantMeta ->
-      O.Opaque
     Macro ->
       O.Opaque
     MacroInline ->
@@ -102,8 +97,6 @@ toLowOpacityType stmtKind =
 isMacroStmtKind :: BaseStmtKindTerm name binder t -> Bool
 isMacroStmtKind stmtKind =
   case stmtKind of
-    ConstantMeta ->
-      True
     Macro ->
       True
     MacroInline ->
@@ -134,8 +127,6 @@ isInlineStmtKind stmtKind =
       False -- fixme: should be true
     Constant ->
       False
-    ConstantMeta ->
-      True
     Macro ->
       True
     MacroInline ->

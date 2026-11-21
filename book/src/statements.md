@@ -11,7 +11,6 @@
 - [trope](#trope)
 - [inline-meta](#inline-meta)
 - [constant](#constant)
-- [constant-meta](#constant-meta)
 - [data](#data)
 - [alias](#alias)
 - [resource](#resource)
@@ -569,69 +568,6 @@ constant bar: int {
 }
 ```
 
-## `constant-meta`
-
-`constant-meta` defines a top-level meta constant. It should look like the following:
-
-```neut
-constant-meta foo: 'int {
-  quote {10}
-}
-
-constant-meta bar<a>: 'int {
-  if magic eq-type(a, int) {
-    quote {20}
-  } else {
-    quote {30}
-  }
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo);
-  print-int-line(bar<int>)
-}
-```
-
-`constant-meta` is the following syntax sugar:
-
-```neut
-constant-meta foo: 'int {
-  quote {10}
-}
-
-constant-meta bar<a>: 'int {
-  if magic eq-type(a, int) {
-    quote {20}
-  } else {
-    quote {30}
-  }
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo);
-  print-int-line(bar<int>)
-}
-
-↓
-
-inline-meta foo(): 'int {
-  quote {10}
-}
-
-inline-meta bar<a>(): 'int {
-  if magic eq-type(a, int) {
-    quote {20}
-  } else {
-    quote {30}
-  }
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo::());
-  print-int-line(bar::<int>())
-}
-```
-
 ## `data`
 
 `data` defines an algebraic data type (ADT). It should look like the following:
@@ -1162,7 +1098,6 @@ nominal {
   inline twice(x: int) -> int,
   constant answer: int,
   define-meta emit(x: 'int) -> 'int,
-  constant-meta limit: 'int,
   data stream(a: type),
   resource buffer,
   resource-actual bytes,
@@ -1207,7 +1142,6 @@ The following kinds of top-level items can be declared in `nominal`:
 - `constant`
 - `define-meta`
 - `inline-meta`
-- `constant-meta`
 - `data`
 - `resource`
 - `resource-actual`

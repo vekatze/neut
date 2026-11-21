@@ -103,7 +103,6 @@ parseStmt isInNamespace h = do
     [ parseDefine isInNamespace h,
       parseData h,
       parseInline isInNamespace h,
-      parseConstantMeta isInNamespace h,
       parseConstant isInNamespace h,
       parseMacro isInNamespace h,
       parseMacroInline isInNamespace h,
@@ -287,15 +286,6 @@ parseConstant isInNamespace h = do
   checkNotMainOrZen isInNamespace defName m "constant"
   return (RawStmtDefineTerm c1 SK.Constant def, c)
 
-parseConstantMeta :: Bool -> Handle -> Parser (RawStmt, C)
-parseConstantMeta isInNamespace h = do
-  c1 <- keyword "constant-meta"
-  (def, c) <- parseConstantDef h baseName
-  let defName = RT.getDefName def
-  let m = RT.loc $ RT.geist def
-  checkNotMainOrZen isInNamespace defName m "constant-meta"
-  return (RawStmtDefineTerm c1 SK.ConstantMeta def, c)
-
 parseAlias :: Handle -> Parser (RawStmt, C)
 parseAlias h = do
   c1 <- keyword "alias"
@@ -389,11 +379,6 @@ parseNominalEntry h =
         loc <- getCurrentLoc
         let kind = if RT.isDestPassing geist then DestPassingInline else Inline
         return ((kind, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "constant-meta"
-        (geist, cGeist) <- parseConstantGeist h baseName
-        loc <- getCurrentLoc
-        return ((ConstantMeta, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "constant"
         (geist, cGeist) <- parseConstantGeist h baseName

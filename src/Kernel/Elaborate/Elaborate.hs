@@ -248,8 +248,6 @@ toTextStmtKind stmtKind =
       "inline"
     SK.Constant ->
       "constant"
-    SK.ConstantMeta ->
-      "constant-meta"
     SK.Macro ->
       "define-meta"
     SK.MacroInline ->
@@ -362,7 +360,7 @@ elaborateStmt' h stmt = do
       codType'' <- inlineType h m codType'
       (eFinal, traceSiteIDs) <-
         liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
-      when (isConstLike && not (isConstantMetaStmtKind stmtKind)) $ do
+      when isConstLike $ do
         let bodyHint = case e' of
               bodyMeta :< _ -> bodyMeta
         forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
@@ -771,8 +769,6 @@ elaborateStmtKindTerm h stmtKind =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.ConstantMeta ->
-      return SK.ConstantMeta
     SK.Macro ->
       return SK.Macro
     SK.MacroInline ->
@@ -1831,8 +1827,6 @@ stmtKindToDefKind stmtKind defaultParams =
       Just InlineHandle.Inline
     SK.Constant ->
       Just InlineHandle.Inline
-    SK.ConstantMeta ->
-      Just InlineHandle.ConstantMeta
     SK.Macro ->
       Just InlineHandle.Macro
     SK.MacroInline ->
@@ -1853,8 +1847,6 @@ prepareDefinitionTrace traceHandle mDefKind term = do
       return (term, IntSet.empty)
     Just InlineHandle.MacroInline ->
       TraceSites.annotate traceHandle term
-    Just InlineHandle.ConstantMeta ->
-      TraceSites.annotate traceHandle term
     Just InlineHandle.DataIntro ->
       return (term, TraceSites.traceIDSet term)
     Just InlineHandle.NoInline ->
@@ -1871,21 +1863,11 @@ shouldTraceDefinition mDefKind = do
       False
     Just InlineHandle.MacroInline ->
       True
-    Just InlineHandle.ConstantMeta ->
-      True
     Just InlineHandle.DataIntro ->
       True
     Just InlineHandle.NoInline ->
       False
     Nothing ->
-      False
-
-isConstantMetaStmtKind :: SK.StmtKindTerm a -> Bool
-isConstantMetaStmtKind stmtKind =
-  case stmtKind of
-    SK.ConstantMeta ->
-      True
-    _ ->
       False
 
 getWeakTypeEnv :: Handle -> IO WeakType.WeakTypeEnv

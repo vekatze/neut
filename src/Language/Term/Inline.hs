@@ -1113,8 +1113,6 @@ toFrameKind defKind = do
       TermTrace.MacroFrame
     MacroInline ->
       TermTrace.MacroInlineFrame
-    ConstantMeta ->
-      TermTrace.ConstantMetaFrame
     DataIntro ->
       TermTrace.DataIntroFrame
 
@@ -1390,8 +1388,6 @@ isMacroDef dk =
     Macro ->
       True
     MacroInline ->
-      True
-    ConstantMeta ->
       True
     _ ->
       False

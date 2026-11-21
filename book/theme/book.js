@@ -23,7 +23,6 @@ hljs.registerLanguage("neut", function (hljs) {
         "box",
         "case",
         "constant",
-        "constant-meta",
         "data",
         "default",
         "define",
@@ -110,7 +109,7 @@ hljs.registerLanguage("neut", function (hljs) {
       },
       {
         begin: [
-          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|constant-meta|constant|data|resource-actual|resource|trope|namespace)/,
+          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|constant|data|resource-actual|resource|trope|namespace)/,
           /\s+/,
           /[\w-]+/,
         ],

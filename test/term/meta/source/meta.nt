@@ -11,15 +11,15 @@ inline-meta emit-origin-outer() -> 'unit {
   quote {this::other::emit-origin-inner::()}
 }
 
-constant-meta cm-inner: 'int {
+inline-meta cm-inner() -> 'int {
   quote {21}
 }
 
-constant-meta cm-outer: 'int {
-  quote {cm-inner}
+inline-meta cm-outer() -> 'int {
+  quote {cm-inner::()}
 }
 
-constant-meta cm-param<_>: 'int {
+inline-meta cm-param<_>() -> 'int {
   quote {22}
 }
 
@@ -41,9 +41,9 @@ define main() -> unit {
     let column = magic get-origin-column();
     promote {column}
   });
-  print-int-line(cm-inner);
-  print-int-line(cm-outer);
-  print-int-line(cm-param<int>);
+  print-int-line(cm-inner::());
+  print-int-line(cm-outer::());
+  print-int-line(cm-param::<int>());
   emit-keyword-args::{key3 := 33, key2 := 32, key1 := 31};
   print-int-line(this::other::big-list-length());
   this::free-variables::report();

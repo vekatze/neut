@@ -318,8 +318,6 @@ discernStmtKindTerm h stmtKind m =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.ConstantMeta ->
-      return SK.ConstantMeta
     SK.Macro ->
       return SK.Macro
     SK.MacroInline ->
@@ -372,8 +370,6 @@ toCandidateKindTerm stmtKind =
       Function
     SK.Constant ->
       Function
-    SK.ConstantMeta ->
-      Function
     SK.Macro ->
       Function
     SK.MacroInline ->
@@ -420,20 +416,15 @@ discern h term =
           return $ makeImplicitApplication m e' impArgs'
         else do
           (dd, (_, gn)) <- resolveName h m name
-          if GN.isMetaConstant gn
-            then do
-              impArgs' <- mapM (discernType h) $ SE.extract impArgs
-              interpretMetaConstant h m dd gn $ ImpArgs.FullySpecified impArgs'
-            else do
-              ensureGlobalNotHeadOnly h m dd
-              impArgs' <- mapM (discernType h) $ SE.extract impArgs
-              func <- interpretGlobalName h m dd $ GN.disableConstLikeFlag gn
-              specifiedCons <- specifyConstructorImpArgs h func impArgs'
-              case specifiedCons of
-                Just cons ->
-                  return cons
-                Nothing ->
-                  return $ makeImplicitApplication m func impArgs'
+          ensureGlobalNotHeadOnly h m dd
+          impArgs' <- mapM (discernType h) $ SE.extract impArgs
+          func <- interpretGlobalName h m dd $ GN.disableConstLikeFlag gn
+          specifiedCons <- specifyConstructorImpArgs h func impArgs'
+          case specifiedCons of
+            Just cons ->
+              return cons
+            Nothing ->
+              return $ makeImplicitApplication m func impArgs'
     m :< RT.PiElimByKey name _ mImpArgs isDestCall _ kvs restArg -> do
       case restArg of
         Nothing ->

@@ -322,8 +322,6 @@ decStmt stmt =
             else RT.decodeDef (RT.nameToDoc . N.Bare) "inline" c (fmap BN.reify def)
         SK.Constant ->
           RT.decodeDef (RT.nameToDoc . N.Bare) "constant" c (fmap BN.reify def)
-        SK.ConstantMeta ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "constant-meta" c (fmap BN.reify def)
         SK.Macro ->
           RT.decodeDef (RT.nameToDoc . N.Bare) "define-meta" c (fmap BN.reify def)
         SK.MacroInline ->
@@ -540,8 +538,6 @@ decNominalGeist (tag, geist, _) = do
         MacroInline ->
           RT.decGeist (D.text . BN.reify) geist
         Constant ->
-          RT.decGeist (D.text . BN.reify) geist
-        ConstantMeta ->
           RT.decGeist (D.text . BN.reify) geist
         Data ->
           RT.decGeistSimple (D.text . BN.reify) geist

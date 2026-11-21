@@ -210,8 +210,6 @@ liftStmtKindTerm _h nsPath stmtKind = do
       SK.Inline
     SK.Constant ->
       SK.Constant
-    SK.ConstantMeta ->
-      SK.ConstantMeta
     SK.Macro ->
       SK.Macro
     SK.MacroInline ->

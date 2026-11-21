@@ -35,7 +35,6 @@ data FrameKind
   | InlineFrame
   | MacroFrame
   | MacroInlineFrame
-  | ConstantMetaFrame
   | DataIntroFrame
   | DefaultValueFrame
   deriving (Eq, Show)
