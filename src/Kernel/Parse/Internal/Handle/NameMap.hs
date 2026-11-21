@@ -8,6 +8,7 @@ module Kernel.Parse.Internal.Handle.NameMap
     withCurrentTopLevelName,
     recordRuleParts,
     lookup,
+    lookupHeadOnlyKind,
     getGlobalNames,
     getGlobalNames',
   )
@@ -37,6 +38,7 @@ import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
@@ -194,6 +196,11 @@ reportMissingDefinitions h = do
   if null errorList
     then return ()
     else throwError $ MakeError errorList
+
+lookupHeadOnlyKind :: Handle -> DD.DefiniteDescription -> IO (Maybe HOK.HeadOnlyKind)
+lookupHeadOnlyKind h dd = do
+  nameMap <- readIORef (nameMapRef h)
+  return $ Map.lookup dd nameMap >>= \(_, tagOrNone, _) -> tagOrNone >>= getHeadOnlyKind
 
 insertToNameMap :: Handle -> DD.DefiniteDescription -> Hint -> Maybe NominalTag -> GN.GlobalName -> IO ()
 insertToNameMap h dd m mTag gn = do

@@ -441,6 +441,29 @@ define use-inline-foo() -> int {
 
 As with `define`, you can also place a default-parameter list in `[]` between the ordinary parameter list and the arrow.
 
+An `inline` function must be applied to its arguments:
+
+```neut
+define apply(f: (int, int) -> int) -> int {
+  f(1, 2)
+}
+
+define sample-1() -> int {
+  // OK: `foo` is applied to `1` and `2`
+  foo(1, 2)
+}
+
+define sample-2() -> int {
+  // OK: `exact foo` expands to `(a, b) => {foo(a, b)}`
+  apply(exact foo)
+}
+
+define sample-3() -> int {
+  let f = foo; // Error
+  apply(foo)   // Error
+}
+```
+
 ## `define-meta`
 
 `define-meta` defines a top-level meta function. It should look like the following:

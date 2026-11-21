@@ -200,13 +200,11 @@ Without `::`, the path is resolved through the local name environment. The three
 
 ### Semantics
 
-A top-level variable `f` is compiled into the following tuple of three pointers:
+When a top-level function `f` is used as a value, it is compiled into the following tuple of three pointers:
 
 ```txt
 (base::#::imm, 0, POINTER_TO_FUNCTION(f))
 ```
-
-See the Note below for a more detailed explanation.
 
 ### Type
 
@@ -216,6 +214,8 @@ See the Note below for a more detailed explanation.
 ----------------------------------
 Γ ⊢ c: a
 ```
+
+If `c` is defined by `inline`, `c` must be applied to its arguments.
 
 ### Note
 
@@ -1123,7 +1123,7 @@ The same as a term-level `define` except that the keyword `define` is replaced w
 
 ### Semantics
 
-The same as a term-level `define` except that the resulting function is always expanded at compile time.
+The same as a term-level `define` except that each application is expanded at compile time. As with a [top-level `inline`](./statements.md#inline), the name can only be used as the head of an application.
 
 ### Type
 
@@ -1488,7 +1488,7 @@ The name is an ordinary binder: it can be `_`, it can be marked with `!`, etc.
 
 ## `exact e`
 
-Given a function `e`, `exact e` passes a hole as each implicit argument of `e`.
+Given a function `e`, `exact e` creates a lambda that calls `e` with holes for its implicit arguments.
 
 ### Example
 
@@ -1551,8 +1551,6 @@ is translated into the following:
 Here, `?Mi`s are metavariables that must be inferred by the type checker.
 
 ### Note
-
-As you can see from its semantics, an `exact` is just a shorthand for a "hole-application" that passes holes as implicit arguments.
 
 If `e` has default parameters, they are not part of the type of `exact e`; each call of the result uses the default values that `e` declares.
 

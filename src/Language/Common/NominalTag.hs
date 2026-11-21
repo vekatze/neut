@@ -6,11 +6,13 @@ module Language.Common.NominalTag
     isMacroTag,
     isMetaTag,
     isDestPassingTag,
+    getHeadOnlyKind,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
+import Language.Common.HeadOnlyKind qualified as HOK
 
 data NominalTag
   = Define
@@ -115,5 +117,15 @@ isDestPassingTag tag =
       True
     _ ->
       False
+
+getHeadOnlyKind :: NominalTag -> Maybe HOK.HeadOnlyKind
+getHeadOnlyKind tag =
+  case tag of
+    Inline ->
+      Just HOK.Inline
+    DestPassingInline ->
+      Just HOK.Inline
+    _ ->
+      Nothing
 
 deriveBinary [''NominalTag]

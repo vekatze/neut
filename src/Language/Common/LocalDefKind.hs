@@ -2,6 +2,7 @@ module Language.Common.LocalDefKind
   ( LocalDefKind (..),
     toOpacity,
     isMeta,
+    getHeadOnlyKind,
     keyword,
     fromText,
   )
@@ -9,6 +10,7 @@ where
 
 import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
+import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Opacity qualified as O
 
 data LocalDefKind
@@ -41,6 +43,18 @@ isMeta k =
       True
     InlineMeta ->
       True
+
+getHeadOnlyKind :: LocalDefKind -> Maybe HOK.HeadOnlyKind
+getHeadOnlyKind k =
+  case k of
+    Define ->
+      Nothing
+    Inline ->
+      Just HOK.Inline
+    DefineMeta ->
+      Nothing
+    InlineMeta ->
+      Nothing
 
 fromText :: T.Text -> Maybe LocalDefKind
 fromText text =

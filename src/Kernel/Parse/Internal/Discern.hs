@@ -62,6 +62,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Geist qualified as G
+import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
@@ -401,38 +402,10 @@ isLocalVar h name =
 discern :: H.Handle -> RT.RawTerm -> App WT.WeakTerm
 discern h term =
   case term of
-    m :< RT.Var name ->
-      case name of
-        Bare s ->
-          case parseNumericLiteral s of
-            ParsedNumericLiteral (IntegerLiteral x) -> do
-              hole <- liftIO $ WT.createTypeHole (H.gensymHandle h) m []
-              return $ m :< WT.Prim (WPV.Int hole x)
-            ParsedNumericLiteral (FloatingLiteral x) -> do
-              hole <- liftIO $ WT.createTypeHole (H.gensymHandle h) m []
-              return $ m :< WT.Prim (WPV.Float hole x)
-            InvalidNumericLiteral numericClass ->
-              raiseInvalidNumericLiteral m numericClass s
-            NotNumeric ->
-              case Map.lookup s (H.nameEnv h) of
-                Just (mDef, name', layer, stage) ->
-                  case (layer == H.currentLayer h, stage == H.currentStage h) of
-                    (True, True) -> do
-                      liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
-                      liftIO $ Tag.insertLocalVar (H.tagHandle h) m (H.getSymbolOwner h name') mDef
-                      return $ m :< WT.Var name'
-                    (False, _) ->
-                      raiseLayerError m (H.currentLayer h) layer
-                    (_, False) ->
-                      raiseStageError m (H.currentStage h) stage
-                Nothing -> do
-                  (dd, (_, gn)) <- resolveName h m name
-                  interpretGlobalName h m dd gn
-        _ -> do
-          (dd, (_, gn)) <- resolveName h m name
-          interpretGlobalName h m dd gn
-    m :< RT.VarGlobal dd gn -> do
-      interpretGlobalName h m dd gn
+    m :< RT.Var {} ->
+      discernBareName h m term
+    m :< RT.VarGlobal {} ->
+      discernBareName h m term
     m :< RT.PiIntro _ def -> do
       discernLambda h m def
     m :< RT.PiIntroFunction _ def -> do
@@ -452,6 +425,7 @@ discern h term =
               impArgs' <- mapM (discernType h) $ SE.extract impArgs
               interpretMetaConstant h m dd gn $ ImpArgs.FullySpecified impArgs'
             else do
+              ensureGlobalNotHeadOnly h m dd
               impArgs' <- mapM (discernType h) $ SE.extract impArgs
               func <- interpretGlobalName h m dd $ GN.disableConstLikeFlag gn
               specifiedCons <- specifyConstructorImpArgs h func impArgs'
@@ -525,7 +499,7 @@ discern h term =
       let call = m :< RT.PiElimByKey name [] mImpArgs False [] args Nothing
       discern h $ m :< RT.CodeElim [] [] (call, [])
     m :< RT.PiElimExact _ e -> do
-      e' <- discern h e
+      e' <- discernHead h e
       return $ m :< WT.PiElimExact e'
     m :< RT.DataIntro attr consName dataArgs consImpArgs consArgs -> do
       dataArgs' <- mapM (discernType h) dataArgs
@@ -1256,6 +1230,83 @@ doNotCare :: Hint -> WT.WeakType
 doNotCare m =
   m :< WT.Tau
 
+discernVar :: H.Handle -> Hint -> Name -> App WT.WeakTerm
+discernVar h m name =
+  case name of
+    Bare s ->
+      case parseNumericLiteral s of
+        ParsedNumericLiteral (IntegerLiteral x) -> do
+          hole <- liftIO $ WT.createTypeHole (H.gensymHandle h) m []
+          return $ m :< WT.Prim (WPV.Int hole x)
+        ParsedNumericLiteral (FloatingLiteral x) -> do
+          hole <- liftIO $ WT.createTypeHole (H.gensymHandle h) m []
+          return $ m :< WT.Prim (WPV.Float hole x)
+        InvalidNumericLiteral numericClass ->
+          raiseInvalidNumericLiteral m numericClass s
+        NotNumeric ->
+          case Map.lookup s (H.nameEnv h) of
+            Just (mDef, name', layer, stage) ->
+              case (layer == H.currentLayer h, stage == H.currentStage h) of
+                (True, True) -> do
+                  liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
+                  liftIO $ Tag.insertLocalVar (H.tagHandle h) m (H.getSymbolOwner h name') mDef
+                  return $ m :< WT.Var name'
+                (False, _) ->
+                  raiseLayerError m (H.currentLayer h) layer
+                (_, False) ->
+                  raiseStageError m (H.currentStage h) stage
+            Nothing ->
+              discernGlobalVar h m name
+    _ ->
+      discernGlobalVar h m name
+
+discernGlobalVar :: H.Handle -> Hint -> Name -> App WT.WeakTerm
+discernGlobalVar h m name = do
+  (dd, (_, gn)) <- resolveName h m name
+  interpretGlobalName h m dd gn
+
+ensureNotHeadOnly :: H.Handle -> Hint -> WT.WeakTerm -> App ()
+ensureNotHeadOnly h m e =
+  case e of
+    _ :< WT.Var x ->
+      forM_ (H.lookupHeadOnlyVar h x) $ raiseMissingArguments m (Ident.toText x)
+    _ :< WT.VarGlobal _ dd ->
+      ensureGlobalNotHeadOnly h m dd
+    _ ->
+      return ()
+
+discernBareName :: H.Handle -> Hint -> RT.RawTerm -> App WT.WeakTerm
+discernBareName h m term = do
+  e <- discernHead h term
+  ensureNotHeadOnly h m e
+  return e
+
+discernHead :: H.Handle -> RT.RawTerm -> App WT.WeakTerm
+discernHead h term =
+  case term of
+    m :< RT.Var name ->
+      discernVar h m name
+    m :< RT.VarGlobal dd gn ->
+      interpretGlobalName h m dd gn
+    _ ->
+      discern h term
+
+ensureGlobalNotHeadOnly :: H.Handle -> Hint -> DD.DefiniteDescription -> App ()
+ensureGlobalNotHeadOnly h m dd = do
+  kindOrNone <- liftIO $ NameMap.lookupHeadOnlyKind (H.nameMapHandle h) dd
+  forM_ kindOrNone $
+    raiseMissingArguments m (renderDD (H.modulePathMap h) dd)
+
+raiseMissingArguments :: Hint -> T.Text -> HOK.HeadOnlyKind -> App a
+raiseMissingArguments m name kind =
+  raiseError m $ "The " <> getHeadOnlyNoun kind <> " `" <> name <> "` must be applied to its arguments"
+
+getHeadOnlyNoun :: HOK.HeadOnlyKind -> T.Text
+getHeadOnlyNoun kind =
+  case kind of
+    HOK.Inline ->
+      "inline function"
+
 discernPiElim ::
   H.Handle ->
   Hint ->
@@ -1266,7 +1317,7 @@ discernPiElim ::
   Maybe (SE.Series (Hint, Key, C, C, RT.RawTerm)) ->
   App WT.WeakTerm
 discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs = do
-  e' <- discern h e
+  e' <- discernHead h e
   (e'', impArgs') <- case mImpArgs of
     Nothing ->
       return (e', ImpArgs.Unspecified)
@@ -1359,7 +1410,7 @@ discernKeyCallee h m name mImpArgs =
                 return keys
               Nothing ->
                 raiseError m $ "The local variable `" <> s <> "` has no parameter names"
-          func <- discern h $ m :< RT.Var name
+          func <- discernHead h $ m :< RT.Var name
           impArgs' <- case mImpArgs of
             Nothing ->
               return ImpArgs.Unspecified
@@ -1546,7 +1597,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   self <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   name <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   let keys = RT.getGeistKeys geist
-  hSelf <- extendVarWithKeys h''' mx self keys
+  hSelf <- markHeadOnly kind self <$> extendVarWithKeys h''' mx self keys
   liftIO $ Unused.deleteVariable (H.unusedHandle h) self
   liftIO $ SymLoc.insert (H.symLocHandle h) self (metaLocation mx) bodyEndLoc
   let hBody = H.withSymbolOwner hSelf self name
@@ -1556,12 +1607,16 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   ensureLayerClosedness m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
-  hCont <- extendVarWithKeys h mx name keys
+  hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
   liftIO $ SymLoc.insert (H.symLocHandle h) name startLoc endLoc
   let binder = (mx, VK.defined, name, nameType)
   liftIO $ Tag.insertBinder (H.tagHandle h) binder
   return $ m :< WT.Let binder fix cont'
+
+markHeadOnly :: LDK.LocalDefKind -> Ident -> H.Handle -> H.Handle
+markHeadOnly kind x h =
+  maybe h (H.insertHeadOnlyVar h x) (LDK.getHeadOnlyKind kind)
 
 discernIdent :: Hint -> H.Handle -> RawIdent -> App (Hint, (Hint, Ident))
 discernIdent mUse h x =
@@ -1571,6 +1626,7 @@ discernIdent mUse h x =
     Just (mDef, x', _, stage) -> do
       if stage == H.currentStage h
         then do
+          ensureNotHeadOnly h mUse $ mUse :< WT.Var x'
           liftIO $ Unused.deleteVariable (H.unusedHandle h) x'
           return (mDef, (mUse, x'))
         else raiseStageError mUse (H.currentStage h) stage
