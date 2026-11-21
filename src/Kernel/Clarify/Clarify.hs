@@ -1118,8 +1118,8 @@ clarifyDataTypeDef h name dataParams consInfoList = do
     Just OD.Unary -> do
       case consInfoList of
         [DI.ConsInfo {DI.consParams = [(_, _, _, t)]}] -> do
-          t' <- clarifyType h (extendContext dataParams context) t
-          return $ C.Def name O.Clear (map fst xts) t'
+          clarifyType h (extendContext dataParams context) t
+            >>= clarifyStmtDefineBody' h name xts
         _ ->
           raiseCritical' $ DataInfo.brokenUnaryMessage name
     _ -> do
