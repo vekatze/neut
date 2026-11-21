@@ -672,6 +672,7 @@ discern h term =
         else do
           discern h $ bind startLoc endLoc mxt e1 pinnedLet
     m :< RT.Invoke _ tropeSeries _ body -> do
+      ensureRuntimeStage m h "`invoke`"
       tropeNames <- mapM (resolveTropeName h) $ SE.extract tropeSeries
       body' <- discern h body
       return $ m :< WT.Invoke tropeNames body'

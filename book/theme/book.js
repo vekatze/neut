@@ -42,6 +42,7 @@ hljs.registerLanguage("neut", function (hljs) {
         "inline",
         "inline-meta",
         "introspect",
+        "invoke",
         "let",
         "letbox",
         "letbox-T",

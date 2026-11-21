@@ -193,13 +193,17 @@ define no-invoke-leak-across-inline() -> unit {
 }
 
 define-meta meta-internal-invoke<a>(x: 'a) -> '&string {
-  invoke local;
-  describe(x)
+  quote {
+    invoke local;
+    describe::(unquote {x})
+  }
 }
 
 inline-meta inline-meta-internal-invoke<a>(x: 'a) -> '&string {
-  invoke local;
-  describe(x)
+  quote {
+    invoke local;
+    describe::(unquote {x})
+  }
 }
 
 define meta-invoke-plain() -> unit {
@@ -221,8 +225,10 @@ define inline-meta-invoke-under-secondary() -> unit {
 }
 
 define-meta invoke-setter<a>(x: 'a) -> '&string {
-  invoke secondary;
-  describe(x)
+  quote {
+    invoke secondary;
+    describe::(unquote {x})
+  }
 }
 
 define invoke-does-not-persist() -> unit {

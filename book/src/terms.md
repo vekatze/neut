@@ -2525,6 +2525,8 @@ e
 
 `invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `define-meta` functions. This effect is scoped to `e`.
 
+`invoke` can only be used at stage 0 or below.
+
 Matching entries are treated as pre-registered memoized specializations while evaluating `e`.
 
 If multiple tropes provide matching entries, the later trope takes priority.
