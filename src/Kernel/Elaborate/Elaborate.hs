@@ -887,6 +887,8 @@ detectCyclicType' h m seed visited t = do
               detectCyclicType' h m seed (S.insert name visited) innerType
         Nothing ->
           mapM_ (detectCyclicType' h m seed visited) args
+    _ :< TM.TyApp _ args ->
+      mapM_ (detectCyclicType' h m seed visited) args
     _ ->
       return ()
 

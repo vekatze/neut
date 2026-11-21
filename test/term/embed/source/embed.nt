@@ -717,10 +717,12 @@ alias-opaque looping {
 
 data through-opaque {
 | Through-Opaque(wrapped-list(through-opaque))
+| Through-Opaque-End
 }
 
 data fix(f: (type) -> type) {
 | Fix(f(fix(f)))
+| Fix-End
 }
 
 define measure-token(x: &token) -> int {
