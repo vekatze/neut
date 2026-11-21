@@ -84,7 +84,7 @@ data DefInfo = DefInfo
 
 data Definitions = Definitions
   { dmap :: DefMap,
-    declaredMetaSet :: S.HashSet DD.DefiniteDescription
+    declaredExpandedSet :: S.HashSet DD.DefiniteDescription
   }
 
 type DefMap =

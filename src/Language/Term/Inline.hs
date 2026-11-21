@@ -68,7 +68,7 @@ new :: Env.Env -> Hint -> Bool -> IO Handle
 new env location traceEnabled = do
   let Env.Env {..} = env
   let substHandle = Subst.new gensymHandle
-  let definitions = Definitions {dmap, declaredMetaSet}
+  let definitions = Definitions {dmap, declaredExpandedSet}
   currentStepRef <- liftIO $ newIORef 0
   macroCallStack <- liftIO $ newIORef []
   localMetaDefMap <- liftIO $ newIORef Map.empty
@@ -432,7 +432,7 @@ inlineNormal h term = do
       expArgsNormal <- mapM (inlineNormal h) expArgs
       let expArgs' = map normalTerm expArgsNormal
       defaultArgs' <- mapM (traverse (inline' h)) defaultArgs
-      let Handle {definitions = Definitions {dmap, declaredMetaSet}} = h
+      let Handle {definitions = Definitions {dmap, declaredExpandedSet}} = h
       localDefMap <- liftIO $ readIORef (localMetaDefMap h)
       let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
       let reduceApplication mDefaultCallee impParams expParams defaultParams canReduce reduce =
@@ -530,8 +530,7 @@ inlineNormal h term = do
                 Nothing ->
                   registerResidual h residual
         (mUse :< TM.VarGlobal _ dd)
-          | not (HS.null declaredMetaSet),
-            HS.member dd declaredMetaSet ->
+          | HS.member dd declaredExpandedSet ->
               raiseError mUse $
                 "`" <> ModulePath.renderDD (modulePathMap h) dd <> "` cannot be evaluated before its definition"
         _ ->

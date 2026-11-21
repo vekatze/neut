@@ -79,8 +79,8 @@ define keep(x: number) -> number {
   x
 }
 
-define use-before-definitions() -> int {
-  add-int(double(3), base)
+inline-meta use-before-definitions() -> 'int {
+  quote {add-int(double(3), base)}
 }
 
 inline double(x: int) -> int {
@@ -93,7 +93,7 @@ constant base: int {
 
 define main() -> unit {
   let _: int = keep(41);
-  let _ = use-before-definitions();
+  let _ = use-before-definitions::();
   let _ = foo;
   let _ = bar<int>;
   let _ = bar<bool>;

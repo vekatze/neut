@@ -97,7 +97,7 @@ import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.ModuleID qualified as MID
-import Language.Common.NominalTag (isMetaTag)
+import Language.Common.NominalTag (isExpandedTag)
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimNumSize
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
@@ -425,9 +425,9 @@ elaborateStmt' h stmt = do
       return ([StmtVariadic kind (SavedHint m) dd], [])
     WeakStmtNominal _ geistList -> do
       forM_ geistList $ \(tag, geist) ->
-        when (isMetaTag tag) $
+        when (isExpandedTag tag) $
           liftIO $
-            Definition.insertDeclaredMeta (defHandle h) (G.name geist)
+            Definition.insertDeclaredExpanded (defHandle h) (G.name geist)
       geistList' <- mapM (elaborateGeist h . snd) geistList
       mapM_ (PublicSignature.checkGeist (globalHandle h) (Source.sourceModule $ currentSource h)) geistList'
       return ([], [])

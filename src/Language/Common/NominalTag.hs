@@ -3,8 +3,7 @@ module Language.Common.NominalTag
     nominalTagToText,
     sameNominalKind,
     isTermTag,
-    isMacroTag,
-    isMetaTag,
+    isExpandedTag,
     isDestPassingTag,
     getHeadOnlyKind,
   )
@@ -84,26 +83,20 @@ isTermTag tag =
     ResourceActual ->
       False
 
-isMacroTag :: NominalTag -> Bool
-isMacroTag tag =
+isExpandedTag :: NominalTag -> Bool
+isExpandedTag tag =
   case tag of
+    DestPassingInline ->
+      True
+    Inline ->
+      True
+    Constant ->
+      True
+    ConstantMeta ->
+      True
     Macro ->
       True
     MacroInline ->
-      True
-    ConstantMeta ->
-      False
-    _ ->
-      False
-
-isMetaTag :: NominalTag -> Bool
-isMetaTag tag =
-  case tag of
-    Macro ->
-      True
-    MacroInline ->
-      True
-    ConstantMeta ->
       True
     _ ->
       False

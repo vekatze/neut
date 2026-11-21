@@ -3,8 +3,8 @@ module Kernel.Elaborate.Internal.Handle.Def
     new,
     insert',
     insertMany,
-    insertDeclaredMeta,
-    getDeclaredMetaSet,
+    insertDeclaredExpanded,
+    getDeclaredExpandedSet,
     makeEntry,
     get',
   )
@@ -24,22 +24,22 @@ import Prelude hiding (lookup, read)
 
 data Handle = Handle
   { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo),
-    declaredMetaSetRef :: IORef (S.HashSet DD.DefiniteDescription)
+    declaredExpandedSetRef :: IORef (S.HashSet DD.DefiniteDescription)
   }
 
 new :: IO Handle
 new = do
   defMapRef <- newIORef Map.empty
-  declaredMetaSetRef <- newIORef S.empty
+  declaredExpandedSetRef <- newIORef S.empty
   return $ Handle {..}
 
-insertDeclaredMeta :: Handle -> DD.DefiniteDescription -> IO ()
-insertDeclaredMeta h dd =
-  modifyIORef' (declaredMetaSetRef h) (S.insert dd)
+insertDeclaredExpanded :: Handle -> DD.DefiniteDescription -> IO ()
+insertDeclaredExpanded h dd =
+  modifyIORef' (declaredExpandedSetRef h) (S.insert dd)
 
-getDeclaredMetaSet :: Handle -> IO (S.HashSet DD.DefiniteDescription)
-getDeclaredMetaSet h =
-  readIORef (declaredMetaSetRef h)
+getDeclaredExpandedSet :: Handle -> IO (S.HashSet DD.DefiniteDescription)
+getDeclaredExpandedSet h =
+  readIORef (declaredExpandedSetRef h)
 
 insert' ::
   Handle ->

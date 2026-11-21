@@ -20,7 +20,7 @@ import Language.Term.Trace qualified as Trace
 data Env = Env
   { gensymHandle :: GensymHandle.Handle,
     dmap :: DefMap,
-    declaredMetaSet :: S.HashSet DD.DefiniteDescription,
+    declaredExpandedSet :: S.HashSet DD.DefiniteDescription,
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
     tagHandle :: Tag.Handle,
