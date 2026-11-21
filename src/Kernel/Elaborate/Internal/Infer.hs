@@ -241,8 +241,6 @@ inferStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.AliasOpaque ->
-      return SK.AliasOpaque
     SK.Data dataName dataParams consInfoList isNominal -> do
       (dataParams', h') <- inferBinder' h dataParams
       consInfoList' <- forM consInfoList $ \(savedHint, consInfo) -> do

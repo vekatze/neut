@@ -18,7 +18,6 @@ hljs.registerLanguage("neut", function (hljs) {
       $pattern: /[\w-]+/,
       keyword: [
         "alias",
-        "alias-opaque",
         "as",
         "attach",
         "box",
@@ -110,7 +109,7 @@ hljs.registerLanguage("neut", function (hljs) {
       },
       {
         begin: [
-          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|alias-opaque|constant-meta|constant|data|resource-actual|resource|trope|namespace)/,
+          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|constant-meta|constant|data|resource-actual|resource|trope|namespace)/,
           /\s+/,
           /[\w-]+/,
         ],

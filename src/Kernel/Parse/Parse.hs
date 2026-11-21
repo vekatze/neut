@@ -149,12 +149,9 @@ postprocess' h nsPath stmt = do
       let geist' = liftGeist h nsPath geist
       let stmtKind' = liftStmtKindTerm h nsPath stmtKind
       [PostRawStmtDefineTerm c stmtKind' (rawDef {RT.geist = geist'})]
-    RawStmtDefineType c aliasKind rawDef@(RT.RawTypeDef {typeGeist}) -> do
+    RawStmtDefineAlias c rawDef@(RT.RawTypeDef {typeGeist}) -> do
       let geist' = liftGeist h nsPath typeGeist
-      let stmtKind = case aliasKind of
-            TransparentAlias -> SK.Alias
-            OpaqueAlias -> SK.AliasOpaque
-      [PostRawStmtDefineType c stmtKind (rawDef {RT.typeGeist = geist'})]
+      [PostRawStmtDefineType c SK.Alias (rawDef {RT.typeGeist = geist'})]
     RawStmtDefineData _ m (name, _) params consInfo loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let consInfo' = fmap (liftRawCons h nsPath) consInfo

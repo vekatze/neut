@@ -695,12 +695,12 @@ makeTermRegistration knownTraceSiteIDs stmt =
       mempty
         { typeEntries = [(f, weakenType piType)],
           dataInfoEntries = makeDataInfoEntries f stmtKind,
-          typeDefEntries = TypeDef.makeEntry (SK.toOpacityType stmtKind) f allParams body
+          typeDefEntries = [(f, TypeDef.TypeDefInfo allParams body)]
         }
     StmtDefineResource (SavedHint m) isActual dd resourceID _ _ _ resourceSize ->
       mempty
         { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) [] [] [] (m :< TM.Tau)))],
-          typeDefEntries = TypeDef.makeEntry (SK.toOpacityType SK.Alias) dd [] (m :< TM.Resource dd resourceID),
+          typeDefEntries = [(dd, TypeDef.TypeDefInfo [] (m :< TM.Resource dd resourceID))],
           resourceEntries = [(dd, Resource.ResourceInfo layout isActual) | layout <- toList $ Resource.layoutOf resourceSize]
         }
     StmtTrope _ name defineMetaList ->
@@ -722,12 +722,12 @@ makeWeakRegistration stmt = do
     WeakStmtDefineType _ stmtKind _ f impParams expParams defaultParams _ body -> do
       let params = impParams ++ expParams ++ map fst defaultParams
       mempty
-        { weakTypeDefEntries = WeakTypeDef.makeEntry (SK.toOpacityType stmtKind) f params body,
+        { weakTypeDefEntries = [(f, WeakTypeDef.TypeDef params body)],
           weakDataInfoEntries = makeDataInfoEntries f stmtKind
         }
     WeakStmtDefineResource m _ dd resourceID _ _ _ _ -> do
       let resourceType = m :< WT.Resource dd resourceID
-      mempty {weakTypeDefEntries = WeakTypeDef.makeEntry (SK.toOpacityType SK.Alias) dd [] resourceType}
+      mempty {weakTypeDefEntries = [(dd, WeakTypeDef.TypeDef [] resourceType)]}
     WeakStmtTrope {} ->
       mempty
     WeakStmtNominal {} ->
@@ -791,8 +791,6 @@ elaborateStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.AliasOpaque ->
-      return SK.AliasOpaque
     SK.Data dataName dataParams consInfoList isNominal -> do
       dataParams' <- mapM (elaborateWeakBinder h) dataParams
       dataParams'' <- mapM (inlineBinder h) dataParams'
@@ -909,9 +907,8 @@ specializeUnaryDataType h m dataName dataArgs = do
 detectCyclicTypes :: Handle -> Stmt -> App ()
 detectCyclicTypes h stmt =
   case stmt of
-    StmtDefineType _ stmtKind (SavedHint m) name _ _ _ _ t
-      | not $ SK.isOpaqueTypeStmtKind stmtKind ->
-          detectCyclicType' h m name S.empty t
+    StmtDefineType _ _ (SavedHint m) name _ _ _ _ t ->
+      detectCyclicType' h m name S.empty t
     _ ->
       return ()
 

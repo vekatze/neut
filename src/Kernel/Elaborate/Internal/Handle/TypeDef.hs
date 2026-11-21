@@ -4,7 +4,6 @@ module Kernel.Elaborate.Internal.Handle.TypeDef
     TypeDefMap,
     new,
     insertMany,
-    makeEntry,
     get',
   )
 where
@@ -14,7 +13,6 @@ import Data.IORef
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.Opacity qualified as O
 import Language.Term.Term qualified as TM
 import Prelude hiding (lookup, read)
 
@@ -33,15 +31,6 @@ new :: IO Handle
 new = do
   typeDefMapRef <- newIORef Map.empty
   return $ Handle {..}
-
-makeEntry ::
-  O.Opacity ->
-  DD.DefiniteDescription ->
-  [BinderF TM.Type] ->
-  TM.Type ->
-  [(DD.DefiniteDescription, TypeDefInfo)]
-makeEntry opacity name params body =
-  [(name, TypeDefInfo {typeDefParams = params, typeDefBody = body}) | opacity == O.Clear]
 
 insertMany :: Handle -> [(DD.DefiniteDescription, TypeDefInfo)] -> IO ()
 insertMany h =

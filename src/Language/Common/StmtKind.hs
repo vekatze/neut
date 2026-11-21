@@ -4,14 +4,12 @@ module Language.Common.StmtKind
     StmtKindTerm,
     StmtKindType,
     toOpacityTerm,
-    toOpacityType,
     toLowOpacityTerm,
     toLowOpacityType,
     isMacroStmtKind,
     isMetaOnlyStmtKind,
     isInlineStmtKind,
     isDestPassingStmtKind,
-    isOpaqueTypeStmtKind,
   )
 where
 
@@ -37,7 +35,6 @@ data BaseStmtKindTerm name binder t
 
 data BaseStmtKindType binder
   = Alias
-  | AliasOpaque
   | Data DD.DefiniteDescription [binder] [DI.StmtConsInfo binder] IsNominal
 
 type StmtKindTerm a =
@@ -70,16 +67,6 @@ toOpacityTerm stmtKind =
     DataIntro {} ->
       O.Clear
 
-toOpacityType :: BaseStmtKindType x -> O.Opacity
-toOpacityType stmtKind =
-  case stmtKind of
-    Alias ->
-      O.Clear
-    AliasOpaque ->
-      O.Opaque
-    Data {} ->
-      O.Clear
-
 toLowOpacityTerm :: BaseStmtKindTerm name x t -> O.Opacity
 toLowOpacityTerm stmtKind =
   case stmtKind of
@@ -109,8 +96,6 @@ toLowOpacityType stmtKind =
   case stmtKind of
     Alias ->
       O.Clear
-    AliasOpaque ->
-      O.Opaque
     Data {} ->
       O.Opaque
 
@@ -166,14 +151,6 @@ isDestPassingStmtKind stmtKind =
     DestPassing ->
       True
     DestPassingInline ->
-      True
-    _ ->
-      False
-
-isOpaqueTypeStmtKind :: BaseStmtKindType binder -> Bool
-isOpaqueTypeStmtKind stmtKind =
-  case stmtKind of
-    AliasOpaque ->
       True
     _ ->
       False

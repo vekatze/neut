@@ -14,7 +14,6 @@
 - [constant-meta](#constant-meta)
 - [data](#data)
 - [alias](#alias)
-- [alias-opaque](#alias-opaque)
 - [resource](#resource)
 - [resource-actual](#resource-actual)
 - [rule-right](#rule-right)
@@ -794,6 +793,16 @@ Since `point` has a single constructor, the internal representation of `Point(10
 
 rather than the `(0, 10, 20)` we would get if a discriminant were stored.
 
+If the constructor has only one field, the compiler uses the representation of the field itself. For example, consider the following code:
+
+```neut
+data identifier {
+| Ident(int)
+}
+```
+
+Here, `handle` has the same representation as `int`.
+
 #### Storing Fields Inline
 
 Consider the following code:
@@ -889,24 +898,6 @@ define use-my-type(xs: &mylist(int), y: my-type) -> my-type {
   add-int(len, y) // well-typed
 }
 ```
-
-## `alias-opaque`
-
-`alias-opaque` defines an opaque type alias. It should look like the following:
-
-```neut
-alias-opaque vector(_: type) {
-  _vector-internal
-}
-
-alias-opaque my-type {
-  either(int, bool)
-}
-```
-
-`alias-opaque` can be used when you want to expose a type constructor while hiding its actual body.
-
-The compiler doesn't unfold the body, even in the file that defines it. A type defined by `alias-opaque` therefore isn't [actual](./terms.md#lift), even when its body is.
 
 ## `resource`
 
@@ -1136,7 +1127,6 @@ nominal {
   define-meta emit(x: 'int) -> 'int,
   constant-meta limit: 'int,
   alias number,
-  alias-opaque handle(a),
   data stream(a: type),
   resource buffer,
   resource-actual bytes,
@@ -1183,7 +1173,6 @@ The following kinds of top-level items can be declared in `nominal`:
 - `inline-meta`
 - `constant-meta`
 - `alias`
-- `alias-opaque`
 - `data`
 - `resource`
 - `resource-actual`

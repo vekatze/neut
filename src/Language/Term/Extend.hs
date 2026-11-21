@@ -194,8 +194,6 @@ extendStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    AliasOpaque ->
-      AliasOpaque
     Data name params consInfoList isNominal ->
       Data name (map extendBinder params) (map (second extendConsInfo) consInfoList) isNominal
 

@@ -68,8 +68,6 @@ collectTypeBody stmtKind body =
   case stmtKind of
     SK.Alias ->
       [body]
-    SK.AliasOpaque ->
-      []
     SK.Data {} ->
       []
 

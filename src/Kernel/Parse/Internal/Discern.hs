@@ -339,8 +339,6 @@ discernStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.AliasOpaque ->
-      return SK.AliasOpaque
     SK.Data dataName dataParams consInfoList isNominal -> do
       (dataParams', h') <- discernTypeBinder' h dataParams
       let discernConsInfo (savedHint, consInfo) = do
@@ -388,8 +386,6 @@ toCandidateKindType :: SK.StmtKindType a -> CandidateKind
 toCandidateKindType stmtKind =
   case stmtKind of
     SK.Alias ->
-      Function
-    SK.AliasOpaque ->
       Function
     SK.Data {} ->
       Function

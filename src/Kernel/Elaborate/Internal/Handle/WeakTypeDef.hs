@@ -3,7 +3,6 @@ module Kernel.Elaborate.Internal.Handle.WeakTypeDef
     TypeDef (..),
     new,
     insertMany,
-    makeEntry,
     lookup',
     read',
   )
@@ -14,7 +13,6 @@ import Data.IORef
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.Opacity qualified as O
 import Language.WeakTerm.WeakTerm qualified as WT
 import Prelude hiding (lookup, read)
 
@@ -31,15 +29,6 @@ new :: IO Handle
 new = do
   typeDefMapRef <- newIORef Map.empty
   return $ Handle {..}
-
-makeEntry ::
-  O.Opacity ->
-  DD.DefiniteDescription ->
-  [BinderF WT.WeakType] ->
-  WT.WeakType ->
-  [(DD.DefiniteDescription, TypeDef)]
-makeEntry opacity name params body =
-  [(name, TypeDef {typeDefParams = params, typeDefBody = body}) | opacity == O.Clear]
 
 insertMany :: Handle -> [(DD.DefiniteDescription, TypeDef)] -> IO ()
 insertMany h =

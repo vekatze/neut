@@ -277,8 +277,6 @@ getGlobalNamesFromDefType stmtKind geist = do
   case stmtKind of
     SK.Alias ->
       [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
-    SK.AliasOpaque ->
-      [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
     SK.Data dataName dataParams consInfoList _ -> do
       let dataArity = Arity.fromInt $ length dataParams
       let consNameArrowList = map (toConsNameArrow (\(_, _, x, _, _, _) -> x) dataArity) consInfoList
@@ -306,8 +304,6 @@ _getGlobalNames' stmt = do
       let mTag = stmtKindTypeToNominalTag stmtKind
       case stmtKind of
         SK.Alias ->
-          [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
-        SK.AliasOpaque ->
           [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
         SK.Data dataName dataParams consInfoList _ -> do
           let dataArity = Arity.fromInt $ length dataParams
@@ -419,7 +415,5 @@ stmtKindTypeToNominalTag stmtKind =
   case stmtKind of
     SK.Alias ->
       Just Alias
-    SK.AliasOpaque ->
-      Just AliasOpaque
     SK.Data {} ->
       Just Data

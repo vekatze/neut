@@ -332,11 +332,8 @@ decStmt stmt =
           RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
         _ ->
           RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
-    RawStmtDefineType c aliasKind def -> do
-      let keyword = case aliasKind of
-            TransparentAlias -> "alias"
-            OpaqueAlias -> "alias-opaque"
-      RT.decodeTypeDef (RT.nameToDoc . N.Bare) keyword c (fmap BN.reify def)
+    RawStmtDefineAlias c def -> do
+      RT.decodeTypeDef (RT.nameToDoc . N.Bare) "alias" c (fmap BN.reify def)
     RawStmtDefineData c1 _ (dataName, c2) paramsOrNone consInfo _ -> do
       attachStmtComment (c1 ++ c2) $
         D.join
@@ -547,8 +544,6 @@ decNominalGeist (tag, geist, _) = do
         ConstantMeta ->
           RT.decGeist (D.text . BN.reify) geist
         Alias ->
-          RT.decGeistSimple (D.text . BN.reify) geist
-        AliasOpaque ->
           RT.decGeistSimple (D.text . BN.reify) geist
         Data ->
           RT.decGeistSimple (D.text . BN.reify) geist

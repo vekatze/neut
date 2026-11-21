@@ -344,8 +344,6 @@ weakenStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    AliasOpaque ->
-      AliasOpaque
     Data dataName dataParams consInfoList isNominal -> do
       let dataParams' = map weakenTypeBinder dataParams
       let weakenConsInfo consInfo =

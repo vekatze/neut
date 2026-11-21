@@ -108,7 +108,6 @@ parseStmt isInNamespace h = do
       parseMacro isInNamespace h,
       parseMacroInline isInNamespace h,
       parseAlias h,
-      parseAliasOpaque h,
       parseTrope h,
       parseNominal h,
       parseNamespace h,
@@ -301,13 +300,7 @@ parseAlias :: Handle -> Parser (RawStmt, C)
 parseAlias h = do
   c1 <- keyword "alias"
   (def, c) <- parseAliasDef h baseName
-  return (RawStmtDefineType c1 TransparentAlias def, c)
-
-parseAliasOpaque :: Handle -> Parser (RawStmt, C)
-parseAliasOpaque h = do
-  c1 <- keyword "alias-opaque"
-  (def, c) <- parseAliasDef h baseName
-  return (RawStmtDefineType c1 OpaqueAlias def, c)
+  return (RawStmtDefineAlias c1 def, c)
 
 parseData :: Handle -> Parser (RawStmt, C)
 parseData h = do
@@ -416,11 +409,6 @@ parseNominalEntry h =
         (geist, cGeist) <- parseNominalGeist ArrowMeta h baseName
         loc <- getCurrentLoc
         return ((MacroInline, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "alias-opaque"
-        (geist, cGeist) <- parseAliasGeist h baseName
-        loc <- getCurrentLoc
-        return ((AliasOpaque, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "alias"
         (geist, cGeist) <- parseAliasGeist h baseName

@@ -7,7 +7,6 @@ module Language.RawTerm.RawStmt
     PostRawProgram (..),
     RawStmtKindTerm,
     RawStmtKindType,
-    AliasKind (..),
     RawConsInfo (..),
     RawDefineMeta (..),
     PostRawDefineMeta (..),
@@ -78,19 +77,13 @@ type RawStmtKindTerm a =
 type RawStmtKindType =
   SK.BaseStmtKindType (RawBinder RT.RawType)
 
-data AliasKind
-  = TransparentAlias
-  | OpaqueAlias
-  deriving (Show, Eq)
-
 data BaseRawStmt name
   = RawStmtDefineTerm
       C
       (RawStmtKindTerm name)
       (RT.RawDef name)
-  | RawStmtDefineType
+  | RawStmtDefineAlias
       C
-      AliasKind
       (RT.RawTypeDef name)
   | RawStmtDefineData
       C

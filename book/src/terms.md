@@ -2631,7 +2631,6 @@ Here, an "actual" type is a type that satisfies all the following conditions:
 - Every type variable in it is declared `actual`
 - It doesn't contain any noetic types
 - It doesn't contain any function types
-- It doesn't contain any type defined by `alias-opaque`
 - It doesn't contain any type defined by [`resource`](./statements.md#resource)
 - It doesn't contain any "dubious" ADTs
 
@@ -2650,9 +2649,9 @@ data joker-y {
 | Joker-Y((int) -> bool)
 }
 
-// the type `joker-z` is dubious since it contains an opaque type
+// the type `joker-z` is dubious since `boxed-int` is defined by `resource`
 data joker-z {
-| Joker-Z(my-opaque-type)
+| Joker-Z(boxed-int)
 }
 
 // the type `joker-w` is dubious since it contains a dubious ADT type
@@ -2797,8 +2796,6 @@ Here, a "compile-time value" is a term whose reduced form satisfies all the foll
 
 - It is evaluated to the end, including the types in it
 - It has no free variables, including free type variables
-
-A type defined by `alias-opaque` counts as evaluated since it doesn't reduce any further.
 
 ## `pack-type`
 

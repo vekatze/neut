@@ -22,7 +22,6 @@ data NominalTag
   | Macro
   | MacroInline
   | Alias
-  | AliasOpaque
   | Data
   | Resource
   | ResourceActual
@@ -49,8 +48,6 @@ nominalTagToText tag =
       "inline-meta"
     Alias ->
       "alias"
-    AliasOpaque ->
-      "alias-opaque"
     Data ->
       "data"
     Resource ->
@@ -82,8 +79,6 @@ isTermTag tag =
     MacroInline ->
       True
     Alias ->
-      False
-    AliasOpaque ->
       False
     Data ->
       False
