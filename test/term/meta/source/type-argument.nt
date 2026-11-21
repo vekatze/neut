@@ -1,7 +1,7 @@
 import {
   core::int.io {print-int-line},
   core::list {length},
-  core::type-value {Opaque},
+  core::type-value {Algebraic, Opaque},
 }
 
 alias _wrapped(a) {
@@ -83,6 +83,27 @@ inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := _describe<a>()] -> 'in
   }
 }
 
+define-meta _list-depth<a>() -> 'int {
+  match magic inspect-type(a) {
+  | Algebraic(_, Cons(t, _), _) =>
+    unpack-type t = t;
+    quote {add-int(1, unquote {_list-depth<t>()})}
+  | _ =>
+    quote {0}
+  }
+}
+
+trope _deep-bool {
+  define-meta _list-depth<bool>() -> 'int {
+    quote {100}
+  }
+}
+
+define-meta _origin-line<_>() -> 'int {
+  let line = magic get-origin-line();
+  promote {line}
+}
+
 define report() -> unit {
   print-int-line(_is-list-of-int::());
   print-int-line(_local-meta-keys::());
@@ -98,4 +119,10 @@ define report() -> unit {
   print-int-line(_describe-default(True));
   print-int-line(_describe-default-inline(True));
   print-int-line(_describe-default-meta::(True));
+  print-int-line(unquote {_list-depth<list(bool)>()});
+  print-int-line({
+    invoke _deep-bool;
+    unquote {_list-depth<list(bool)>()}
+  });
+  print-int-line(_origin-line::<int>());
 }

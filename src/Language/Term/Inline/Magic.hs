@@ -16,7 +16,7 @@ where
 import App.App (App)
 import App.Run (raiseError)
 import Control.Comonad.Cofree
-import Control.Monad (forM, when)
+import Control.Monad (forM)
 import Control.Monad.IO.Class
 import Data.IORef (readIORef)
 import Data.IntMap qualified as IntMap
@@ -646,45 +646,39 @@ evaluateCompileError h m msg = do
 
 evaluateGetOriginFileName :: Handle -> Hint -> App TM.Term
 evaluateGetOriginFileName h m = do
-  origin <- getOriginHint h m "get-origin-file-name"
+  origin <- liftIO $ getOriginHint h m
   return $ m :< TM.Prim (PV.Text (T.pack $ metaFileName origin))
 
 evaluateGetOriginLine :: Handle -> Hint -> App TM.Term
 evaluateGetOriginLine h m = do
-  origin <- getOriginHint h m "get-origin-line"
+  origin <- liftIO $ getOriginHint h m
   let (line, _) = metaLocation origin
   return $ constructIntTerm m line
 
 evaluateGetOriginColumn :: Handle -> Hint -> App TM.Term
 evaluateGetOriginColumn h m = do
-  origin <- getOriginHint h m "get-origin-column"
+  origin <- liftIO $ getOriginHint h m
   let (_, column) = metaLocation origin
   return $ constructIntTerm m column
 
-getOriginHint :: Handle -> Hint -> T.Text -> App Hint
-getOriginHint h m magicName = do
-  when (insideDefineMeta h) $ do
-    reportDefineMetaError h m $ magicName <> " cannot be used while evaluating define-meta"
-  stack <- liftIO $ getMacroCallStack h
-  case reverse stack of
+getOriginHint :: Handle -> Hint -> IO Hint
+getOriginHint h m = do
+  stack <- getMacroCallStack h
+  case reverse (takeWhile (not . isInstanceFrame) stack) of
     (_, _, origin) : _ ->
       return origin
     [] ->
       return m
 
+isInstanceFrame :: (DD.DefiniteDescription, DefKind, Hint) -> Bool
+isInstanceFrame (_, defKind, _) =
+  defKind == Macro
+
 reportMacroError :: Handle -> Hint -> T.Text -> App a
-reportMacroError =
-  reportMacroError' False
-
-reportDefineMetaError :: Handle -> Hint -> T.Text -> App a
-reportDefineMetaError =
-  reportMacroError' True
-
-reportMacroError' :: Bool -> Handle -> Hint -> T.Text -> App a
-reportMacroError' highlightDefineMeta h m message = do
+reportMacroError h m message = do
   ms <- liftIO $ getMacroCallStack h
   let moduleDir = T.pack $ toFilePath $ Module.getModuleRootDir $ Module.extractModule (mainModule h)
-  let trace = formatMacroTrace highlightDefineMeta moduleDir ms
+  let trace = formatMacroTrace moduleDir ms
   let hints = map (\(_, _, hint) -> hint) ms
   let hintStack = NE.reverse $ m :| hints
   raiseError (NE.head hintStack) $ message <> "\n\n" <> trace
@@ -694,23 +688,17 @@ getMacroCallStack h = do
   let Handle {macroCallStack} = h
   readIORef macroCallStack
 
-formatMacroTrace :: Bool -> T.Text -> [(DD.DefiniteDescription, DefKind, Hint)] -> T.Text
-formatMacroTrace highlightDefineMeta moduleDir stack =
+formatMacroTrace :: T.Text -> [(DD.DefiniteDescription, DefKind, Hint)] -> T.Text
+formatMacroTrace moduleDir stack =
   case reverse stack of
     [] ->
       ""
     frame : rest -> do
-      let firstLine = "    " <> formatMacroFrame highlightDefineMeta moduleDir frame
-      let restLines = map (\frame' -> "  → " <> formatMacroFrame highlightDefineMeta moduleDir frame') rest
+      let firstLine = "    " <> formatMacroFrame moduleDir frame
+      let restLines = map (\frame' -> "  → " <> formatMacroFrame moduleDir frame') rest
       let allLines = firstLine : restLines
       "Trace:\n" <> T.intercalate "\n" allLines
 
-formatMacroFrame :: Bool -> T.Text -> (DD.DefiniteDescription, DefKind, Hint) -> T.Text
-formatMacroFrame highlightDefineMeta moduleDir (dd, defKind, m) = do
-  let base = DD.localLocator dd <> " (" <> showFilePosRelative moduleDir m <> ")"
-  case defKind of
-    Macro
-      | highlightDefineMeta ->
-          base <> " [define-meta]"
-    _ ->
-      base
+formatMacroFrame :: T.Text -> (DD.DefiniteDescription, DefKind, Hint) -> T.Text
+formatMacroFrame moduleDir (dd, _, m) =
+  DD.localLocator dd <> " (" <> showFilePosRelative moduleDir m <> ")"

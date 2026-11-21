@@ -2,6 +2,7 @@ module Language.Term.Inline
   ( new,
     inline,
     inlineType,
+    withBinders,
   )
 where
 
@@ -11,6 +12,7 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.IO.Class
 import Data.Bitraversable (bimapM)
+import Data.Containers.ListUtils (nubOrd)
 import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as HS
 import Data.IORef
@@ -59,7 +61,7 @@ import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceID
 import Language.Term.TraceSites qualified as TraceSites
-import Language.Term.TypeKey (TypeKey, makeTypeKeys)
+import Language.Term.TypeKey (makeClosedTypeKey, makeTypeKeys)
 import Logger.Hint
 
 new :: Env.Env -> Hint -> Bool -> IO Handle
@@ -72,7 +74,6 @@ new env location traceEnabled = do
   localMetaDefMap <- liftIO $ newIORef Map.empty
   let initialStage = 0
   let currentStage = initialStage
-  let insideDefineMeta = False
   let localMetaMemo = OrdMap.empty
   let activeDefineMetaList = []
   let pendingTerms = IntMap.empty
@@ -82,6 +83,7 @@ new env location traceEnabled = do
   usedPendingSerialRef <- liftIO $ newIORef maxBound
   emittedBinders <- liftIO $ newIORef IntSet.empty
   let localTypeEnv = IntMap.empty
+  let localTypeAttrs = IntMap.empty
   return $ Handle {..}
 
 getTropeDepth :: Handle -> TropeDepth
@@ -381,7 +383,11 @@ isActive h =
 
 enterOpaqueDefineMetaBody :: Handle -> Handle
 enterOpaqueDefineMetaBody h =
-  withoutPending $ h {currentStage = 1, initialStage = 1, insideDefineMeta = True, traceEnabled = False}
+  withoutPending $ h {currentStage = 1, initialStage = 1, traceEnabled = False}
+
+enterInstanceBody :: Handle -> Handle
+enterInstanceBody h =
+  withoutPending $ h {currentStage = 1, initialStage = 0, traceEnabled = False}
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
@@ -840,8 +846,10 @@ inlineLowMagic h lowMagic =
       return $ LM.CallType func' arg1' arg2' arg3'
 
 withBinders :: [BinderF TM.Type] -> Handle -> Handle
-withBinders xts =
-  withTypedIdents (map (\(_, _, x, t) -> (x, t)) xts)
+withBinders xts h = do
+  let h' = withTypedIdents (map (\(_, _, x, t) -> (x, t)) xts) h
+  let attrs = foldr (\(_, k, x, _) -> IntMap.insert (Ident.toInt x) (VK.typeAttrs k)) (localTypeAttrs h') xts
+  h' {localTypeAttrs = attrs}
 
 withTypedIdents :: [(Ident, TM.Type)] -> Handle -> Handle
 withTypedIdents xts h =
@@ -1111,21 +1119,42 @@ toFrameKind defKind = do
     DataIntro ->
       TermTrace.DataIntroFrame
 
-beginInstance :: Handle -> DD.DefiniteDescription -> [TypeKey] -> DD.DefiniteDescription -> App ()
-beginInstance h dd typeKeys instanceName = do
+beginInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> DD.DefiniteDescription -> App ()
+beginInstance h dd instanceKey instanceName = do
   let Handle {instanceTable} = h
-  liftIO $ modifyIORef' instanceTable $ Map.insertWith OrdMap.union dd (OrdMap.singleton typeKeys instanceName)
+  liftIO $ modifyIORef' instanceTable $ Map.insertWith OrdMap.union dd (OrdMap.singleton instanceKey instanceName)
 
 completeInstance :: Handle -> Stmt.Stmt -> App ()
 completeInstance h stmt = do
   let Handle {pendingInstanceDefs} = h
   liftIO $ modifyIORef' pendingInstanceDefs (stmt :)
 
-lookupInstance :: Handle -> DD.DefiniteDescription -> [TypeKey] -> App (Maybe DD.DefiniteDescription)
-lookupInstance h dd typeKeys = do
+lookupInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> App (Maybe DD.DefiniteDescription)
+lookupInstance h dd instanceKey = do
   let Handle {instanceTable} = h
   table <- liftIO $ readIORef instanceTable
-  return $ Map.lookup dd table >>= OrdMap.lookup typeKeys
+  return $ Map.lookup dd table >>= OrdMap.lookup instanceKey
+
+makeInstanceKey :: Handle -> Hint -> [TM.Type] -> App (InstanceKey, [Ident])
+makeInstanceKey h m impArgs' = do
+  let (instanceTypeKeys, callerTypeVars) = makeTypeKeys impArgs'
+  instanceVarKeys <- forM callerTypeVars $ \x -> do
+    kind <- lookupTypeVarKind h m x
+    return (makeClosedTypeKey kind, lookupTypeVarAttrs h x)
+  let instanceTropeKey = nubOrd $ map Stmt.defineMetaHelperName $ activeDefineMetaList h
+  return (InstanceKey {..}, callerTypeVars)
+
+lookupTypeVarKind :: Handle -> Hint -> Ident -> App TM.Type
+lookupTypeVarKind h m x =
+  case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
+    Just kind ->
+      return kind
+    Nothing ->
+      raiseCritical m $ "The kind of the type variable `" <> Ident.toText' x <> "` is unknown"
+
+lookupTypeVarAttrs :: Handle -> Ident -> S.Set VK.TypeAttr
+lookupTypeVarAttrs h x =
+  IntMap.findWithDefault S.empty (Ident.toInt x) (localTypeAttrs h)
 
 lookupActiveDefineMeta :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.DefineMeta)
 lookupActiveDefineMeta h targetName targetArgs = do
@@ -1164,37 +1193,28 @@ createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
   return $ DD.getInstanceDD (instanceOwner h) dd identity
 
-applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Type] -> [TM.Term] -> TM.Term
-applyInstance m traceID instanceName impArgs' expArgsAll = do
+applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [Ident] -> [TM.Term] -> TM.Term
+applyInstance m traceID instanceName callerTypeVars expArgsAll = do
   let attr = AttrVG.new (Arity.fromInt $ length expArgsAll)
-  let typeArgs = map (\x -> m :< TM.TVar x) $ getCallerTypeVars impArgs'
+  let typeArgs = map (\x -> m :< TM.TVar x) callerTypeVars
   m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr instanceName) typeArgs expArgsAll []
-
-getCallerTypeVars :: [TM.Type] -> [Ident]
-getCallerTypeVars impArgs' =
-  S.toList $ foldMap TM.freeVarsType impArgs'
 
 generalizeOverCallerTypeVars ::
   Handle ->
   Hint ->
-  [TM.Type] ->
+  [Ident] ->
   [BinderF TM.Type] ->
   TM.Type ->
   TM.Term ->
   App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
-generalizeOverCallerTypeVars h m impArgs' expParams codType body = do
-  let typeVars = getCallerTypeVars impArgs'
-  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
-  kinds <- forM typeVars $ \x -> do
-    case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
-      Just kind ->
-        return kind
-      Nothing ->
-        raiseCritical m $ "The kind of the type variable `" <> Ident.toText' x <> "` is unknown"
-  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
+generalizeOverCallerTypeVars h m callerTypeVars expParams codType body = do
+  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) callerTypeVars
+  kinds <- mapM (lookupTypeVarKind h m) callerTypeVars
+  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) callerTypeVars freshTypeVars
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
   codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
-  let impParams = zipWith (\x' kind -> (m, VK.normal, x', kind)) freshTypeVars kinds
+  let varKinds = map (\x -> VK.normal {VK.typeAttrs = lookupTypeVarAttrs h x}) callerTypeVars
+  let impParams = zipWith3 (\x' k kind -> (m, k, x', kind)) freshTypeVars varKinds kinds
   return (impParams, expParams', codType', body')
 
 withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
@@ -1220,28 +1240,28 @@ instantiateMacro ::
   [TM.Term] ->
   App TM.Term
 instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
-  let typeKeys = makeTypeKeys impArgs'
+  (instanceKey, callerTypeVars) <- makeInstanceKey h m impArgs'
   mActiveDefineMeta <- lookupActiveDefineMeta h dd impArgs'
   case mActiveDefineMeta of
     Just activeDefineMeta -> do
       retargetTag h mUse activeDefineMeta
       let helperName = Stmt.defineMetaHelperName activeDefineMeta
-      mInstanceName <- lookupInstance h helperName typeKeys
+      mInstanceName <- lookupInstance h helperName instanceKey
       case mInstanceName of
         Just instanceName ->
-          return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
+          return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll
         Nothing -> do
           let expParams' = Stmt.defineMetaExpParams activeDefineMeta
           let body' = Stmt.defineMetaBody activeDefineMeta
           let codType' = Stmt.defineMetaCodType activeDefineMeta
-          instantiateMacroBody h m callTraceID dd defKind helperName typeKeys impArgs' IntMap.empty expParams' body' codType' expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind helperName instanceKey callerTypeVars IntMap.empty expParams' body' codType' expArgsAll
     Nothing -> do
-      mInstanceName <- lookupInstance h dd typeKeys
+      mInstanceName <- lookupInstance h dd instanceKey
       case mInstanceName of
         Just instanceName ->
-          return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
+          return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll
         Nothing -> do
-          instantiateMacroBody h m callTraceID dd defKind dd typeKeys impArgs' subType expParams body codType expArgsAll
+          instantiateMacroBody h m callTraceID dd defKind dd instanceKey callerTypeVars subType expParams body codType expArgsAll
 
 instantiateMacroBody ::
   Handle ->
@@ -1250,26 +1270,25 @@ instantiateMacroBody ::
   DD.DefiniteDescription ->
   DefKind ->
   DD.DefiniteDescription ->
-  [TypeKey] ->
-  [TM.Type] ->
+  InstanceKey ->
+  [Ident] ->
   Subst.TypeSubst ->
   [BinderF TM.Type] ->
   TM.Term ->
   TM.Type ->
   [TM.Term] ->
   App TM.Term
-instantiateMacroBody h m callTraceID dd defKind instancedName typeKeys impArgs' subType expParams body codType expArgsAll = do
+instantiateMacroBody h m callTraceID dd defKind instancedName instanceKey callerTypeVars subType expParams body codType expArgsAll = do
   let tracer = withMacroHint h dd defKind m
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
   instanceName <- createInstanceName h instancedName
   codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-  beginInstance h instancedName typeKeys instanceName
-  let hDefineMeta = enterOpaqueDefineMetaBody h
-  body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline hDefineMeta
-  (impParams, expParams'', codType'', body''') <- generalizeOverCallerTypeVars h m impArgs' expParams' codType' body''
+  beginInstance h instancedName instanceKey instanceName
+  body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline (enterInstanceBody h)
+  (impParams, expParams'', codType'', body''') <- generalizeOverCallerTypeVars h m callerTypeVars expParams' codType' body''
   let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName impParams expParams'' [] codType'' body'''
   completeInstance h stmt
-  return $ applyInstance m callTraceID instanceName impArgs' expArgsAll
+  return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll
 
 instantiateLocalMeta ::
   Handle ->
@@ -1283,15 +1302,16 @@ instantiateLocalMeta ::
   [TM.Term] ->
   App TM.Term
 instantiateLocalMeta h m dd subType impArgs' expParams body codType expArgsAll = do
-  let typeKeys = makeTypeKeys impArgs'
-  case OrdMap.lookup (dd, typeKeys) (localMetaMemo h) of
+  let (typeKeys, typeVars) = makeTypeKeys impArgs'
+  let memoKey = (dd, typeKeys, typeVars)
+  case OrdMap.lookup memoKey (localMetaMemo h) of
     Just specSelfId ->
       return $ m :< TM.PiElim noTrace CC.normal (m :< TM.Var specSelfId) [] expArgsAll []
     Nothing -> do
       specSelfId <- liftIO $ Sym.newIdentFromText (gensymHandle h) "meta-spec"
       (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
       codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-      let hInner = (enterOpaqueDefineMetaBody h) {localMetaMemo = OrdMap.insert (dd, typeKeys) specSelfId (localMetaMemo h)}
+      let hInner = (enterOpaqueDefineMetaBody h) {localMetaMemo = OrdMap.insert memoKey specSelfId (localMetaMemo h)}
       body'' <- liftIO (Subst.refresh (substHandle h) body') >>= inline hInner
       lamID <- liftIO $ Gensym.newCount (gensymHandle h)
       let fixKind = LK.Fix LDK.Define False (m, VK.normal, specSelfId, codType')

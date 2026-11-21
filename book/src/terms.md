@@ -3025,7 +3025,7 @@ The forms
 
 are compile-time primitives.
 
-These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `define-meta`, except that the `get-origin-*` forms cannot be used while evaluating `define-meta`.
+These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `define-meta`.
 
 ### Semantics (cast)
 
@@ -3176,13 +3176,19 @@ List[
 
 `magic get-origin-file-name()` returns the file name of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the file name of the magic expression itself.
 
+The specialized body of a `define-meta` starts a new expansion, as a `define` does.
+
 ### Semantics (get-origin-line)
 
 `magic get-origin-line()` returns the 1-based line number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the line number of the magic expression itself.
 
+The specialized body of a `define-meta` starts a new expansion, as a `define` does.
+
 ### Semantics (get-origin-column)
 
 `magic get-origin-column()` returns the 1-based column number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the column number of the magic expression itself.
+
+The specialized body of a `define-meta` starts a new expansion, as a `define` does.
 
 ### Type
 

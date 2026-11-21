@@ -1,10 +1,12 @@
 module Language.Term.TypeKey
   ( TypeKey,
     makeTypeKeys,
+    makeClosedTypeKey,
   )
 where
 
 import Control.Comonad.Cofree
+import Control.Monad.State.Strict
 import Data.IntMap qualified as IntMap
 import Data.Text qualified as T
 import Language.Common.DefiniteDescription qualified as DD
@@ -35,55 +37,87 @@ data TypeKey
 type BinderLevels =
   IntMap.IntMap Int
 
-makeTypeKeys :: [TM.Type] -> [TypeKey]
-makeTypeKeys =
-  map (makeTypeKey IntMap.empty)
+data FreeVars = FreeVars
+  { positions :: IntMap.IntMap Int,
+    reversedVars :: [Ident]
+  }
 
-makeTypeKey :: BinderLevels -> TM.Type -> TypeKey
+noFreeVars :: FreeVars
+noFreeVars =
+  FreeVars IntMap.empty []
+
+makeTypeKeys :: [TM.Type] -> ([TypeKey], [Ident])
+makeTypeKeys ts = do
+  let (keys, freeVars) = runState (mapM (makeTypeKey IntMap.empty) ts) noFreeVars
+  (keys, reverse $ reversedVars freeVars)
+
+makeClosedTypeKey :: TM.Type -> TypeKey
+makeClosedTypeKey t =
+  evalState (makeTypeKey IntMap.empty t) noFreeVars
+
+makeTypeKey :: BinderLevels -> TM.Type -> State FreeVars TypeKey
 makeTypeKey levels (_ :< t) =
   case t of
     TM.Tau ->
-      TauKey
+      return TauKey
     TM.TVar x ->
       case IntMap.lookup (Ident.toInt x) levels of
         Just level ->
-          BoundVarKey level
+          return $ BoundVarKey level
         Nothing ->
-          FreeVarKey (Ident.toInt x)
+          makeFreeVarKey x
     TM.TVarGlobal _ dd ->
-      GlobalKey dd
+      return $ GlobalKey dd
     TM.TyApp t1 args ->
-      AppKey (makeTypeKey levels t1) (map (makeTypeKey levels) args)
+      AppKey <$> makeTypeKey levels t1 <*> mapM (makeTypeKey levels) args
     TM.Pi piKind impParams expParams defaultParams cod -> do
-      let (impKeys, levels') = makeBinderKeys levels impParams
-      let (expKeys, levels'') = makeBinderKeys levels' expParams
-      let (defaultKeys, levels''') = makeBinderKeys levels'' defaultParams
+      (impKeys, levels') <- makeBinderKeys levels impParams
+      (expKeys, levels'') <- makeBinderKeys levels' expParams
+      (defaultKeys, levels''') <- makeBinderKeys levels'' defaultParams
       let defaultKeys' = zipWith (\(k, key) (_, _, x, _) -> (k, Ident.toText x, key)) defaultKeys defaultParams
-      PiKey piKind impKeys expKeys defaultKeys' (makeTypeKey levels''' cod)
+      PiKey piKind impKeys expKeys defaultKeys' <$> makeTypeKey levels''' cod
     TM.Data _ dd args ->
-      DataKey dd (map (makeTypeKey levels) args)
+      DataKey dd <$> mapM (makeTypeKey levels) args
     TM.Box t1 ->
-      BoxKey (makeTypeKey levels t1)
+      BoxKey <$> makeTypeKey levels t1
     TM.BoxNoema t1 ->
-      BoxNoemaKey (makeTypeKey levels t1)
+      BoxNoemaKey <$> makeTypeKey levels t1
     TM.Embed t1 ->
-      EmbedKey (makeTypeKey levels t1)
+      EmbedKey <$> makeTypeKey levels t1
     TM.Code t1 ->
-      CodeKey (makeTypeKey levels t1)
+      CodeKey <$> makeTypeKey levels t1
     TM.PrimType pt ->
-      PrimTypeKey pt
+      return $ PrimTypeKey pt
     TM.Void ->
-      VoidKey
+      return VoidKey
     TM.Resource dd resourceID ->
-      ResourceKey dd resourceID
+      return $ ResourceKey dd resourceID
 
-makeBinderKeys :: BinderLevels -> [(a, VK.VarKind, Ident, TM.Type)] -> ([(VK.VarKind, TypeKey)], BinderLevels)
+makeFreeVarKey :: Ident -> State FreeVars TypeKey
+makeFreeVarKey x = do
+  freeVars <- get
+  case IntMap.lookup (Ident.toInt x) (positions freeVars) of
+    Just position ->
+      return $ FreeVarKey position
+    Nothing -> do
+      let position = IntMap.size (positions freeVars)
+      put
+        FreeVars
+          { positions = IntMap.insert (Ident.toInt x) position (positions freeVars),
+            reversedVars = x : reversedVars freeVars
+          }
+      return $ FreeVarKey position
+
+makeBinderKeys ::
+  BinderLevels ->
+  [(a, VK.VarKind, Ident, TM.Type)] ->
+  State FreeVars ([(VK.VarKind, TypeKey)], BinderLevels)
 makeBinderKeys levels binders =
   case binders of
     [] ->
-      ([], levels)
+      return ([], levels)
     (_, k, x, t) : rest -> do
-      let key = makeTypeKey levels t
+      key <- makeTypeKey levels t
       let levels' = IntMap.insert (Ident.toInt x) (IntMap.size levels) levels
-      let (restKeys, levelsFinal) = makeBinderKeys levels' rest
-      ((k, key) : restKeys, levelsFinal)
+      (restKeys, levelsFinal) <- makeBinderKeys levels' rest
+      return ((k, key) : restKeys, levelsFinal)

@@ -167,7 +167,7 @@ define dd-memo-default-first() -> unit {
   expect("[dd-memo] default-first: outside", relay::(True), default-describe-string);
   {
     invoke primary;
-    expect("[dd-memo] default-first: inside reuses default", relay::(True), default-describe-string)
+    expect("[dd-memo] default-first: inside", relay::(True), primary-describe-bool-string)
   }
 }
 
@@ -176,7 +176,7 @@ define dd-memo-invoke-first() -> unit {
     invoke primary;
     expect("[dd-memo] invoke-first: inside", relay::(True), primary-describe-bool-string)
   };
-  expect("[dd-memo] invoke-first: outside reuses capture", relay::(True), primary-describe-bool-string)
+  expect("[dd-memo] invoke-first: outside", relay::(True), default-describe-string)
 }
 
 inline leak-probe() -> &string {
@@ -300,8 +300,8 @@ define main() -> unit {
       expect("[primary, secondary]: announce int", announce::<int>(1), secondary-int-string);
       expect("[primary, secondary]: describe int", describe::<int>(1), secondary-describe-int-string);
       expect("[primary, secondary]: combine bool int", combine::<bool, int>(True, 1), secondary-combine-bool-int-string);
-      expect("[primary, secondary]: chain bool", chain::(True), primary-describe-bool-string);
-      expect("[primary, secondary]: cascade bool", cascade::(True), primary-describe-bool-string);
+      expect("[primary, secondary]: chain bool", chain::(True), secondary-describe-bool-string);
+      expect("[primary, secondary]: cascade bool", cascade::(True), secondary-describe-bool-string);
       expect("[primary, secondary]: combine int bool", combine::<int, bool>(1, True), secondary-combine-int-bool-string);
       expect("[primary, secondary]: chain int", chain::<int>(1), secondary-describe-int-string);
       expect("[primary, secondary]: announce list int", announce::<list(int)>(List::[1, 2]), secondary-list-int-string);
@@ -318,9 +318,9 @@ define main() -> unit {
         expect("[primary, secondary, local]: describe int", this::base-file::describe::<int>(1), local-describe-int-string);
         expect("[primary, secondary, local]: combine bool int", combine::<bool, int>(True, 1), local-combine-bool-int-string);
         expect("[primary, secondary, local]: chain bool", chain::(True), secondary-describe-bool-string);
-        expect("[primary, secondary, local]: cascade bool", cascade::(True), primary-describe-bool-string);
+        expect("[primary, secondary, local]: cascade bool", cascade::(True), secondary-describe-bool-string);
         expect("[primary, secondary, local]: combine int bool", combine::<int, bool>(1, True), local-combine-int-bool-string);
-        expect("[primary, secondary, local]: chain int", chain::<int>(1), secondary-describe-int-string);
+        expect("[primary, secondary, local]: chain int", chain::<int>(1), local-describe-int-string);
         expect("[primary, secondary, local]: announce list int", announce::<list(int)>(List::[1, 2]), local-list-int-string);
         expect("[primary, secondary, local]: describe list int", describe::<list(int)>(List::[1, 2]), local-describe-list-int-string);
         expect("[primary, secondary, local]: combine list bool", combine::<list(int), bool>(List::[1, 2], True), primary-combine-list-bool-string)
@@ -329,7 +329,7 @@ define main() -> unit {
       expect("[primary, secondary]: after local: describe bool", describe::(True), secondary-describe-bool-string);
       expect("[primary, secondary]: after local: stamp bool", stamp::<bool>(), secondary-stamp-bool-string);
       expect("[primary, secondary]: after local: combine bool int", combine::<bool, int>(True, 1), secondary-combine-bool-int-string);
-      expect("[primary, secondary]: after local: chain bool", chain::(True), primary-describe-bool-string)
+      expect("[primary, secondary]: after local: chain bool", chain::(True), secondary-describe-bool-string)
     };
     expect("[primary]: after secondary: announce bool", announce::(True), primary-bool-second-string);
     expect("[primary]: after secondary: describe bool", describe::(True), primary-describe-bool-string);
@@ -348,7 +348,7 @@ define main() -> unit {
     expect("[primary, secondary]: same invoke: describe bool", describe::(True), secondary-describe-bool-string);
     expect("[primary, secondary]: same invoke: stamp bool", stamp::<bool>(), secondary-stamp-bool-string);
     expect("[primary, secondary]: same invoke: combine bool int", combine::<bool, int>(True, 1), secondary-combine-bool-int-string);
-    expect("[primary, secondary]: same invoke: chain bool", chain::(True), primary-describe-bool-string)
+    expect("[primary, secondary]: same invoke: chain bool", chain::(True), secondary-describe-bool-string)
   };
   {
     invoke secondary, primary;
@@ -374,7 +374,7 @@ define main() -> unit {
     expect("[primary, secondary]: nested invoke: describe bool", describe::(True), secondary-describe-bool-string);
     expect("[primary, secondary]: nested invoke: stamp bool", stamp::<bool>(), secondary-stamp-bool-string);
     expect("[primary, secondary]: nested invoke: combine bool int", combine::<bool, int>(True, 1), secondary-combine-bool-int-string);
-    expect("[primary, secondary]: nested invoke: chain bool", chain::(True), primary-describe-bool-string)
+    expect("[primary, secondary]: nested invoke: chain bool", chain::(True), secondary-describe-bool-string)
   };
   {
     invoke primary;

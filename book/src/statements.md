@@ -455,7 +455,11 @@ define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
 }
 ```
 
-`define-meta` starts at stage 1. When evaluating a call to `define-meta`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This memoization is performed on a per-file basis. This allows `define-meta` to generate recursive code.
+`define-meta` starts at stage 1. When evaluating a call to `define-meta`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This allows `define-meta` to generate recursive code.
+
+The memo key is the implicit arguments with their type variables numbered by first appearance, their attributes, and the enabled trope entries. The memo is shared within a top-level statement.
+
+The specialized body is reduced as the body of a `define`.
 
 Unlike `define`, `define-meta` can't have default parameters, since a call is memoized by its implicit arguments alone. Wrap it in an `inline-meta` when a default is needed.
 

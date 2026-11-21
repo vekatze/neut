@@ -306,6 +306,7 @@ elaborateStmt :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt h stmt = do
   (stmtList, remarks) <- elaborateStmt' h stmt
   mapM_ (ensureEmbeddableStmt h) stmtList
+  liftIO $ writeIORef (instanceTable h) mempty
   return (stmtList, remarks)
 
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
@@ -348,19 +349,17 @@ elaborateStmt' h stmt = do
       remarks <- checkAffinity h $ makeFunctionTerm m impParams' expParams' defaultParams' codType' e'
       usesEmbed <- liftIO $ S.member x <$> readIORef (embeddingDefs h)
       let traceEnabled = shouldTraceDefinition mDefKind || usesEmbed
-      (impParams'', defaultParams'', expParams'', codType'', e'') <- withFreshInstanceTable h $ do
-        e'' <-
-          if not $ SK.isMacroStmtKind stmtKind
-            then inlineDefinition h m traceEnabled allParams e'
-            else return e'
-        impParams'' <- mapM (inlineBinder h) impParams'
-        defaultParams'' <- forM defaultParams' $ \(binder, value) -> do
-          binder' <- inlineBinder h binder
-          value' <- inlineDefaultValue value
-          return (binder', value')
-        expParams'' <- mapM (inlineBinder h) expParams'
-        codType'' <- inlineType h m codType'
-        return (impParams'', defaultParams'', expParams'', codType'', e'')
+      e'' <-
+        if not $ SK.isMacroStmtKind stmtKind
+          then inlineDefinition h m traceEnabled allParams e'
+          else return e'
+      impParams'' <- mapM (inlineBinder h) impParams'
+      defaultParams'' <- forM defaultParams' $ \(binder, value) -> do
+        binder' <- inlineBinder h binder
+        value' <- inlineDefaultValue value
+        return (binder', value')
+      expParams'' <- mapM (inlineBinder h) expParams'
+      codType'' <- inlineType h m codType'
       (eFinal, traceSiteIDs) <-
         liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
       when (isConstLike && not (isConstantMetaStmtKind stmtKind)) $ do
@@ -1486,14 +1485,6 @@ elaborateWeakBinder :: Handle -> BinderF WT.WeakType -> App (BinderF TM.Type)
 elaborateWeakBinder h (m, k, x, t) = do
   t' <- elaborateType h t
   return (m, k, x, t')
-
-withFreshInstanceTable :: Handle -> App a -> App a
-withFreshInstanceTable h action = do
-  oldTable <- liftIO $ readIORef (instanceTable h)
-  liftIO $ writeIORef (instanceTable h) mempty
-  result <- action
-  liftIO $ writeIORef (instanceTable h) oldTable
-  return result
 
 elaborateLet :: Handle -> (BinderF WT.WeakType, WT.WeakTerm) -> App (BinderF TM.Type, TM.Term)
 elaborateLet h (xt, e) = do

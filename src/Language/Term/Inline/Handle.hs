@@ -3,6 +3,7 @@ module Language.Term.Inline.Handle
     Definitions (..),
     TypeDefMap,
     InstanceTable,
+    InstanceKey (..),
     Handle (..),
     DefInfo (..),
     DefKind (..),
@@ -21,6 +22,7 @@ import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.Map.Strict qualified as OrdMap
+import Data.Set qualified as OrdSet
 import Gensym.Handle qualified as GensymHandle
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
@@ -32,6 +34,7 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident (Ident)
 import Language.Common.StrictGlobalLocator qualified as SGL
+import Language.Common.VarKind qualified as VK
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
@@ -93,8 +96,15 @@ type TypeDefMap =
 type TropeMap =
   Map.HashMap DD.DefiniteDescription [Stmt.DefineMeta]
 
+data InstanceKey = InstanceKey
+  { instanceTypeKeys :: [TypeKey],
+    instanceVarKeys :: [(TypeKey, OrdSet.Set VK.TypeAttr)],
+    instanceTropeKey :: [DD.DefiniteDescription]
+  }
+  deriving (Eq, Ord)
+
 type InstanceTable =
-  Map.HashMap DD.DefiniteDescription (OrdMap.Map [TypeKey] DD.DefiniteDescription)
+  Map.HashMap DD.DefiniteDescription (OrdMap.Map InstanceKey DD.DefiniteDescription)
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
@@ -116,8 +126,7 @@ data Handle = Handle
     gensymHandle :: GensymHandle.Handle,
     currentStage :: Int,
     initialStage :: Int,
-    insideDefineMeta :: Bool,
-    localMetaMemo :: OrdMap.Map (DD.DefiniteDescription, [TypeKey]) Ident,
+    localMetaMemo :: OrdMap.Map (DD.DefiniteDescription, [TypeKey], [Ident]) Ident,
     activeDefineMetaList :: [Stmt.DefineMeta],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),
@@ -128,5 +137,6 @@ data Handle = Handle
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: Trace.Handle,
-    localTypeEnv :: TM.TypeEnv
+    localTypeEnv :: TM.TypeEnv,
+    localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr)
   }

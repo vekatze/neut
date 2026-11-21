@@ -186,8 +186,7 @@ inlineDefinition :: Handle -> Hint -> Bool -> [BinderF TM.Type] -> TM.Term -> Ap
 inlineDefinition h m traceEnabled params e = do
   env <- liftIO $ inlineEnv h
   inlineHandle <- liftIO $ Inline.new env m traceEnabled
-  let localTypeEnv = TM.insTypeEnv params (InlineHandle.localTypeEnv inlineHandle)
-  Inline.inline (inlineHandle {InlineHandle.localTypeEnv}) e
+  Inline.inline (Inline.withBinders params inlineHandle) e
 
 inlineBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type)
 inlineBinder h (m, k, x, t) = do
