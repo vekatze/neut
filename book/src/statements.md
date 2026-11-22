@@ -465,61 +465,60 @@ define sample-3() -> int {
 
 ## `template`
 
-`template` defines a top-level meta function. It should look like the following:
+`template` defines a function that is specialized at compile time. It should look like the following:
 
 ```neut
-template make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
-  quote {
-    let x = unquote {x};
-    let y = unquote {y};
-    Pair(x, y)
+template type-name<a>() -> text {
+  unquote {
+    promote {magic show-type(a)}
   }
 }
-```
 
-`template` starts at stage 1. When evaluating a call to `template`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This allows `template` to generate recursive code.
-
-The memo key is the implicit arguments with their type variables numbered by first appearance, their attributes, and the enabled trope entries. The memo is shared within a top-level statement.
-
-The specialized body is reduced as the body of a `define`.
-
-Unlike `define`, `template` can't have default parameters, since a call is memoized by its implicit arguments alone. Wrap it in an `inline-meta` when a default is needed.
-
-Every explicit parameter of `template` must have a type of the form `'a`:
-
-```neut
-// valid
-template eq-data<a>(x: 'a, y: 'a) -> 'bool {
-  ..
-}
-
-// invalid
-template bad<a>(x: int) -> 'int {
-  ..
+define int-type-name() -> text {
+  type-name<int64>()
 }
 ```
+
+`template` starts at stage 0.
+
+When evaluating a call to `template`, the compiler first specializes the definition to its implicit arguments and memoizes the result, called an instance. The specialized body is reduced as the body of a `define`.
+
+The memo key consists of:
+
+- the implicit arguments,
+- the kinds of the type variables in the implicit arguments,
+- the attributes of the type variables in the implicit arguments, and
+- the enabled trope entries, in order.
+
+Within a top-level statement, applications share an instance if they have the same memo key. Here, the type variables in the implicit arguments are compared up to renaming.
+
+A template supports default parameters in the same way as `define`.
+
+As with `inline`, a template name can only be used as the head of an application. You can use [`exact`](./terms.md#exact-e) to wrap a template in a function value.
 
 ## `trope`
 
-`trope` defines custom specializations of top-level `template` functions. It should look like the following:
+`trope` defines custom instances of top-level templates. It should look like the following:
 
 ```neut
+template describe<a>(_: a) -> unit {
+  print("<value>")
+}
+
 trope terse {
-  template describe<bool>(x: 'bool) -> 'unit {
-    quote {print("<bool>")}
+  template describe<bool>(_: bool) -> unit {
+    print("<bool>")
   }
 
-  template describe<int>(x: 'int) -> 'unit {
-    quote {print("<int>")}
+  template describe<int>(_: int) -> unit {
+    print("<int>")
   }
 }
 ```
 
-Each entry must target a top-level `template` function, and its implicit arguments must be written explicitly. The target function must not have default parameters. The body of each entry starts at stage 1, as with ordinary `template`.
+Write the template's implicit arguments in `<...>`. Each entry uses the signature of the template specialized to those arguments. The template must not have default parameters.
 
-When a `trope` is enabled, its entries are available as pre-registered memoized specializations.
-
-Entries in a `trope` are ordered. If multiple entries match the same meta function and implicit arguments, the later entry is used.
+Within [`invoke`](./terms.md#invoke), the compiler uses an entry when the template and its implicit arguments match. If several entries in the same trope match, the last one is used.
 
 ## `inline-meta`
 
@@ -1097,8 +1096,9 @@ nominal {
   define is-odd(x: int) -> bool,
   define scale(x: int)[factor: int] -> int,
   inline twice(x: int) -> int,
+  template describe<a>(x: a) -> unit,
+  inline-meta emit(x: 'int) -> 'int,
   constant answer: int,
-  template emit(x: 'int) -> 'int,
   data stream(a: type),
   resource buffer,
   resource-actual bytes,

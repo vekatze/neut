@@ -74,6 +74,7 @@ import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.ModuleAlias (coreModuleAlias)
 import Language.Common.Noema qualified as N
+import Language.Common.NominalTag (isTemplateTag)
 import Language.Common.NumericLiteral
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimType qualified as PT
@@ -122,7 +123,7 @@ discernStmt h stmt = do
     PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist, body, endLoc}) -> do
       registerTopLevelName h stmt
       let functionName = fst $ RT.name geist
-      let baseStage = if SK.isDeferredStmtKind stmtKind then 1 else 0
+      let baseStage = if SK.isMetaStmtKind stmtKind then 1 else 0
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
       let h' = h {H.currentStage = baseStage, H.nameMapHandle = nameMapHandle'}
       let impParams = RT.extractParams $ RT.impParams geist
@@ -187,7 +188,7 @@ discernStmt h stmt = do
     PostRawStmtTrope _ m (dd, _) tropeEntryList _ -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
-      let h' = h {H.currentStage = 1, H.nameMapHandle = nameMapHandle'}
+      let h' = h {H.nameMapHandle = nameMapHandle'}
       tropeEntryList' <- zipWithM (discernTropeEntry h' . DD.getKnotDD dd) [0 ..] $ SE.extract tropeEntryList
       liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd False m
       when (metaShouldSaveLocation m) $ do
@@ -243,12 +244,11 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
 
 resolveTropeEntryTargetName :: H.Handle -> Hint -> Name -> App DD.DefiniteDescription
 resolveTropeEntryTargetName h m name = do
-  (dd, (_, gn)) <- resolveName h m name
-  case gn of
-    GN.TopLevelMetaTerm {} ->
-      return dd
-    _ ->
-      raiseError m $ "`" <> renderDD (H.modulePathMap h) dd <> "` is not a meta definition"
+  (dd, _) <- resolveName h m name
+  tagOrNone <- liftIO $ NameMap.lookupTag (H.nameMapHandle h) dd
+  if maybe False isTemplateTag tagOrNone
+    then return dd
+    else raiseError m $ "`" <> renderDD (H.modulePathMap h) dd <> "` is not a template"
 
 discernGeist :: H.Handle -> Loc -> RT.RawNominalGeist DD.DefiniteDescription -> App (G.Geist WT.WeakType)
 discernGeist h endLoc geist = do
@@ -1291,6 +1291,8 @@ getHeadOnlyNoun kind =
   case kind of
     HOK.Inline ->
       "inline function"
+    HOK.Template ->
+      "template"
 
 discernPiElim ::
   H.Handle ->

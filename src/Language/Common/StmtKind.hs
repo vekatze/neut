@@ -99,8 +99,6 @@ isDeferredStmtKind stmtKind =
 isMetaStmtKind :: BaseStmtKindTerm name binder t -> Bool
 isMetaStmtKind stmtKind =
   case stmtKind of
-    Template ->
-      True
     MacroInline ->
       True
     _ ->

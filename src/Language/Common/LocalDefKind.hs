@@ -40,7 +40,7 @@ isMeta k =
     Inline ->
       False
     Template ->
-      True
+      False
     InlineMeta ->
       True
 
@@ -52,7 +52,7 @@ getHeadOnlyKind k =
     Inline ->
       Just HOK.Inline
     Template ->
-      Nothing
+      Just HOK.Template
     InlineMeta ->
       Nothing
 

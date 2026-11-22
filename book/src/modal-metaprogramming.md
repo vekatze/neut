@@ -119,98 +119,113 @@ See [Compile-Time Primitives](./terms.md#compile-time-primitives) in Terms for t
 
 ## Templates
 
-`template` is useful when generating code recursively.
-
-A typical situation is that a meta function inspects a type at compile time and generates code by recursively handling its component types (pseudocode):
+`template` is a variant of `define` that generates specialized code at compile time:
 
 ```neut
-template print-data<a>(x: 'a) -> 'unit {
-  match magic inspect-type(a) {
-  | List(t) =>
-    quote {
-      ..
-      print-data(unquote {..}) // recursively generate code for `t`
-      print-data(unquote {..}) // recursively generate code for `list(t)`
-      ..
-    }
-  | _ =>
+template make-pair<a>(!x: a) -> pair(a, a) {
+  // stage 0
+  Pair(x, x)
+}
+
+define use-make-pair() -> unit {
+  let v1 = make-pair(True);
+  let v2 = make-pair(() => {Unit});
+  do-something(v1, v2)
+}
+
+// ↓ compile
+
+define make-pair-1(!x: bool) -> pair(bool, bool) {
+  Pair(x, x)
+}
+
+define make-pair-2(!x: () -> unit) -> pair(() -> unit, () -> unit) {
+  Pair(x, x)
+}
+
+define use-make-pair() -> unit {
+  let v1 = make-pair-1(True);
+  let v2 = make-pair-2(() => {Unit});
+  do-something(v1, v2)
+}
+```
+
+`template` is especially useful in combination with compile-time primitives. A typical use is a template that inspects a type at compile time and generates code by recursively handling its component types.
+
+For example, consider the following code that doesn't use `template`:
+
+```neut
+// returns True if `x` equals `y`
+inline-meta eq-data<a>(x: '&a, y: '&a) -> 'bool {
+  let t = magic inspect-type(a);
+  match t {
+  | Algebraic{..} =>
+    // given an ADT value, compare every field of `x` and `y` using `eq-data`
     ..
-  }
-}
-```
-
-Naive compile-time evaluation may diverge in such a situation: while generating code for some type, the meta function may need to generate code for the same type again.
-
-`template` avoids this by first specializing itself to its implicit arguments and memoizing the result. This memoization is performed on a per-file basis. When the same implicit arguments appear again, the memoized function is reused.
-
-To make this work, `template` requires every explicit parameter to have a code type:
-
-```neut
-// valid
-template good<a>(x: 'a) -> 'int {
-  ..
-}
-
-// invalid
-template bad<a>(x: a) -> 'int {
-  ..
-}
-```
-
-Like `inline-meta`, its body starts at stage 1.
-
-For example, consider the following meta function:
-
-```neut
-template eq-simple<a>(x: '&a, y: '&a) -> 'bool {
-  let k = magic inspect-type(a);
-  match k {
   | Int64 =>
     quote {
       let x = magic cast(&a, int64, unquote {x});
       let y = magic cast(&a, int64, unquote {y});
       eq-int64(x, y)
     }
-  | Rune =>
-    quote {
-      let x = magic cast(&a, rune, unquote {x});
-      let y = magic cast(&a, rune, unquote {y});
-      eq-rune(x, y)
-    }
+  | ..
   | _ =>
-    magic compile-error("eq-simple doesn't support the given type")
+    magic compile-error("eq-data doesn't support the given type")
   }
 }
 ```
 
-Here, `eq-simple` inspects `a` at compile time and chooses the implementation accordingly.
+This would diverge at compile time since generating code for a type such as `list(int)` requires generating code for the same type again.
 
-Thus, when we write
+`template` avoids this divergence by first specializing itself to its implicit arguments and memoizing the result. When the same implicit arguments appear again, the memoized instance is reused.
+
+With `template`, `eq-data` can be written as follows:
 
 ```neut
-define use-eq(x: &int, y: &int) -> bool {
-  eq-simple::(x, y)
+template eq-data<a>(x: &a, y: &a) -> bool {
+  unquote {
+    let t = magic inspect-type(a);
+    match t {
+    | Algebraic{..} =>
+      .. // compare every field of `x` and `y`
+    | Int64 =>
+      quote {
+        let x = magic cast(&a, int64, x);
+        let y = magic cast(&a, int64, y);
+        eq-int64(x, y)
+      }
+    | ..
+    | _ =>
+      magic compile-error("eq-data doesn't support the given type")
+    }
+  }
 }
 ```
 
-the compiler can generate integer equality specialized to `int`, rather than a generic runtime dispatcher.
+This `eq-data` can be used as follows without diverging:
+
+```neut
+define use-eq(xs: &list(int), ys: &list(int)) -> bool {
+  eq-data(xs, ys)
+}
+```
 
 ### Custom Instances
 
-A `trope` groups custom specializations of top-level `template` functions:
+A `trope` groups custom instances of top-level templates:
 
 ```neut
-template describe<a>(x: 'a) -> 'unit {
-  quote {print("<value>")}
+template describe<a>(_: a) -> unit {
+  print("<value>")
 }
 
 trope terse {
-  template describe<bool>(x: 'bool) -> 'unit { // a := bool
-    quote {print("<bool>")}
+  template describe<bool>(_: bool) -> unit { // a := bool
+    print("<bool>")
   }
 
-  template describe<int>(x: 'int) -> 'unit { // a := int
-    quote {print("<int>")}
+  template describe<int>(_: int) -> unit { // a := int
+    print("<int>")
   }
 
   ...
@@ -221,18 +236,18 @@ The `template` entries in a `trope` are used only where the `trope` is enabled b
 
 ```neut
 define example() -> unit {
-  describe::(True); // -> "<value>"
+  describe(True); // -> "<value>"
   let _ = {
     invoke terse;
-    describe::(True) // -> "<bool>"
+    describe(True) // -> "<bool>"
   };
-  describe::(True) // -> "<value>"
+  describe(True) // -> "<value>"
 }
 ```
 
-Inside `invoke`, a matching entry behaves like a pre-registered memoized specialization.
+Inside `invoke`, a matching entry is used as the instance of the template.
 
-When several entries match the same meta function and implicit arguments, the later entry takes priority.
+When several entries match the same template and implicit arguments, the later entry takes priority.
 
 ## More Tools for Code
 

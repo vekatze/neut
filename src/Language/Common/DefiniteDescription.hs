@@ -158,9 +158,9 @@ getInstanceDD owner dd i = do
   let body = maybe (reify dd) (\(_, _, bodyText) -> bodyText) $ globalParts dd
   MakeDefiniteDescription $ SGL.reify owner <> doubleColon <> body <> "#inst." <> T.pack (show i)
 
-getLocalTemplateDD :: Int -> DefiniteDescription
-getLocalTemplateDD i =
-  MakeDefiniteDescription $ "#template." <> T.pack (show i)
+getLocalTemplateDD :: T.Text -> Int -> DefiniteDescription
+getLocalTemplateDD name i =
+  MakeDefiniteDescription $ name <> "#template." <> T.pack (show i)
 
 unconsDD :: DefiniteDescription -> (MID.ModuleID, T.Text)
 unconsDD dd = do

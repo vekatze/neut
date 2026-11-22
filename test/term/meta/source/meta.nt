@@ -4,6 +4,7 @@ import {
   this::other,
   this::specialization-first,
   this::specialization-second,
+  this::template,
   this::type-argument,
 }
 
@@ -48,6 +49,7 @@ define main() -> unit {
   print-int-line(this::other::big-list-length());
   this::free-variables::report();
   this::type-argument::report();
+  this::template::report();
   this::other::report-default-origin();
   print-int-line(this::specialization-first::get-first());
   print-int-line(this::specialization-second::get-second());

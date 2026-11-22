@@ -215,7 +215,7 @@ When a top-level function `f` is used as a value, it is compiled into the follow
 Γ ⊢ c: a
 ```
 
-If `c` is defined by `inline`, `c` must be applied to its arguments.
+If `c` is defined by `inline` or `template`, `c` must be applied to its arguments.
 
 ### Note
 
@@ -1131,16 +1131,22 @@ The same as a term-level `define` except that the keyword `define` is replaced w
 
 ## `template f(x1: a1, ..., xn: an) -> c { e }; cont`
 
-`template` (at the term-level) is the meta counterpart of the term-level `define`.
+A term-level `template` defines a local function that is specialized at compile time.
 
 ### Example
 
 ```neut
-inline-meta with-base(c: 'int) -> 'int {
-  template go(x: 'int) -> 'int {
-    quote {add-int(unquote {c}, unquote {x})}
+define scale-all(k: int) -> int {
+  template scale<a>(_: a) -> int {
+    unquote {
+      if magic eq-type(a, int) {
+        quote {mul-int(k, 2)}
+      } else {
+        quote {mul-int(k, 3)}
+      }
+    }
   };
-  go(quote {1})
+  add-int(scale<int>(1), scale(True))
 }
 ```
 
@@ -1155,20 +1161,21 @@ cont
 
 ### Semantics
 
-The same as the [top-level `template`](statements.md#template) except that `e` may capture free variables.
+Applications are specialized in the same way as a [top-level `template`](./statements.md#template), with captured type variables as additional implicit arguments. As with a term-level `define`, free variables are passed as extra arguments.
 
 ### Type
 
 ```neut
-Γ, x1: 'a1, ..., xn: 'an, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ e: 't
-Γ, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ cont: b
---------------------------------------------------------------------
-Γ ⊢ template f(x1: 'a1, ..., xn: 'an) -> 't {e}; cont: b
+Γ, x1: a1, ..., xn: an, f: (x1: a1, ..., xn: an) -> t ⊢ e: t
+Γ, f: (x1: a1, ..., xn: an) -> t ⊢ cont: b
+------------------------------------------------------------
+Γ ⊢ template f(x1: a1, ..., xn: an) -> t {e}; cont: b
 ```
 
 ### Note
 
-- A term-level `template` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
+- A term-level `template` is usable only at stage `n <= 0`.
+- As with a top-level `template`, the name can only be used as the head of an application.
 
 ## `inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
 
@@ -2488,29 +2495,27 @@ You can use `invoke` to enable tropes while evaluating a term.
 ### Example
 
 ```neut
-template describe<a>(x: 'a) -> 'unit {
-  quote {print-line("<value>")}
+template describe<a>(_: a) -> unit {
+  print-line("<value>")
 }
 
 trope terse {
-  template describe<bool>(x: 'bool) -> 'unit {
-    quote {
-      if unquote {x} {
-        print-line("T")
-      } else {
-        print-line("F")
-      }
+  template describe<bool>(x: bool) -> unit {
+    if x {
+      print-line("T")
+    } else {
+      print-line("F")
     }
   }
 }
 
 define use-trope() -> unit {
-  describe::(True); // -> "<value>"
+  describe(True); // -> "<value>"
   let _ = {
     invoke terse;
-    describe::(True) // -> "T"
+    describe(True) // -> "T"
   };
-  describe::(True) // -> "<value>"
+  describe(True) // -> "<value>"
 }
 ```
 
@@ -2523,9 +2528,7 @@ e
 
 ### Semantics
 
-`invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `template` functions. This effect is scoped to `e`.
-
-Matching entries are treated as pre-registered memoized specializations while evaluating `e`.
+`invoke name-1, ..., name-n; e` enables the given [tropes](./statements.md#trope) in `e`. A matching entry supplies the body of a template instance.
 
 If multiple tropes provide matching entries, an inner `invoke` takes precedence over an outer one. Within one `invoke`, later tropes take precedence.
 
@@ -3023,7 +3026,7 @@ The forms
 
 are compile-time primitives.
 
-These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `template`.
+These forms are evaluated at compile time and can only be used at stage 1 or above.
 
 ### Semantics (cast)
 

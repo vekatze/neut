@@ -63,6 +63,7 @@ import Language.Term.PrimValue qualified as PV
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
 import Language.Term.TraceID (noTrace)
+import Language.Term.TraceSites qualified as TraceSites
 import Language.Term.Weaken (weakenType)
 import Language.WeakTerm.ToText (toTextType)
 import Logger.Hint (Hint (..), showFilePosRelative)
@@ -701,4 +702,4 @@ formatMacroTrace moduleDir stack =
 
 formatMacroFrame :: T.Text -> (DD.DefiniteDescription, DefKind, Hint) -> T.Text
 formatMacroFrame moduleDir (dd, _, m) =
-  DD.localLocator dd <> " (" <> showFilePosRelative moduleDir m <> ")"
+  TraceSites.sourceLevelName dd <> " (" <> showFilePosRelative moduleDir m <> ")"

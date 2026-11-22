@@ -6,6 +6,7 @@ module Language.Term.Inline.Handle
     InstanceKey (..),
     Handle (..),
     DefInfo (..),
+    TemplateDef (..),
     DefKind (..),
     TropeMap,
     Normal (..),
@@ -81,6 +82,17 @@ data DefInfo = DefInfo
     traceSiteIDs :: IntSet.IntSet
   }
 
+data TemplateDef = TemplateDef
+  { templateName :: DD.DefiniteDescription,
+    templateImpParams :: [BinderF TM.Type],
+    templateExpParams :: [BinderF TM.Type],
+    templateDefaultParams :: [(BinderF TM.Type, TM.Term)],
+    templateBody :: TM.Term,
+    templateCodType :: TM.Type,
+    templateCapturedVars :: [BinderF TM.Type],
+    templateCapturedTypeVars :: [Ident]
+  }
+
 data Definitions = Definitions
   { dmap :: DefMap,
     declaredExpandedSet :: S.HashSet DD.DefiniteDescription
@@ -108,7 +120,7 @@ type InstanceTable =
 data Handle = Handle
   { substHandle :: Subst.Handle,
     definitions :: Definitions,
-    localTemplateMap :: IORef (Map.HashMap DD.DefiniteDescription DefInfo),
+    localTemplateMap :: IORef (Map.HashMap DD.DefiniteDescription TemplateDef),
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
     tagHandle :: Tag.Handle,
@@ -125,7 +137,6 @@ data Handle = Handle
     gensymHandle :: GensymHandle.Handle,
     currentStage :: Int,
     initialStage :: Int,
-    localMetaMemo :: OrdMap.Map (DD.DefiniteDescription, [TypeKey], [Ident]) Ident,
     activeTropeEntryList :: [Stmt.TropeEntry],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),

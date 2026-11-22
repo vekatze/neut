@@ -4,6 +4,7 @@ module Language.Common.NominalTag
     isTermTag,
     isExpandedTag,
     getHeadOnlyKind,
+    isTemplateTag,
   )
 where
 
@@ -81,7 +82,17 @@ getHeadOnlyKind tag =
   case tag of
     Inline ->
       Just HOK.Inline
+    Template ->
+      Just HOK.Template
     _ ->
       Nothing
+
+isTemplateTag :: NominalTag -> Bool
+isTemplateTag tag =
+  case tag of
+    Template ->
+      True
+    _ ->
+      False
 
 deriveBinary [''NominalTag]

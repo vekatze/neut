@@ -59,7 +59,6 @@ import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
-import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.ModuleID qualified as MID
@@ -89,15 +88,6 @@ inferStmt h stmt =
       (defaultParams', h''') <- inferImpBinderWithDefaults h'' defaultParams
       let defaultParamBinders = map fst defaultParams'
       codType' <- inferType h''' codType
-      case stmtKind of
-        SK.Template -> do
-          unless (null defaultParams') $ do
-            raiseError m "`template` cannot have default parameters"
-          forM_ (expParams' ++ map fst defaultParams') $ \(mx, _, _, t) ->
-            checkIsCodeType h''' mx t
-          checkIsCodeType h''' m codType'
-        _ ->
-          return ()
       when isDestPassing $ do
         require h VK.Sized Destination m codType'
       liftIO $ insertType h''' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams' expParams' defaultParamBinders codType'
@@ -166,9 +156,8 @@ inferTropeEntry h tropeEntry = do
         expParams' <- substTermBinders h subType expParams
         cod' <- liftIO $ Subst.substType (substHandle h) subType cod
         return (expParams', cod')
-      _ -> do
-        typeText <- liftIO $ showTypeInMessage h targetType'
-        raiseError m $ "Expected a `template` target, but got: " <> typeText
+      _ ->
+        raiseCritical m "The target of a trope entry doesn't have a function type"
   (expParams', h') <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   cod' <- inferType h' $ weakTropeEntryCod tropeEntry
   let expectedHelperType = m :< WT.Pi PK.normal [] expectedExpParams [] expectedCod
@@ -711,13 +700,7 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   let piKind = PK.makeFunctionKind False $ LK.getIsDestPassing lamKind'
   let piType = m :< WT.Pi piKind impParams' expParams' defaultParamBinders codType
   case lamKind' of
-    LK.Fix kind _ (mx, _, x, _) -> do
-      when (kind == LDK.Template) $ do
-        unless (null defaultParams') $ do
-          raiseError m "`template` cannot have default parameters"
-        forM_ expParams' $ \(mp, _, _, t) ->
-          checkIsCodeType h''' mp t
-        checkIsCodeType h''' mx codType
+    LK.Fix _ _ (mx, _, x, _) -> do
       requireSizedForDestination h piKind mx codType
       liftIO $ WeakType.insert (weakTypeHandle h) mx x piType
     LK.Normal {} ->
@@ -1339,11 +1322,6 @@ primOpToType h m op = do
   let xts = zipWith (\x t -> (m, VK.normal, x, t)) xs domList'
   let cod' = m :< WT.PrimType cod
   return $ m :< WT.Pi PK.normal [] xts [] cod'
-
-checkIsCodeType :: Handle -> Hint -> WT.WeakType -> App ()
-checkIsCodeType h m t = do
-  tInner <- liftIO $ newTypeHole h m (varEnv h)
-  liftIO $ Constraint.insert (constraintHandle h) (m :< WT.Code tInner) t
 
 declareTypeAttrs :: Handle -> Hint -> VK.VarKind -> Ident -> WT.WeakType -> App ()
 declareTypeAttrs h m k x kind = do

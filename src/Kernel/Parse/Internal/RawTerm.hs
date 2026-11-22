@@ -555,7 +555,7 @@ parseOnClause h = do
 
 rawTermLetRec :: Handle -> LDK.LocalDefKind -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermLetRec h kind m c0 = do
-  let arrowMode = if LDK.isMeta kind then ArrowMeta else ArrowObject
+  let arrowMode = if LDK.isMeta kind || kind == LDK.Template then ArrowMeta else ArrowObject
   (defInfo, c1) <- parseDef arrowMode h $ do
     (name, c) <- baseName
     name' <- liftIO $ adjustHoleVar h name
