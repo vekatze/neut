@@ -230,7 +230,23 @@ define invoke-does-not-persist() -> unit {
   expect("[persist] after macro call", describe::(True), default-describe-string)
 }
 
+define-meta constructor-name<_: (a: type) -> type>() -> '&string {
+  quote {default-announce-string}
+}
+
+trope higher-kind {
+  define-meta constructor-name<list>() -> '&string {
+    quote {override-bool-string}
+  }
+}
+
+define higher-kind-invoke() -> unit {
+  invoke higher-kind;
+  expect("[higher-kind]: constructor-name list", constructor-name::<list>(), override-bool-string)
+}
+
 define main() -> unit {
+  higher-kind-invoke();
   invoke-does-not-persist();
   meta-invoke-plain();
   meta-invoke-under-secondary();

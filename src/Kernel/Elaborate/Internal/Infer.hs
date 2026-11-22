@@ -153,7 +153,8 @@ inferStmt h stmt =
 inferDefineMeta :: Handle -> WeakDefineMeta -> App WeakDefineMeta
 inferDefineMeta h defineMeta = do
   let m = weakDefineMetaLoc defineMeta
-  targetArgs' <- mapM (inferType h) $ weakDefineMetaTargetArgs defineMeta
+  targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakDefineMetaTargetArgs defineMeta
+  let targetArgs' = map fst targetArgsWithKinds
   targetType <- Type.lookup' (typeHandle h) m (weakDefineMetaTarget defineMeta)
   targetType' <- resolveType h targetType
   (expectedExpParams, expectedCod) <-
@@ -163,7 +164,6 @@ inferDefineMeta h defineMeta = do
           raiseError m "The target of a `define-meta` in a `trope` cannot have default parameters"
         let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakDefineMetaTarget defineMeta)
         ensureImplicitArityCorrectness h targetVar (length impParams) (length targetArgs')
-        targetArgsWithKinds <- mapM (inferTypeWithKind h) targetArgs'
         subType <- inferArgsTypes h IntMap.empty m targetArgsWithKinds impParams
         requireAttrsForInstantiation h m impParams targetArgs'
         expParams' <- substTermBinders h subType expParams
