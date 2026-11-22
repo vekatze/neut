@@ -122,7 +122,7 @@ discernStmt h stmt = do
     PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist, body, endLoc}) -> do
       registerTopLevelName h stmt
       let functionName = fst $ RT.name geist
-      let baseStage = if SK.isMacroStmtKind stmtKind then 1 else 0
+      let baseStage = if SK.isDeferredStmtKind stmtKind then 1 else 0
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
       let h' = h {H.currentStage = baseStage, H.nameMapHandle = nameMapHandle'}
       let impParams = RT.extractParams $ RT.impParams geist
@@ -183,16 +183,16 @@ discernStmt h stmt = do
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
         TopCandidate {loc = metaLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
-    PostRawStmtTrope _ m (dd, _) defineMetaList _ -> do
+    PostRawStmtTrope _ m (dd, _) tropeEntryList _ -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.currentStage = 1, H.nameMapHandle = nameMapHandle'}
-      defineMetaList' <- mapM (discernDefineMeta h') $ SE.extract defineMetaList
+      tropeEntryList' <- zipWithM (discernTropeEntry h' . DD.getKnotDD dd) [0 ..] $ SE.extract tropeEntryList
       liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd False m
       when (metaShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
           TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
-      return [WeakStmtTrope m dd defineMetaList']
+      return [WeakStmtTrope m dd tropeEntryList']
     PostRawStmtVariadic kind m dd -> do
       registerTopLevelName h stmt
       liftIO $ NameMap.recordRuleParts (H.nameMapHandle h) dd
@@ -221,28 +221,26 @@ discernStmt h stmt = do
       children' <- discernStmtList h' children
       return $ WeakStmtNamespace m dd : children'
 
-discernDefineMeta :: H.Handle -> PostRawDefineMeta -> App WeakDefineMeta
-discernDefineMeta h defineMeta = do
-  let m = postDefineMetaLoc defineMeta
-  targetName <- resolveDefineMetaTargetName h m $ fst $ postDefineMetaTarget defineMeta
-  targetArgs <- mapM (discernType h) $ SE.extract $ fst $ postDefineMetaTargetArgs defineMeta
-  let rawExpParams = RT.extractParams $ postDefineMetaExpParams defineMeta
-  (expParams, h') <- discernBinder h rawExpParams (postDefineMetaEndLoc defineMeta)
-  cod <- discernType h' $ snd $ postDefineMetaCod defineMeta
-  body <- discern h' $ postDefineMetaBody defineMeta
+discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
+discernTropeEntry h helperName RawTropeEntry {..} = do
+  targetName <- resolveTropeEntryTargetName h tropeEntryLoc $ fst tropeEntryTarget
+  targetArgs <- mapM (discernType h) $ SE.extract $ fst tropeEntryTargetArgs
+  (expParams, h') <- discernBinder h (RT.extractParams tropeEntryExpParams) tropeEntryEndLoc
+  cod <- discernType h' $ snd tropeEntryCod
+  body <- discern h' tropeEntryBody
   return
-    WeakDefineMeta
-      { weakDefineMetaLoc = m,
-        weakDefineMetaTarget = targetName,
-        weakDefineMetaTargetArgs = targetArgs,
-        weakDefineMetaExpParams = expParams,
-        weakDefineMetaCod = cod,
-        weakDefineMetaBody = body,
-        weakDefineMetaHelperName = postDefineMetaHelperName defineMeta
+    WeakTropeEntry
+      { weakTropeEntryLoc = tropeEntryLoc,
+        weakTropeEntryTarget = targetName,
+        weakTropeEntryTargetArgs = targetArgs,
+        weakTropeEntryExpParams = expParams,
+        weakTropeEntryCod = cod,
+        weakTropeEntryBody = body,
+        weakTropeEntryHelperName = helperName
       }
 
-resolveDefineMetaTargetName :: H.Handle -> Hint -> Name -> App DD.DefiniteDescription
-resolveDefineMetaTargetName h m name = do
+resolveTropeEntryTargetName :: H.Handle -> Hint -> Name -> App DD.DefiniteDescription
+resolveTropeEntryTargetName h m name = do
   (dd, (_, gn)) <- resolveName h m name
   case gn of
     GN.TopLevelMetaTerm {} ->

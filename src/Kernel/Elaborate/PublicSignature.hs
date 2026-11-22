@@ -1,7 +1,7 @@
 module Kernel.Elaborate.PublicSignature
   ( checkGeist,
     checkStmt,
-    checkDefineMeta,
+    checkTropeEntry,
   )
 where
 
@@ -56,12 +56,12 @@ checkGeist globalHandle baseModule geist = do
     collectBinderTypes (G.impParams geist ++ G.expParams geist ++ defaultParamBinders)
       ++ [G.cod geist]
 
-checkDefineMeta :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.DefineMeta -> App ()
-checkDefineMeta globalHandle baseModule name defineMeta =
+checkTropeEntry :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.TropeEntry -> App ()
+checkTropeEntry globalHandle baseModule name tropeEntry =
   checkSignatureTypeList globalHandle baseModule name $
-    Stmt.defineMetaTargetArgs defineMeta
-      ++ collectBinderTypes (Stmt.defineMetaExpParams defineMeta)
-      ++ [Stmt.defineMetaCodType defineMeta]
+    Stmt.tropeEntryTargetArgs tropeEntry
+      ++ collectBinderTypes (Stmt.tropeEntryExpParams tropeEntry)
+      ++ [Stmt.tropeEntryCodType tropeEntry]
 
 collectTypeBody :: SK.StmtKindType TM.Type -> TM.Type -> [TM.Type]
 collectTypeBody stmtKind body =

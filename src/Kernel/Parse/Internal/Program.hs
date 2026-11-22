@@ -311,16 +311,16 @@ parseTrope h = do
   c1 <- keyword "trope"
   m <- getCurrentHint
   name <- baseName
-  (defineMetaList, loc, c) <- parseDefineMetaBlock h
-  return (RawStmtTrope c1 m name defineMetaList loc, c)
+  (tropeEntryList, loc, c) <- parseTropeEntryBlock h
+  return (RawStmtTrope c1 m name tropeEntryList loc, c)
 
-parseDefineMetaBlock :: Handle -> Parser (SE.Series (RawDefineMeta Name), Loc, C)
-parseDefineMetaBlock h = do
+parseTropeEntryBlock :: Handle -> Parser (SE.Series RawTropeEntry, Loc, C)
+parseTropeEntryBlock h = do
   c1 <- delimiter "{"
-  entries <- many $ parseDefineMeta h
+  entries <- many $ parseTropeEntry h
   loc <- getCurrentLoc
   c2 <- delimiter "}"
-  let defineMetaSeries =
+  let tropeEntrySeries =
         case entries of
           [] ->
             (SE.emptySeries (Just SE.Brace) SE.Comma)
@@ -328,10 +328,10 @@ parseDefineMetaBlock h = do
               }
           entry : rest ->
             SE.fromListWithComment (Just SE.Brace) SE.Comma $ (c1, entry) : map ([],) rest
-  return (defineMetaSeries, loc, c2)
+  return (tropeEntrySeries, loc, c2)
 
-parseDefineMeta :: Handle -> Parser (RawDefineMeta Name, C)
-parseDefineMeta h = do
+parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
+parseTropeEntry h = do
   c1 <- keyword "define-meta"
   m <- getCurrentHint
   mTarget <- getCurrentHint
@@ -343,16 +343,16 @@ parseDefineMeta h = do
   (_, cArrow, cod) <- parseDefInfoCod ArrowMeta h
   (c2, ((body, c3), loc, c)) <- betweenBrace' $ rawExpr h
   return
-    ( RawDefineMeta
-        { defineMetaLoc = m,
-          defineMetaTarget = (target, c1 ++ cTarget),
-          defineMetaTargetArgs = targetArgs,
-          defineMetaExpParams = expParams,
-          defineMetaCod = (cArrow, fst cod),
-          defineMetaBody = body,
-          defineMetaEndLoc = loc,
-          defineMetaLeadingComment = snd cod ++ c2,
-          defineMetaTrailingComment = c3
+    ( RawTropeEntry
+        { tropeEntryLoc = m,
+          tropeEntryTarget = (target, c1 ++ cTarget),
+          tropeEntryTargetArgs = targetArgs,
+          tropeEntryExpParams = expParams,
+          tropeEntryCod = (cArrow, fst cod),
+          tropeEntryBody = body,
+          tropeEntryEndLoc = loc,
+          tropeEntryLeadingComment = snd cod ++ c2,
+          tropeEntryTrailingComment = c3
         },
       c
     )

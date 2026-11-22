@@ -93,7 +93,7 @@ type TypeDefMap =
   TypeDef.TypeDefMap
 
 type TropeMap =
-  Map.HashMap DD.DefiniteDescription [Stmt.DefineMeta]
+  Map.HashMap DD.DefiniteDescription [Stmt.TropeEntry]
 
 data InstanceKey = InstanceKey
   { instanceTypeKeys :: [TypeKey],
@@ -126,7 +126,7 @@ data Handle = Handle
     currentStage :: Int,
     initialStage :: Int,
     localMetaMemo :: OrdMap.Map (DD.DefiniteDescription, [TypeKey], [Ident]) Ident,
-    activeDefineMetaList :: [Stmt.DefineMeta],
+    activeTropeEntryList :: [Stmt.TropeEntry],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),
     nextPendingSerial :: Int,

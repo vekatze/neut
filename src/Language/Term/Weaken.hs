@@ -57,8 +57,8 @@ weakenStmt stmt = do
       let resourceSize' = weaken resourceSize
       let unitType' = weakenType unitType
       WeakStmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
-    StmtTrope (SavedHint m) name defineMetaList -> do
-      WeakStmtTrope m name $ map weakenDefineMeta defineMetaList
+    StmtTrope (SavedHint m) name tropeEntryList -> do
+      WeakStmtTrope m name $ map weakenTropeEntry tropeEntryList
     StmtVariadic kind (SavedHint m) name -> do
       WeakStmtVariadic kind m name
     StmtForeign foreignList ->
@@ -68,17 +68,17 @@ weakenStmt stmt = do
     StmtNamespace (SavedHint m) dd ->
       WeakStmtNamespace m dd
 
-weakenDefineMeta :: DefineMeta -> WeakDefineMeta
-weakenDefineMeta defineMeta = do
-  let SavedHint m = defineMetaLoc defineMeta
-  WeakDefineMeta
-    { weakDefineMetaLoc = m,
-      weakDefineMetaTarget = defineMetaTargetName defineMeta,
-      weakDefineMetaTargetArgs = map weakenType $ defineMetaTargetArgs defineMeta,
-      weakDefineMetaExpParams = map weakenTypeBinder $ defineMetaExpParams defineMeta,
-      weakDefineMetaCod = weakenType $ defineMetaCodType defineMeta,
-      weakDefineMetaBody = weaken $ defineMetaBody defineMeta,
-      weakDefineMetaHelperName = defineMetaHelperName defineMeta
+weakenTropeEntry :: TropeEntry -> WeakTropeEntry
+weakenTropeEntry tropeEntry = do
+  let SavedHint m = tropeEntryLoc tropeEntry
+  WeakTropeEntry
+    { weakTropeEntryLoc = m,
+      weakTropeEntryTarget = tropeEntryTargetName tropeEntry,
+      weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
+      weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,
+      weakTropeEntryCod = weakenType $ tropeEntryCodType tropeEntry,
+      weakTropeEntryBody = weaken $ tropeEntryBody tropeEntry,
+      weakTropeEntryHelperName = tropeEntryHelperName tropeEntry
     }
 
 weaken :: TM.Term -> WT.WeakTerm

@@ -14,7 +14,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Stmt qualified as Stmt
 
 type TropeMap =
-  Map.HashMap DD.DefiniteDescription [Stmt.DefineMeta]
+  Map.HashMap DD.DefiniteDescription [Stmt.TropeEntry]
 
 newtype Handle = Handle
   { tropeMapRef :: IORef TropeMap
@@ -25,7 +25,7 @@ new = do
   tropeMapRef <- newIORef Map.empty
   return $ Handle {..}
 
-insertMany :: Handle -> [(DD.DefiniteDescription, [Stmt.DefineMeta])] -> IO ()
+insertMany :: Handle -> [(DD.DefiniteDescription, [Stmt.TropeEntry])] -> IO ()
 insertMany h =
   insertEntries (tropeMapRef h)
 

@@ -6,8 +6,8 @@ module Language.Common.StmtKind
     toOpacityTerm,
     toLowOpacityTerm,
     toLowOpacityType,
-    isMacroStmtKind,
-    isMetaOnlyStmtKind,
+    isDeferredStmtKind,
+    isMetaStmtKind,
     isInlineStmtKind,
     isDestPassingStmtKind,
   )
@@ -94,8 +94,8 @@ toLowOpacityType stmtKind =
     Data {} ->
       O.Opaque
 
-isMacroStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isMacroStmtKind stmtKind =
+isDeferredStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isDeferredStmtKind stmtKind =
   case stmtKind of
     Macro ->
       True
@@ -104,8 +104,8 @@ isMacroStmtKind stmtKind =
     _ ->
       False
 
-isMetaOnlyStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isMetaOnlyStmtKind stmtKind =
+isMetaStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isMetaStmtKind stmtKind =
   case stmtKind of
     Macro ->
       True

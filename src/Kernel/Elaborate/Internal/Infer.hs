@@ -131,9 +131,9 @@ inferStmt h stmt =
       let piType = m :< WT.Pi (PK.Normal True) [] [] [] (m :< WT.Tau)
       liftIO $ insertType h dd piType
       return $ WeakStmtDefineResource m isActual dd resourceID unitType' discarder' copier' resourceSize'
-    WeakStmtTrope m name defineMetaList -> do
-      defineMetaList' <- mapM (inferDefineMeta h) defineMetaList
-      return $ WeakStmtTrope m name defineMetaList'
+    WeakStmtTrope m name tropeEntryList -> do
+      tropeEntryList' <- mapM (inferTropeEntry h) tropeEntryList
+      return $ WeakStmtTrope m name tropeEntryList'
     WeakStmtVariadic kind m dd -> do
       return $ WeakStmtVariadic kind m dd
     WeakStmtNominal m geistList -> do
@@ -148,19 +148,19 @@ inferStmt h stmt =
     WeakStmtNamespace m dd ->
       return $ WeakStmtNamespace m dd
 
-inferDefineMeta :: Handle -> WeakDefineMeta -> App WeakDefineMeta
-inferDefineMeta h defineMeta = do
-  let m = weakDefineMetaLoc defineMeta
-  targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakDefineMetaTargetArgs defineMeta
+inferTropeEntry :: Handle -> WeakTropeEntry -> App WeakTropeEntry
+inferTropeEntry h tropeEntry = do
+  let m = weakTropeEntryLoc tropeEntry
+  targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakTropeEntryTargetArgs tropeEntry
   let targetArgs' = map fst targetArgsWithKinds
-  targetType <- Type.lookup' (typeHandle h) m (weakDefineMetaTarget defineMeta)
+  targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTarget tropeEntry)
   targetType' <- resolveType h targetType
   (expectedExpParams, expectedCod) <-
     case targetType' of
       _ :< WT.Pi _ impParams expParams defaultParams cod -> do
         unless (null defaultParams) $ do
           raiseError m "The target of a `define-meta` in a `trope` cannot have default parameters"
-        let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakDefineMetaTarget defineMeta)
+        let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakTropeEntryTarget tropeEntry)
         ensureImplicitArityCorrectness h targetVar (length impParams) (length targetArgs')
         subType <- inferArgsTypes h IntMap.empty m targetArgsWithKinds impParams
         requireAttrsForInstantiation h m impParams targetArgs'
@@ -170,18 +170,18 @@ inferDefineMeta h defineMeta = do
       _ -> do
         typeText <- liftIO $ showTypeInMessage h targetType'
         raiseError m $ "Expected a `define-meta` target, but got: " <> typeText
-  (expParams', h') <- inferBinder' h $ weakDefineMetaExpParams defineMeta
-  cod' <- inferType h' $ weakDefineMetaCod defineMeta
+  (expParams', h') <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
+  cod' <- inferType h' $ weakTropeEntryCod tropeEntry
   let expectedHelperType = m :< WT.Pi PK.normal [] expectedExpParams [] expectedCod
   let actualHelperType = m :< WT.Pi PK.normal [] expParams' [] cod'
   liftIO $ Constraint.insert (constraintHandle h') expectedHelperType actualHelperType
-  body' <- check h' (weakDefineMetaBody defineMeta) cod'
+  body' <- check h' (weakTropeEntryBody tropeEntry) cod'
   return
-    defineMeta
-      { weakDefineMetaTargetArgs = targetArgs',
-        weakDefineMetaExpParams = expParams',
-        weakDefineMetaCod = cod',
-        weakDefineMetaBody = body'
+    tropeEntry
+      { weakTropeEntryTargetArgs = targetArgs',
+        weakTropeEntryExpParams = expParams',
+        weakTropeEntryCod = cod',
+        weakTropeEntryBody = body'
       }
 
 inferGeist :: Handle -> NominalTag -> G.Geist WT.WeakType WT.WeakTerm -> App (G.Geist WT.WeakType WT.WeakTerm)

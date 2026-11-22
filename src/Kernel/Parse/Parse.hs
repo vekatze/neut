@@ -159,25 +159,9 @@ postprocess' h nsPath stmt = do
     RawStmtDefineResource c m isActual (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       [PostRawStmtDefineResource c m isActual (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
-    RawStmtTrope c m (name, c1) defineMetaList loc -> do
+    RawStmtTrope c m (name, c1) tropeEntryList loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      let liftDefineMeta index (RawDefineMeta defineMetaLoc' defineMetaTarget' defineMetaTargetArgs' defineMetaExpParams' defineMetaCod' defineMetaBody' defineMetaEndLoc' _ _) = do
-            PostRawDefineMeta
-              { postDefineMetaLoc = defineMetaLoc',
-                postDefineMetaTarget = defineMetaTarget',
-                postDefineMetaTargetArgs = defineMetaTargetArgs',
-                postDefineMetaExpParams = defineMetaExpParams',
-                postDefineMetaCod = defineMetaCod',
-                postDefineMetaBody = defineMetaBody',
-                postDefineMetaEndLoc = defineMetaEndLoc',
-                postDefineMetaHelperName = DD.getKnotDD name' index
-              }
-      let defineMetaElems =
-            zipWith
-              (\index (comment, defineMeta) -> (comment, liftDefineMeta index defineMeta))
-              [0 ..]
-              (SE.elems defineMetaList)
-      [PostRawStmtTrope c m (name', c1) (defineMetaList {SE.elems = defineMetaElems}) loc]
+      [PostRawStmtTrope c m (name', c1) tropeEntryList loc]
     RawStmtVariadic kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       defineVariadic kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc

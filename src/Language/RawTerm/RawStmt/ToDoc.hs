@@ -357,12 +357,12 @@ decStmt stmt =
             PI.horizontal $ D.text $ BN.reify name,
             PI.inject $ SE.decode $ fmap RT.toDoc series
           ]
-    RawStmtTrope c1 _ (name, c2) defineMetaList _ -> do
+    RawStmtTrope c1 _ (name, c2) tropeEntryList _ -> do
       attachStmtComment (c1 ++ c2) $
         PI.arrange
           [ PI.horizontal $ D.text "trope",
             PI.horizontal $ D.text $ BN.reify name,
-            PI.inject $ decDefineMetaBlock defineMetaList
+            PI.inject $ decTropeEntryBlock tropeEntryList
           ]
     RawStmtVariadic kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
       let k = ruleKindToKeyword kind
@@ -456,57 +456,57 @@ decForeignSignature sig =
     RawForeignVariable _ t ->
       D.join [D.text ": ", RT.typeToDoc t]
 
-decDefineMeta :: C -> RawDefineMeta N.Name -> D.Doc
-decDefineMeta c defineMeta =
-  D.join [C.decode c, RT.decodeDef (decDefineMetaTarget defineMeta) "define-meta" [] $ defineMetaToDef defineMeta]
+decTropeEntry :: C -> RawTropeEntry -> D.Doc
+decTropeEntry c tropeEntry =
+  D.join [C.decode c, RT.decodeDef (decTropeEntryTarget tropeEntry) "define-meta" [] $ tropeEntryToDef tropeEntry]
 
-decDefineMetaTarget :: RawDefineMeta N.Name -> N.Name -> D.Doc
-decDefineMetaTarget defineMeta name = do
-  let (targetArgs, c) = defineMetaTargetArgs defineMeta
+decTropeEntryTarget :: RawTropeEntry -> N.Name -> D.Doc
+decTropeEntryTarget tropeEntry name = do
+  let (targetArgs, c) = tropeEntryTargetArgs tropeEntry
   PI.arrange
     [ PI.inject $ RT.nameToDoc name,
       PI.inject $ RT.attachComment c $ SE.decodeHorizontallyIfPossible $ fmap RT.typeToDoc targetArgs
     ]
 
-defineMetaToDef :: RawDefineMeta N.Name -> RT.RawDef N.Name
-defineMetaToDef defineMeta = do
+tropeEntryToDef :: RawTropeEntry -> RT.RawDef N.Name
+tropeEntryToDef tropeEntry = do
   let geist =
         RT.RawGeist
-          { RT.loc = defineMetaLoc defineMeta,
-            RT.name = defineMetaTarget defineMeta,
+          { RT.loc = tropeEntryLoc tropeEntry,
+            RT.name = tropeEntryTarget tropeEntry,
             RT.isConstLike = False,
             RT.isDestPassing = False,
             RT.impParams = RT.emptyImpParams,
-            RT.expParams = defineMetaExpParams defineMeta,
+            RT.expParams = tropeEntryExpParams tropeEntry,
             RT.defaultParams = RT.emptyDefaultParams,
-            RT.cod = defineMetaCod defineMeta
+            RT.cod = tropeEntryCod tropeEntry
           }
   RT.RawDef
     { RT.geist = geist,
-      RT.leadingComment = defineMetaLeadingComment defineMeta,
-      RT.body = defineMetaBody defineMeta,
-      RT.trailingComment = defineMetaTrailingComment defineMeta,
-      RT.endLoc = defineMetaEndLoc defineMeta
+      RT.leadingComment = tropeEntryLeadingComment tropeEntry,
+      RT.body = tropeEntryBody tropeEntry,
+      RT.trailingComment = tropeEntryTrailingComment tropeEntry,
+      RT.endLoc = tropeEntryEndLoc tropeEntry
     }
 
-decDefineMetaBlock :: SE.Series (RawDefineMeta N.Name) -> D.Doc
-decDefineMetaBlock defineMetaList = do
+decTropeEntryBlock :: SE.Series (RawTropeEntry) -> D.Doc
+decTropeEntryBlock tropeEntryList = do
   D.join
     [ D.text "{",
-      D.nest D.indent $ D.join [D.line, decDefineMetaItems $ SE.elems defineMetaList, C.decode $ SE.trailingComment defineMetaList],
+      D.nest D.indent $ D.join [D.line, decTropeEntryItems $ SE.elems tropeEntryList, C.decode $ SE.trailingComment tropeEntryList],
       D.line,
       D.text "}"
     ]
 
-decDefineMetaItems :: [(C, RawDefineMeta N.Name)] -> D.Doc
-decDefineMetaItems entries =
+decTropeEntryItems :: [(C, RawTropeEntry)] -> D.Doc
+decTropeEntryItems entries =
   case entries of
     [] ->
       D.Nil
-    [(c, defineMeta)] ->
-      decDefineMeta c defineMeta
-    (c, defineMeta) : rest ->
-      D.join [decDefineMeta c defineMeta, D.line, D.line, decDefineMetaItems rest]
+    [(c, tropeEntry)] ->
+      decTropeEntry c tropeEntry
+    (c, tropeEntry) : rest ->
+      D.join [decTropeEntry c tropeEntry, D.line, D.line, decTropeEntryItems rest]
 
 decDataParams :: Maybe (RT.Params RT.RawType) -> D.Doc
 decDataParams paramsOrNone =

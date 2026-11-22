@@ -8,8 +8,7 @@ module Language.RawTerm.RawStmt
     RawStmtKindTerm,
     RawStmtKindType,
     RawConsInfo (..),
-    RawDefineMeta (..),
-    PostRawDefineMeta (..),
+    RawTropeEntry (..),
     RawImport (..),
     RawRequire (..),
     RawRequireItem (..),
@@ -59,16 +58,16 @@ data RawConsInfo a = RawConsInfo
     endLoc :: Loc
   }
 
-data RawDefineMeta name = RawDefineMeta
-  { defineMetaLoc :: Hint,
-    defineMetaTarget :: (name, C),
-    defineMetaTargetArgs :: (SE.Series RT.RawType, C),
-    defineMetaExpParams :: RT.Params RT.RawType,
-    defineMetaCod :: (C, RT.RawType),
-    defineMetaBody :: RT.RawTerm,
-    defineMetaEndLoc :: Loc,
-    defineMetaLeadingComment :: C,
-    defineMetaTrailingComment :: C
+data RawTropeEntry = RawTropeEntry
+  { tropeEntryLoc :: Hint,
+    tropeEntryTarget :: (N.Name, C),
+    tropeEntryTargetArgs :: (SE.Series RT.RawType, C),
+    tropeEntryExpParams :: RT.Params RT.RawType,
+    tropeEntryCod :: (C, RT.RawType),
+    tropeEntryBody :: RT.RawTerm,
+    tropeEntryEndLoc :: Loc,
+    tropeEntryLeadingComment :: C,
+    tropeEntryTrailingComment :: C
   }
 
 type RawStmtKindTerm a =
@@ -101,7 +100,7 @@ data BaseRawStmt name
       (C, RT.RawTerm) -- copier
       (C, RT.RawTerm) -- resourceSize
       C
-  | RawStmtTrope C Hint (name, C) (SE.Series (RawDefineMeta N.Name)) Loc
+  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry) Loc
   | RawStmtVariadic
       RuleKind
       C
@@ -154,7 +153,7 @@ data PostRawStmt
       C
       Hint
       (DD.DefiniteDescription, C)
-      (SE.Series PostRawDefineMeta)
+      (SE.Series RawTropeEntry)
       Loc
   | PostRawStmtVariadic
       RuleKind
@@ -164,17 +163,6 @@ data PostRawStmt
   | PostRawStmtForeign C (SE.Series RawForeignItem)
   | PostRawStmtExpose C [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]
-
-data PostRawDefineMeta = PostRawDefineMeta
-  { postDefineMetaLoc :: Hint,
-    postDefineMetaTarget :: (N.Name, C),
-    postDefineMetaTargetArgs :: (SE.Series RT.RawType, C),
-    postDefineMetaExpParams :: RT.Params RT.RawType,
-    postDefineMetaCod :: (C, RT.RawType),
-    postDefineMetaBody :: RT.RawTerm,
-    postDefineMetaEndLoc :: Loc,
-    postDefineMetaHelperName :: DD.DefiniteDescription
-  }
 
 data RawImportItem
   = RawImportItem Hint (T.Text, C) (SE.Series RawImportEntry)

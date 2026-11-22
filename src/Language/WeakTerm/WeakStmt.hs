@@ -1,6 +1,6 @@
 module Language.WeakTerm.WeakStmt
   ( WeakStmt (..),
-    WeakDefineMeta (..),
+    WeakTropeEntry (..),
     WeakStmtKindTerm,
     WeakStmtKindType,
   )
@@ -57,19 +57,19 @@ data WeakStmt
   | WeakStmtTrope
       Hint
       DD.DefiniteDescription
-      [WeakDefineMeta]
+      [WeakTropeEntry]
   | WeakStmtVariadic RuleKind Hint DD.DefiniteDescription
   | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType WT.WeakTerm)]
   | WeakStmtForeign [WT.WeakForeign]
   | WeakStmtExpose [(Hint, DD.DefiniteDescription, EN.ExternalName)]
   | WeakStmtNamespace Hint DD.DefiniteDescription
 
-data WeakDefineMeta = WeakDefineMeta
-  { weakDefineMetaLoc :: Hint,
-    weakDefineMetaTarget :: DD.DefiniteDescription,
-    weakDefineMetaTargetArgs :: [WT.WeakType],
-    weakDefineMetaExpParams :: [BinderF WT.WeakType],
-    weakDefineMetaCod :: WT.WeakType,
-    weakDefineMetaBody :: WT.WeakTerm,
-    weakDefineMetaHelperName :: DD.DefiniteDescription
+data WeakTropeEntry = WeakTropeEntry
+  { weakTropeEntryLoc :: Hint,
+    weakTropeEntryTarget :: DD.DefiniteDescription,
+    weakTropeEntryTargetArgs :: [WT.WeakType],
+    weakTropeEntryExpParams :: [BinderF WT.WeakType],
+    weakTropeEntryCod :: WT.WeakType,
+    weakTropeEntryBody :: WT.WeakTerm,
+    weakTropeEntryHelperName :: DD.DefiniteDescription
   }

@@ -75,7 +75,7 @@ new env location traceEnabled = do
   let initialStage = 0
   let currentStage = initialStage
   let localMetaMemo = OrdMap.empty
-  let activeDefineMetaList = []
+  let activeTropeEntryList = []
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
   let nextPendingSerial = 0
@@ -88,7 +88,7 @@ new env location traceEnabled = do
 
 getTropeDepth :: Handle -> TropeDepth
 getTropeDepth h =
-  length $ activeDefineMetaList h
+  length $ activeTropeEntryList h
 
 withoutPending :: Handle -> Handle
 withoutPending h =
@@ -603,8 +603,8 @@ inlineNormal h term = do
           e2' <- inline' (withBinders [mxt'] hBody) e2
           return $ asNormal $ m :< TM.Let mxt' (normalTerm e1') e2'
     m :< TM.Invoke tropeNames body -> do
-      defineMetaList <- activateTropes h m tropeNames
-      inlineNormal (h {activeDefineMetaList = defineMetaList ++ activeDefineMetaList h}) body
+      tropeEntryList <- activateTropes h m tropeNames
+      inlineNormal (h {activeTropeEntryList = tropeEntryList ++ activeTropeEntryList h}) body
     m :< TM.Prim prim -> do
       prim' <- traverse (inlineType' (withoutPending h)) prim
       return $ asValue $ m :< TM.Prim prim'
@@ -1136,13 +1136,13 @@ makeInstanceKey :: Handle -> Hint -> [TM.Type] -> App (InstanceKey, [Ident])
 makeInstanceKey h m impArgs' = do
   let (instanceTypeKeys, callerTypeVars) = makeTypeKeys impArgs'
   instanceVarKeys <- forM callerTypeVars $ \x -> do
-    kind <- lookupTypeVarKind h m x
+    kind <- lookupLocalType h m x
     return (makeClosedTypeKey kind, lookupTypeVarAttrs h x)
-  let instanceTropeKey = nubOrd $ map Stmt.defineMetaHelperName $ activeDefineMetaList h
+  let instanceTropeKey = nubOrd $ map Stmt.tropeEntryHelperName $ activeTropeEntryList h
   return (InstanceKey {..}, callerTypeVars)
 
-lookupTypeVarKind :: Handle -> Hint -> Ident -> App TM.Type
-lookupTypeVarKind h m x =
+lookupLocalType :: Handle -> Hint -> Ident -> App TM.Type
+lookupLocalType h m x =
   case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
     Just kind ->
       return kind
@@ -1153,35 +1153,35 @@ lookupTypeVarAttrs :: Handle -> Ident -> S.Set VK.TypeAttr
 lookupTypeVarAttrs h x =
   IntMap.findWithDefault S.empty (Ident.toInt x) (localTypeAttrs h)
 
-lookupActiveDefineMeta :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.DefineMeta)
-lookupActiveDefineMeta h targetName targetArgs = do
-  let go defineMetaList =
-        case defineMetaList of
+lookupActiveTropeEntry :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.TropeEntry)
+lookupActiveTropeEntry h targetName targetArgs = do
+  let go tropeEntryList =
+        case tropeEntryList of
           [] ->
             Nothing
-          defineMeta : rest
-            | Stmt.defineMetaTargetName defineMeta == targetName,
-              TermEq.eqTypes (Stmt.defineMetaTargetArgs defineMeta) targetArgs ->
-                Just defineMeta
+          tropeEntry : rest
+            | Stmt.tropeEntryTargetName tropeEntry == targetName,
+              TermEq.eqTypes (Stmt.tropeEntryTargetArgs tropeEntry) targetArgs ->
+                Just tropeEntry
             | otherwise ->
                 go rest
-  return $ go $ activeDefineMetaList h
+  return $ go $ activeTropeEntryList h
 
-retargetTag :: Handle -> Hint -> Stmt.DefineMeta -> App ()
-retargetTag h mUse activeDefineMeta = do
-  let SavedHint mDef = Stmt.defineMetaLoc activeDefineMeta
+retargetTag :: Handle -> Hint -> Stmt.TropeEntry -> App ()
+retargetTag h mUse activeTropeEntry = do
+  let SavedHint mDef = Stmt.tropeEntryLoc activeTropeEntry
   liftIO $ Tag.retarget (tagHandle h) mUse mDef
 
-activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.DefineMeta]
+activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.TropeEntry]
 activateTropes h m tropeNames = do
-  defineMetaLists <- mapM (lookupTrope h m) tropeNames
-  return $ reverse $ concat defineMetaLists
+  tropeEntryLists <- mapM (lookupTrope h m) tropeNames
+  return $ reverse $ concat tropeEntryLists
 
-lookupTrope :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.DefineMeta]
+lookupTrope :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.TropeEntry]
 lookupTrope h m tropeName = do
   case Map.lookup tropeName (tropeMap h) of
-    Just defineMetaList ->
-      return defineMetaList
+    Just tropeEntryList ->
+      return tropeEntryList
     Nothing ->
       raiseCritical m $ "Unknown trope: `" <> DD.reify tropeName <> "`"
 
@@ -1196,7 +1196,7 @@ applyInstance m traceID instanceName callerTypeVars expArgsAll = do
   let typeArgs = map (\x -> m :< TM.TVar x) callerTypeVars
   m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr instanceName) typeArgs expArgsAll []
 
-generalizeOverCallerTypeVars ::
+generalizeOverTypeVars ::
   Handle ->
   Hint ->
   [Ident] ->
@@ -1204,9 +1204,9 @@ generalizeOverCallerTypeVars ::
   TM.Type ->
   TM.Term ->
   App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
-generalizeOverCallerTypeVars h m callerTypeVars expParams codType body = do
+generalizeOverTypeVars h m callerTypeVars expParams codType body = do
   freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) callerTypeVars
-  kinds <- mapM (lookupTypeVarKind h m) callerTypeVars
+  kinds <- mapM (lookupLocalType h m) callerTypeVars
   let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) callerTypeVars freshTypeVars
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
   codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
@@ -1238,19 +1238,19 @@ instantiateMacro ::
   App TM.Term
 instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
   (instanceKey, callerTypeVars) <- makeInstanceKey h m impArgs'
-  mActiveDefineMeta <- lookupActiveDefineMeta h dd impArgs'
-  case mActiveDefineMeta of
-    Just activeDefineMeta -> do
-      retargetTag h mUse activeDefineMeta
-      let helperName = Stmt.defineMetaHelperName activeDefineMeta
+  mActiveTropeEntry <- lookupActiveTropeEntry h dd impArgs'
+  case mActiveTropeEntry of
+    Just activeTropeEntry -> do
+      retargetTag h mUse activeTropeEntry
+      let helperName = Stmt.tropeEntryHelperName activeTropeEntry
       mInstanceName <- lookupInstance h helperName instanceKey
       case mInstanceName of
         Just instanceName ->
           return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll
         Nothing -> do
-          let expParams' = Stmt.defineMetaExpParams activeDefineMeta
-          let body' = Stmt.defineMetaBody activeDefineMeta
-          let codType' = Stmt.defineMetaCodType activeDefineMeta
+          let expParams' = Stmt.tropeEntryExpParams activeTropeEntry
+          let body' = Stmt.tropeEntryBody activeTropeEntry
+          let codType' = Stmt.tropeEntryCodType activeTropeEntry
           instantiateMacroBody h m callTraceID dd defKind helperName instanceKey callerTypeVars IntMap.empty expParams' body' codType' expArgsAll
     Nothing -> do
       mInstanceName <- lookupInstance h dd instanceKey
@@ -1282,7 +1282,7 @@ instantiateMacroBody h m callTraceID dd defKind instancedName instanceKey caller
   codType' <- liftIO $ Subst.substType (substHandle h) subType codType
   beginInstance h instancedName instanceKey instanceName
   body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline (enterInstanceBody h)
-  (impParams, expParams'', codType'', body''') <- generalizeOverCallerTypeVars h m callerTypeVars expParams' codType' body''
+  (impParams, expParams'', codType'', body''') <- generalizeOverTypeVars h m callerTypeVars expParams' codType' body''
   let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName impParams expParams'' [] codType'' body'''
   completeInstance h stmt
   return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll

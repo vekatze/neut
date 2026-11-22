@@ -111,9 +111,9 @@ compressStmt stmt = do
       copier' <- TM.compressCollect copier
       resourceSize' <- TM.compressCollect resourceSize
       return (Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize', IntSet.empty)
-    Stmt.StmtTrope m name defineMetaList -> do
-      defineMetaList' <- mapM compressDefineMeta defineMetaList
-      return (Stmt.StmtTrope m name defineMetaList', IntSet.empty)
+    Stmt.StmtTrope m name tropeEntryList -> do
+      tropeEntryList' <- mapM compressTropeEntry tropeEntryList
+      return (Stmt.StmtTrope m name tropeEntryList', IntSet.empty)
     Stmt.StmtVariadic kind m name -> do
       return (Stmt.StmtVariadic kind m name, IntSet.empty)
     Stmt.StmtForeign foreignList ->
@@ -155,8 +155,8 @@ extendStmt remapping stmt =
       let copier' = TM.extend remapping copier
       let resourceSize' = TM.extend remapping resourceSize
       Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
-    Stmt.StmtTrope m name defineMetaList -> do
-      Stmt.StmtTrope m name $ map (extendDefineMeta remapping) defineMetaList
+    Stmt.StmtTrope m name tropeEntryList -> do
+      Stmt.StmtTrope m name $ map (extendTropeEntry remapping) tropeEntryList
     Stmt.StmtVariadic kind m name -> do
       Stmt.StmtVariadic kind m name
     Stmt.StmtForeign foreignList ->
@@ -166,29 +166,29 @@ extendStmt remapping stmt =
     Stmt.StmtNamespace m name ->
       Stmt.StmtNamespace m name
 
-compressDefineMeta ::
-  Stmt.DefineMetaF Term.Type Term.Term ->
-  State IntSet.IntSet (Stmt.DefineMetaF (Cofree Term.TypeF ()) (Cofree Term.TermF ()))
-compressDefineMeta defineMeta = do
-  body' <- TM.compressCollect $ Stmt.defineMetaBody defineMeta
+compressTropeEntry ::
+  Stmt.TropeEntryF Term.Type Term.Term ->
+  State IntSet.IntSet (Stmt.TropeEntryF (Cofree Term.TypeF ()) (Cofree Term.TermF ()))
+compressTropeEntry tropeEntry = do
+  body' <- TM.compressCollect $ Stmt.tropeEntryBody tropeEntry
   return $
-    defineMeta
-      { Stmt.defineMetaTargetArgs = map TM.compressType $ Stmt.defineMetaTargetArgs defineMeta,
-        Stmt.defineMetaExpParams = map TM.compressBinder $ Stmt.defineMetaExpParams defineMeta,
-        Stmt.defineMetaCodType = TM.compressType $ Stmt.defineMetaCodType defineMeta,
-        Stmt.defineMetaBody = body'
+    tropeEntry
+      { Stmt.tropeEntryTargetArgs = map TM.compressType $ Stmt.tropeEntryTargetArgs tropeEntry,
+        Stmt.tropeEntryExpParams = map TM.compressBinder $ Stmt.tropeEntryExpParams tropeEntry,
+        Stmt.tropeEntryCodType = TM.compressType $ Stmt.tropeEntryCodType tropeEntry,
+        Stmt.tropeEntryBody = body'
       }
 
-extendDefineMeta ::
+extendTropeEntry ::
   Trace.Remapping ->
-  Stmt.DefineMetaF (Cofree Term.TypeF ()) (Cofree Term.TermF ()) ->
-  Stmt.DefineMetaF Term.Type Term.Term
-extendDefineMeta remapping defineMeta =
-  defineMeta
-    { Stmt.defineMetaTargetArgs = map TM.extendType $ Stmt.defineMetaTargetArgs defineMeta,
-      Stmt.defineMetaExpParams = map TM.extendBinder $ Stmt.defineMetaExpParams defineMeta,
-      Stmt.defineMetaCodType = TM.extendType $ Stmt.defineMetaCodType defineMeta,
-      Stmt.defineMetaBody = TM.extend remapping $ Stmt.defineMetaBody defineMeta
+  Stmt.TropeEntryF (Cofree Term.TypeF ()) (Cofree Term.TermF ()) ->
+  Stmt.TropeEntryF Term.Type Term.Term
+extendTropeEntry remapping tropeEntry =
+  tropeEntry
+    { Stmt.tropeEntryTargetArgs = map TM.extendType $ Stmt.tropeEntryTargetArgs tropeEntry,
+      Stmt.tropeEntryExpParams = map TM.extendBinder $ Stmt.tropeEntryExpParams tropeEntry,
+      Stmt.tropeEntryCodType = TM.extendType $ Stmt.tropeEntryCodType tropeEntry,
+      Stmt.tropeEntryBody = TM.extend remapping $ Stmt.tropeEntryBody tropeEntry
     }
 
 deriveBinary [''LowCache, ''CompletionCache, ''LocationCache]

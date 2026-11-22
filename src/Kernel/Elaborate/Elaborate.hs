@@ -323,7 +323,7 @@ elaborateStmt' h stmt = do
       e' <- elaborate' h e
       let allParams = impParams' ++ expParams' ++ map fst defaultParams'
       let inlineDefaultValue value =
-            if SK.isMacroStmtKind stmtKind
+            if SK.isDeferredStmtKind stmtKind
               then return value
               else inlineDefinition h m True allParams value
       case mDefKind of
@@ -348,7 +348,7 @@ elaborateStmt' h stmt = do
       usesEmbed <- liftIO $ S.member x <$> readIORef (embeddingDefs h)
       let traceEnabled = shouldTraceDefinition mDefKind || usesEmbed
       e'' <-
-        if not $ SK.isMacroStmtKind stmtKind
+        if not $ SK.isDeferredStmtKind stmtKind
           then inlineDefinition h m traceEnabled allParams e'
           else return e'
       impParams'' <- mapM (inlineBinder h) impParams'
@@ -414,9 +414,9 @@ elaborateStmt' h stmt = do
       let result = StmtDefineResource (SavedHint m) isActual dd resourceID unitType'' discarder'' copier'' resourceSize''
       register h $ makeRegistration Nothing result
       return ([result], remarks)
-    WeakStmtTrope m name defineMetaList -> do
-      (defineMetaList', remarks) <- unzip <$> mapM (elaborateDefineMeta h name) defineMetaList
-      let tropeStmt = StmtTrope (SavedHint m) name defineMetaList'
+    WeakStmtTrope m name tropeEntryList -> do
+      (tropeEntryList', remarks) <- unzip <$> mapM (elaborateTropeEntry h name) tropeEntryList
+      let tropeStmt = StmtTrope (SavedHint m) name tropeEntryList'
       register h $ makeRegistration Nothing tropeStmt
       return ([tropeStmt], concat remarks)
     WeakStmtVariadic kind m dd -> do
@@ -454,39 +454,39 @@ elaborateGeist h (G.Geist {..}) = do
   cod' <- elaborateType h cod
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
-elaborateDefineMeta :: Handle -> DD.DefiniteDescription -> WeakDefineMeta -> App (DefineMeta, [L.Log])
-elaborateDefineMeta h ownerName defineMeta = do
-  let m = weakDefineMetaLoc defineMeta
-  ensureDefineMetaTarget h m (weakDefineMetaTarget defineMeta)
-  targetArgs' <- mapM (elaborateType h) $ weakDefineMetaTargetArgs defineMeta
-  expParams' <- mapM (elaborateWeakBinder h) $ weakDefineMetaExpParams defineMeta
-  codType' <- elaborateType h $ weakDefineMetaCod defineMeta
-  body' <- elaborate' h $ weakDefineMetaBody defineMeta
+elaborateTropeEntry :: Handle -> DD.DefiniteDescription -> WeakTropeEntry -> App (TropeEntry, [L.Log])
+elaborateTropeEntry h ownerName tropeEntry = do
+  let m = weakTropeEntryLoc tropeEntry
+  ensureTropeEntryTarget h m (weakTropeEntryTarget tropeEntry)
+  targetArgs' <- mapM (elaborateType h) $ weakTropeEntryTargetArgs tropeEntry
+  expParams' <- mapM (elaborateWeakBinder h) $ weakTropeEntryExpParams tropeEntry
+  codType' <- elaborateType h $ weakTropeEntryCod tropeEntry
+  body' <- elaborate' h $ weakTropeEntryBody tropeEntry
   remarks <- checkAffinity h $ makeFunctionTerm m [] expParams' [] codType' body'
-  PublicSignature.checkDefineMeta (globalHandle h) (Source.sourceModule $ currentSource h) ownerName $
-    DefineMeta
-      { defineMetaLoc = SavedHint m,
-        defineMetaTargetName = weakDefineMetaTarget defineMeta,
-        defineMetaTargetArgs = targetArgs',
-        defineMetaExpParams = expParams',
-        defineMetaCodType = codType',
-        defineMetaBody = body',
-        defineMetaHelperName = weakDefineMetaHelperName defineMeta
+  PublicSignature.checkTropeEntry (globalHandle h) (Source.sourceModule $ currentSource h) ownerName $
+    TropeEntry
+      { tropeEntryLoc = SavedHint m,
+        tropeEntryTargetName = weakTropeEntryTarget tropeEntry,
+        tropeEntryTargetArgs = targetArgs',
+        tropeEntryExpParams = expParams',
+        tropeEntryCodType = codType',
+        tropeEntryBody = body',
+        tropeEntryHelperName = weakTropeEntryHelperName tropeEntry
       }
   targetArgs'' <- mapM (inlineType h m) targetArgs'
   expParams'' <- mapM (inlineBinder h) expParams'
   codType'' <- inlineType h m codType'
-  let defineMeta' =
-        DefineMeta
-          { defineMetaLoc = SavedHint m,
-            defineMetaTargetName = weakDefineMetaTarget defineMeta,
-            defineMetaTargetArgs = targetArgs'',
-            defineMetaExpParams = expParams'',
-            defineMetaCodType = codType'',
-            defineMetaBody = body',
-            defineMetaHelperName = weakDefineMetaHelperName defineMeta
+  let tropeEntry' =
+        TropeEntry
+          { tropeEntryLoc = SavedHint m,
+            tropeEntryTargetName = weakTropeEntryTarget tropeEntry,
+            tropeEntryTargetArgs = targetArgs'',
+            tropeEntryExpParams = expParams'',
+            tropeEntryCodType = codType'',
+            tropeEntryBody = body',
+            tropeEntryHelperName = weakTropeEntryHelperName tropeEntry
           }
-  return (defineMeta', remarks)
+  return (tropeEntry', remarks)
 
 checkAffinity :: Handle -> TM.Term -> App [L.Log]
 checkAffinity h e = do
@@ -509,7 +509,7 @@ ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
     StmtDefine _ stmtKind _ x _ _ defaultParams _ e ->
-      unless (SK.isMacroStmtKind stmtKind) $ do
+      unless (SK.isDeferredStmtKind stmtKind) $ do
         let headLabel = toTextStmtKind stmtKind <> " " <> TraceSites.sourceLevelName x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
     StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
@@ -546,8 +546,8 @@ reportConstantEvaluationFailure h constantName bodyHint blocker = do
       <> ":\n\n"
       <> traceBlock
 
-ensureDefineMetaTarget :: Handle -> Hint -> DD.DefiniteDescription -> App ()
-ensureDefineMetaTarget h m targetName = do
+ensureTropeEntryTarget :: Handle -> Hint -> DD.DefiniteDescription -> App ()
+ensureTropeEntryTarget h m targetName = do
   dmap <- liftIO $ Definition.get' (defHandle h)
   case Map.lookup targetName dmap of
     Just defInfo
@@ -701,8 +701,8 @@ makeTermRegistration knownTraceSiteIDs stmt =
           typeDefEntries = [(dd, TypeDef.TypeDefInfo [] (m :< TM.Resource dd resourceID))],
           resourceEntries = [(dd, Resource.ResourceInfo layout isActual) | layout <- toList $ Resource.layoutOf resourceSize]
         }
-    StmtTrope _ name defineMetaList ->
-      mempty {tropeEntries = [(name, defineMetaList)]}
+    StmtTrope _ name tropeEntryList ->
+      mempty {tropeEntries = [(name, tropeEntryList)]}
     StmtVariadic {} ->
       mempty
     StmtForeign _ ->
