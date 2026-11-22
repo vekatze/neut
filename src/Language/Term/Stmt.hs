@@ -7,7 +7,7 @@ module Language.Term.Stmt
     StrippedStmt,
     getStmtName,
     getStmtName',
-    isMacroStmt,
+    isEmittedStmt,
   )
 where
 
@@ -23,7 +23,7 @@ import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.IsDestPassing
 import Language.Common.RuleKind (RuleKind)
-import Language.Common.StmtKind (isDeferredStmtKind)
+import Language.Common.StmtKind (isEmittedStmtKind)
 import Language.Common.StmtKind qualified as SK
 import Language.Term.Term qualified as TM
 import Logger.Hint
@@ -109,14 +109,12 @@ getStmtName' stmt =
     StmtNamespace (SavedHint m) name ->
       return (m, name)
 
-isMacroStmt :: Stmt -> Bool
-isMacroStmt stmt =
+isEmittedStmt :: Stmt -> Bool
+isEmittedStmt stmt =
   case stmt of
     StmtDefine _ _ stmtKind _ _ _ _ _ _ _ ->
-      isDeferredStmtKind stmtKind
-    StmtTrope {} ->
-      False
+      isEmittedStmtKind stmtKind
     _ ->
-      False
+      True
 
 deriveBinary [''TropeEntryF, ''StmtF]

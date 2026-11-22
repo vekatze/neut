@@ -88,7 +88,7 @@ import Language.Term.DataInfo qualified as DataInfo
 import Language.Term.FreeVars (freeVars)
 import Language.Term.FromPrimNum
 import Language.Term.PrimValue qualified as PV
-import Language.Term.Stmt (Stmt, StmtF (..), isMacroStmt)
+import Language.Term.Stmt (Stmt, StmtF (..), isEmittedStmt)
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
 import Language.Term.TraceID (noTrace)
@@ -187,7 +187,7 @@ newAuxReduceHandle gensymHandle defMap = do
 
 clarify :: Handle -> [Stmt] -> App ([C.CompStmt], [C.CompStmt], C.DefMap)
 clarify h stmtList = do
-  let filteredStmtList = filter (not . isMacroStmt) stmtList
+  let filteredStmtList = filter isEmittedStmt stmtList
   (stmtList', auxEnv) <- do
     stmtList' <- mapM (clarifyStmt h) filteredStmtList
     auxEnv <- liftIO $ AuxEnv.toCompStmtList <$> AuxEnv.get (auxEnvHandle h)

@@ -7,6 +7,7 @@ module Language.Common.StmtKind
     toLowOpacityTerm,
     toLowOpacityType,
     isDeferredStmtKind,
+    isEmittedStmtKind,
     isMetaStmtKind,
     keyword,
     toNominalTag,
@@ -95,6 +96,24 @@ isDeferredStmtKind stmtKind =
       True
     _ ->
       False
+
+isEmittedStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isEmittedStmtKind stmtKind =
+  case stmtKind of
+    Define ->
+      True
+    Inline ->
+      False
+    Constant ->
+      False
+    Template ->
+      False
+    DefineMeta ->
+      False
+    Main _ ->
+      True
+    DataIntro {} ->
+      True
 
 isMetaStmtKind :: BaseStmtKindTerm name binder t -> Bool
 isMetaStmtKind stmtKind =
