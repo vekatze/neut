@@ -19,7 +19,6 @@ import Data.Bitraversable (bimapM)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Foldable (toList)
-import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
@@ -434,7 +433,6 @@ elaborateGeist h (G.Geist {..}) = do
 elaborateTropeEntry :: Handle -> DD.DefiniteDescription -> WeakTropeEntry -> App (TropeEntry, [L.Log])
 elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
   let m = weakTropeEntryLoc
-  ensureTropeEntryTarget h m weakTropeEntryTarget
   targetArgs <- mapM (elaborateType h) weakTropeEntryTargetArgs
   expParams <- mapM (elaborateWeakBinder h) weakTropeEntryExpParams
   defaultParams <- mapM (elaborateWeakBinder h) weakTropeEntryDefaultParams
@@ -523,18 +521,6 @@ reportConstantEvaluationFailure h constantName bodyHint blocker = do
       <> TraceSites.describeBlocker blocker
       <> ":\n\n"
       <> traceBlock
-
-ensureTropeEntryTarget :: Handle -> Hint -> DD.DefiniteDescription -> App ()
-ensureTropeEntryTarget h m targetName = do
-  dmap <- liftIO $ Definition.get' (defHandle h)
-  case Map.lookup targetName dmap of
-    Just defInfo
-      | InlineHandle.defKind defInfo == InlineHandle.Template ->
-          return ()
-      | otherwise ->
-          raiseError m $ "`" <> showDD h targetName <> "` is not a `template` definition"
-    Nothing ->
-      raiseError m $ "`" <> showDD h targetName <> "` is not available as a `template` definition"
 
 logPosition :: SavedHint -> (FilePath, Loc)
 logPosition (SavedHint m) =

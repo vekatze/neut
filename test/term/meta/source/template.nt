@@ -7,6 +7,13 @@ nominal {
   template get-type-code<a>(x: a)[pad: int] -> int,
 }
 
+trope wide {
+  template get-type-code<bool>(x: bool)[pad: int] -> int {
+    let _ = x;
+    add-int(pad, 1000)
+  }
+}
+
 template early() -> int {
   get-type-code(True)[pad := 5]
 }
@@ -20,13 +27,6 @@ template get-type-code<a>(x: a)[pad: int := 1] -> int {
     | _ =>
       quote {add-int(pad, 0)}
     }
-  }
-}
-
-trope wide {
-  template get-type-code<bool>(x: bool)[pad: int] -> int {
-    let _ = x;
-    add-int(pad, 1000)
   }
 }
 
