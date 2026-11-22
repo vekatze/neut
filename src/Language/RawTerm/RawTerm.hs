@@ -34,6 +34,7 @@ module Language.RawTerm.RawTerm
     lam,
     piElim,
     pushCommentToKeywordClause,
+    pushCommentToGeist,
     extractFromKeywordClause,
     decodeLetKind,
     mapEL,
@@ -223,6 +224,10 @@ instance Functor RawGeist where
   fmap f geist =
     geist {name = first f (name geist)}
 
+pushCommentToGeist :: C -> RawGeist a -> RawGeist a
+pushCommentToGeist c geist =
+  geist {name = second (c ++) (name geist)}
+
 data RawDef a = RawDef
   { geist :: RawGeist a,
     leadingComment :: C,
@@ -360,8 +365,8 @@ data RawMagic
   | Global C Hint EN.ExternalName
   | OpaqueValue C (EL RawTerm)
   | CallType C (EL RawTerm) (EL RawTerm) (EL RawTerm) (EL RawTerm) (Maybe C)
-  | InspectType (EL RawType) (Maybe C)
-  | EqType (EL RawType) (EL RawType) (Maybe C)
+  | InspectType C (EL RawType) (Maybe C)
+  | EqType C (EL RawType) (EL RawType) (Maybe C)
   | ShowType C (EL RawType) (Maybe C)
   | TextCons C (EL RawTerm) (EL RawTerm) (Maybe C)
   | TextUncons C (EL RawTerm) (Maybe C)

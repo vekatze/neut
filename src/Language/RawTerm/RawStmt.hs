@@ -66,7 +66,9 @@ data RawDefineMeta name = RawDefineMeta
     defineMetaExpParams :: RT.Params RT.RawType,
     defineMetaCod :: (C, RT.RawType),
     defineMetaBody :: RT.RawTerm,
-    defineMetaEndLoc :: Loc
+    defineMetaEndLoc :: Loc,
+    defineMetaLeadingComment :: C,
+    defineMetaTrailingComment :: C
   }
 
 type RawStmtKindTerm a =

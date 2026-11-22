@@ -5,7 +5,6 @@ module Language.RawTerm.RawTerm.ToDoc
     typeToDoc,
     nameToDoc,
     decodeParams',
-    decodeParamsMaybe,
     decodeConsParamsMaybe,
     decodeImpParams,
     decodeDef,
@@ -58,100 +57,41 @@ toDoc term =
     _ :< PiIntroFunction c def -> do
       decodeDef (maybe D.Nil D.text) "function" c def
     _ :< PiElim e c1 mImpArgs isDestCall c2 expArgs c3 mDefaultArgs -> do
-      let calleeDoc = D.join [toDoc e, destMarkToDoc isDestCall]
-      let expArgsDoc c =
-            attachComment c $ SE.decodeHorizontallyIfPossible $ fmap markedArgToDoc expArgs
-      case (mImpArgs, mDefaultArgs) of
-        (Nothing, Nothing) ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject $ D.join [expArgsDoc (c1 ++ c2), C.asSuffix c3]
-            ]
-        (Just impArgs, Nothing) ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject $ attachComment c1 $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject $ D.join [expArgsDoc c2, C.asSuffix c3]
-            ]
-        (Nothing, Just defaultArgs) ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject $ expArgsDoc (c1 ++ c2),
-              PI.inject $ attachComment c3 $ decPiElimKey defaultArgs
-            ]
-        (Just impArgs, Just defaultArgs) ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject $ attachComment c1 $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject $ expArgsDoc c2,
-              PI.inject $ attachComment c3 $ decPiElimKey defaultArgs
-            ]
+      PI.arrange
+        [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, destMarkToDoc isDestCall],
+          PI.inject $ decodeImpArgs mImpArgs,
+          PI.inject $ SE.decodeHorizontallyIfPossible $ fmap markedArgToDoc expArgs,
+          PI.inject $ maybe D.Nil decPiElimKey mDefaultArgs
+        ]
     _ :< PiElimImplicit name c impArgs -> do
       PI.arrange
-        [ PI.inject $ nameToDoc name,
-          PI.inject $ attachComment c $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs
+        [ PI.inject $ attachComment c $ nameToDoc name,
+          PI.inject $ decodeImpArgs $ Just impArgs
         ]
     _ :< PiElimByKey name c mImpArgs isDestCall c2 kvs restArg -> do
-      let calleeDoc =
-            attachComment (map toLineComment $ c ++ c2) $
-              D.join [nameToDoc name, destMarkToDoc isDestCall]
-      let keyDoc = decPiElimKeyWithRest kvs restArg
-      case mImpArgs of
-        Nothing ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject keyDoc
-            ]
-        Just impArgs ->
-          PI.arrange
-            [ PI.inject calleeDoc,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject keyDoc
-            ]
+      PI.arrange
+        [ PI.inject $ attachComment (c ++ c2) $ D.join [nameToDoc name, destMarkToDoc isDestCall],
+          PI.inject $ decodeImpArgs mImpArgs,
+          PI.inject $ decPiElimKeyWithRest kvs restArg
+        ]
     _ :< PiElimRule name c es -> do
       PI.arrange
         [ PI.inject $ attachComment c $ metaNameToDoc name,
           PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es
         ]
     _ :< PiElimMeta name c mImpArgs c2 es c3 mDefaultArgs -> do
-      case (mImpArgs, mDefaultArgs) of
-        (Nothing, Nothing) ->
-          PI.arrange
-            [ PI.inject $ attachComment c $ metaNameToDoc name,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es
-            ]
-        (Just impArgs, Nothing) ->
-          PI.arrange
-            [ PI.inject $ attachComment c $ metaNameToDoc name,
-              PI.inject $ attachComment c2 $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es
-            ]
-        (Nothing, Just defaultArgs) ->
-          PI.arrange
-            [ PI.inject $ attachComment c $ metaNameToDoc name,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es,
-              PI.inject $ attachComment c3 $ decPiElimKey defaultArgs
-            ]
-        (Just impArgs, Just defaultArgs) ->
-          PI.arrange
-            [ PI.inject $ attachComment c $ metaNameToDoc name,
-              PI.inject $ attachComment c2 $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es,
-              PI.inject $ attachComment c3 $ decPiElimKey defaultArgs
-            ]
+      PI.arrange
+        [ PI.inject $ attachComment (c ++ c2 ++ c3) $ metaNameToDoc name,
+          PI.inject $ decodeImpArgs mImpArgs,
+          PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es,
+          PI.inject $ maybe D.Nil decPiElimKey mDefaultArgs
+        ]
     _ :< PiElimMetaByKey name c mImpArgs c2 kvs -> do
-      case mImpArgs of
-        Nothing ->
-          PI.arrange
-            [ PI.inject $ attachComment (map toLineComment c) $ metaNameToDoc name,
-              PI.inject $ decPiElimKey kvs
-            ]
-        Just impArgs ->
-          PI.arrange
-            [ PI.inject $ attachComment (map toLineComment $ c ++ c2) $ metaNameToDoc name,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc impArgs,
-              PI.inject $ decPiElimKey kvs
-            ]
+      PI.arrange
+        [ PI.inject $ attachComment (c ++ c2) $ metaNameToDoc name,
+          PI.inject $ decodeImpArgs mImpArgs,
+          PI.inject $ decPiElimKey kvs
+        ]
     _ :< PiElimExact c e ->
       PI.arrange
         [ PI.delimiterLeftAligned $ D.text "exact",
@@ -187,15 +127,15 @@ toDoc term =
       D.join
         [ PI.arrange $
             [ PI.beforeBareSeries $ D.text keyword,
-              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.asSuffix c2]
+              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
           PI.arrange
             [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e c4
+              decodeLetBody c3 e
             ],
           D.line,
-          attachComment c5 $ toDoc cont
+          attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
     m :< CodeIntro codeVariant c1 c2 (e, c3) -> do
       PI.arrange
@@ -219,11 +159,11 @@ toDoc term =
               PI.bareSeries $ attachComment (c1 ++ c2) $ prefixUnsafeTypeAttrs k $ nameToDoc $ N.Bare x
             ],
           PI.arrange
-            [ PI.beforeBareSeries $ attachComment [] $ D.text "=",
-              decodeLetBody c3 e1 c4
+            [ PI.beforeBareSeries $ D.text "=",
+              decodeLetBody c3 e1
             ],
           D.line,
-          attachComment c5 $ toDoc e2
+          attachLeadingComment (c4 ++ c5) $ toDoc e2
         ]
     _ :< Embody e ->
       D.join [D.text "*", toDoc e]
@@ -231,50 +171,50 @@ toDoc term =
       D.join
         [ PI.arrange
             [ PI.beforeBareSeries $ D.text $ RT.decodeLetKind letKind,
-              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.asSuffix c2]
+              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ],
           PI.arrange
             [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e c4
+              decodeLetBody c3 e
             ],
           D.line,
-          attachComment c5 $ toDoc cont
+          attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
     _ :< LetOn letKind c1 mxt c2 noeticVarList c3 e c4 _ c5 cont _ -> do
       D.join
         [ PI.arrange $
             [ PI.beforeBareSeries $ D.text $ RT.decodeLetKind letKind,
-              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.asSuffix c2]
+              PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
           PI.arrange
             [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e c4
+              decodeLetBody c3 e
             ],
           D.line,
-          attachComment c5 $ toDoc cont
+          attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
     _ :< LetRec kind c1 def c2 _ c3 cont _ -> do
       D.join
         [ decodeDef (nameToDoc . N.Bare) (LDK.keyword kind) c1 def,
           D.text ";",
-          C.asSuffix c2,
+          C.decode c2,
           D.line,
-          attachComment c3 $ toDoc cont
+          attachLeadingComment c3 $ toDoc cont
         ]
     _ :< Pin c1 mxt c2 noeticVarList c3 e1 c4 _ c5 e2 _ -> do
       D.join
         [ PI.arrange $
             [ PI.beforeBareSeries $ D.text "pin",
-              PI.bareSeries $ D.join [attachComment c1 $ piIntroParamToDoc mxt, C.asSuffix c2]
+              PI.bareSeries $ D.join [attachComment c1 $ piIntroParamToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
           PI.arrange
             [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e1 c4
+              decodeLetBody c3 e1
             ],
           D.line,
-          attachComment c5 $ toDoc e2
+          attachLeadingComment (c4 ++ c5) $ toDoc e2
         ]
     _ :< Invoke c1 tropeNames c2 body -> do
       D.join
@@ -282,7 +222,7 @@ toDoc term =
             [ PI.beforeBareSeries $ attachComment c1 $ D.text "invoke",
               PI.bareSeriesWithoutSpace $ SE.decodeHorizontallyIfPossible $ fmap (nameToDoc . snd) tropeNames,
               PI.inject $ D.text ";",
-              PI.inject $ C.asSuffix c2
+              PI.inject $ C.decode c2
             ],
           D.line,
           toDoc body
@@ -393,14 +333,14 @@ toDoc term =
                   RT.mapEL toDoc arg3
                 ]
             ]
-        InspectType (c1, (e, c2)) mc -> do
+        InspectType c0 (c1, (e, c2)) mc -> do
           D.join
-            [ attachComment c $ D.text "magic inspect-type",
+            [ attachComment (c ++ c0) $ D.text "magic inspect-type",
               decodeMagicArgs mc [(c1, (typeToDoc e, c2))]
             ]
-        EqType (c1, (t1, c2)) (c3, (t2, c4)) mc -> do
+        EqType c0 (c1, (t1, c2)) (c3, (t2, c4)) mc -> do
           D.join
-            [ attachComment c $ D.text "magic eq-type",
+            [ attachComment (c ++ c0) $ D.text "magic eq-type",
               decodeMagicArgs
                 mc
                 [ (c1, (typeToDoc t1, c2)),
@@ -446,19 +386,19 @@ toDoc term =
             [ attachComment (c ++ c1) $ D.text "magic compile-error",
               decodeMagicArgs mc [(c2, (toDoc msg, c3))]
             ]
-        GetOriginFileName c1 _c2 -> do
+        GetOriginFileName c1 c2 -> do
           D.join
-            [ attachComment (c ++ c1) $ D.text "magic get-origin-file-name",
+            [ attachComment (c ++ c1 ++ c2) $ D.text "magic get-origin-file-name",
               SE.decode $ SE.fromListWithComment (Just SE.Paren) SE.Comma ([] :: [(C, (D.Doc, C))])
             ]
-        GetOriginLine c1 _c2 -> do
+        GetOriginLine c1 c2 -> do
           D.join
-            [ attachComment (c ++ c1) $ D.text "magic get-origin-line",
+            [ attachComment (c ++ c1 ++ c2) $ D.text "magic get-origin-line",
               SE.decode $ SE.fromListWithComment (Just SE.Paren) SE.Comma ([] :: [(C, (D.Doc, C))])
             ]
-        GetOriginColumn c1 _c2 -> do
+        GetOriginColumn c1 c2 -> do
           D.join
-            [ attachComment (c ++ c1) $ D.text "magic get-origin-column",
+            [ attachComment (c ++ c1 ++ c2) $ D.text "magic get-origin-column",
               SE.decode $ SE.fromListWithComment (Just SE.Paren) SE.Comma ([] :: [(C, (D.Doc, C))])
             ]
     _ :< Annotation {} -> do
@@ -482,7 +422,7 @@ toDoc term =
     _ :< With withClause -> do
       decodeKeywordClause "with" $ mapKeywordClause toDoc withClause
     _ :< Seq (e1, c1) c2 e2 -> do
-      D.join [toDoc e1, D.text ";", D.line, attachComment (c1 ++ c2) $ toDoc e2]
+      D.join [toDoc e1, D.text ";", D.line, attachLeadingComment (c1 ++ c2) $ toDoc e2]
     _ :< SeqEnd e1 -> do
       D.join [toDoc e1, D.text ";"]
     _ :< Admit ->
@@ -606,51 +546,31 @@ decodeTypeDef nameDecoder keyword c def = do
 
 decodeKeywordClause :: T.Text -> KeywordClause D.Doc -> D.Doc
 decodeKeywordClause k ((c1, (cond, c2)), body) = do
-  attachComment (c1 ++ c2) $
-    D.join
-      [ PI.arrange
-          [ PI.beforeBareSeries $ D.text k,
-            PI.bareSeries cond
-          ],
-        decodeBlock body
-      ]
+  D.join
+    [ PI.arrange
+        [ PI.beforeBareSeries $ D.text k,
+          PI.bareSeries $ D.join [attachComment c1 cond, C.decodeHoisted c2]
+        ],
+      decodeBlock body
+    ]
 
-decodeLetBody :: C -> RawTerm -> C -> PI.Piece
-decodeLetBody c1 e c2 = do
+decodeLetBody :: C -> RawTerm -> PI.Piece
+decodeLetBody c1 e = do
   case e of
-    _ :< Brace c3 (e', c4) -> do
-      let block = decodeBlock (c3, (toDoc e', c4))
-      PI.inject $ D.join [D.text " ", attachComment c1 block, D.text ";", C.asSuffix c2]
+    _ :< Brace c2 (e', c3) -> do
+      let block = decodeBlock (c2, (toDoc e', c3))
+      PI.inject $ D.join [D.text " ", attachComment c1 block, D.text ";"]
     _ ->
-      PI.letBody $ D.join [attachComment c1 $ toDoc e, D.text ";", C.asSuffix c2]
+      PI.letBody $ D.join [attachBodyComment c1 $ toDoc e, D.text ";"]
 
 decodeBlock :: EL D.Doc -> D.Doc
 decodeBlock (c1, (body, c2)) = do
   D.join
     [ D.text "{",
-      D.nest D.indent $ D.join [D.line, attachComment c1 body, C.asSuffix c2],
+      D.nest D.indent $ D.join [D.line, attachLeadingComment c1 body, C.decode c2],
       D.line,
       D.text "}"
     ]
-
-decodeParams :: Params RawType -> D.Doc
-decodeParams (series, c) = do
-  if null c
-    then decodeBinder series
-    else
-      D.join
-        [ decodeBinder series,
-          C.decode c,
-          D.line
-        ]
-
-decodeParamsMaybe :: Maybe (SE.Series (RawBinder RawType)) -> D.Doc
-decodeParamsMaybe mParams = do
-  case mParams of
-    Nothing ->
-      D.Nil
-    Just params ->
-      decodeParams (params, [])
 
 decodeConsParamsMaybe :: Maybe (SE.Series (FieldHint, RawBinder RawType)) -> D.Doc
 decodeConsParamsMaybe mParams =
@@ -665,18 +585,8 @@ consParamToDoc anyNamed (_, binder) =
   piParamToDoc anyNamed binder
 
 decodeParams' :: Params RawType -> D.Doc
-decodeParams' (series, c) = do
-  if null c
-    then decodeBinder' series
-    else
-      D.join
-        [ C.decode c,
-          decodeBinder' series
-        ]
-
-decodeBinder :: SE.Series (RawBinder RawType) -> D.Doc
-decodeBinder series =
-  SE.decode $ fmap (piParamToDoc (anyNamedBinder $ SE.extract series)) series
+decodeParams' (series, c) =
+  attachComment c $ decodeBinder' series
 
 anyNamedBinder :: [RawBinder RawType] -> Bool
 anyNamedBinder =
@@ -745,8 +655,8 @@ paramToDoc (m, x, c1, c2, t) = do
 paramToDoc' :: (a, D.Doc, C, C, D.Doc) -> D.Doc
 paramToDoc' (_, x, c1, c2, t) = do
   PI.arrange
-    [ PI.parameter x,
-      PI.inject $ attachComment (c1 ++ c2) $ typeAnnotOf t
+    [ PI.parameter $ attachComment c1 x,
+      PI.inject $ typeAnnotOf $ attachComment c2 t
     ]
 
 prefixUnsafeTypeAttrs :: VK.VarKind -> D.Doc -> D.Doc
@@ -774,88 +684,56 @@ isDestPassingPiKind piKind =
 decGeist :: (a -> D.Doc) -> RT.RawGeist a -> D.Doc
 decGeist
   nameDecoder
-  ( RT.RawGeist
-      { name = (name, c0),
-        impParams = (impParams, c1),
-        defaultParams = (defaultParams, c2),
-        expParams = (expParams, c3),
-        cod = (c4, cod),
-        isConstLike,
-        isDestPassing
-      }
-    ) = do
-    let hasExp = not isConstLike || not (SE.isEmpty expParams)
-    let hasDefault = not (SE.isEmpty defaultParams)
-    let expParamsBase = decodeDefParams isConstLike expParams
-    let defaultParamsBase = decodeDefaultParams defaultParams
-    let expParamsWithImp =
-          if hasExp
-            then attachComment c1 expParamsBase
-            else expParamsBase
-    let defaultParamsWithImp =
-          if not hasExp && hasDefault
-            then attachComment c1 defaultParamsBase
-            else defaultParamsBase
-    let defaultParamsWithExpComment =
-          if hasDefault
-            then attachComment c3 defaultParamsWithImp
-            else defaultParamsWithImp
-    let cArrow =
-          (if hasDefault then [] else c3) ++ c2
-    let cArrow' =
-          if not hasExp && not hasDefault
-            then c1 ++ cArrow
-            else cArrow
+  geist@( RT.RawGeist
+            { name = (name, _),
+              impParams = (impParams, _),
+              defaultParams = (defaultParams, _),
+              expParams = (expParams, _),
+              cod = (_, cod),
+              isConstLike,
+              isDestPassing
+            }
+          ) = do
     let codDelim =
           if isConstLike
-            then PI.horizontal $ attachComment cArrow' $ D.text ":"
-            else PI.delimiterArrow $ attachComment cArrow' $ D.text (codArrow isDestPassing)
-    PI.arrange
-      [ PI.inject $ attachComment c0 $ nameDecoder name,
-        PI.inject $ decodeImpParams impParams,
-        PI.inject expParamsWithImp,
-        PI.inject defaultParamsWithExpComment,
-        codDelim,
-        PI.inject $ attachComment c4 $ typeToDoc cod
-      ]
+            then PI.horizontal $ D.text ":"
+            else PI.delimiterArrow $ D.text (codArrow isDestPassing)
+    attachComment (geistComments geist) $
+      PI.arrange
+        [ PI.inject $ nameDecoder name,
+          PI.inject $ decodeImpParams impParams,
+          PI.inject $ decodeDefParams isConstLike expParams,
+          PI.inject $ decodeDefaultParams defaultParams,
+          codDelim,
+          PI.inject $ typeToDoc cod
+        ]
 
 decGeistSimple :: (a -> D.Doc) -> RT.RawGeist a -> D.Doc
 decGeistSimple
   nameDecoder
-  ( RT.RawGeist
-      { name = (name, c0),
-        impParams = (impParams, c1),
-        defaultParams = (defaultParams, c2),
-        expParams = (expParams, c3),
-        isConstLike
-      }
-    ) = do
-    let hasExp = not isConstLike || not (SE.isEmpty expParams)
-    let hasDefault = not (SE.isEmpty defaultParams)
-    let expParamsBase = decodeExpParams isConstLike expParams
-    let defaultParamsBase = decodeDefaultParams defaultParams
-    let expParamsWithImp =
-          if hasExp
-            then attachComment c1 expParamsBase
-            else expParamsBase
-    let defaultParamsWithImp =
-          if not hasExp && hasDefault
-            then attachComment c1 defaultParamsBase
-            else defaultParamsBase
-    let defaultParamsWithTrailing =
-          if hasDefault
-            then attachComment (c3 ++ c2) defaultParamsWithImp
-            else defaultParamsWithImp
-    let expParamsWithTrailing =
-          if hasDefault
-            then expParamsWithImp
-            else attachComment (c3 ++ c2) expParamsWithImp
-    PI.arrange
-      [ PI.inject $ attachComment c0 $ nameDecoder name,
-        PI.inject $ decodeImpParams impParams,
-        PI.inject expParamsWithTrailing,
-        PI.inject defaultParamsWithTrailing
-      ]
+  geist@( RT.RawGeist
+            { name = (name, _),
+              impParams = (impParams, _),
+              defaultParams = (defaultParams, _),
+              expParams = (expParams, _),
+              isConstLike
+            }
+          ) =
+    attachComment (geistComments geist) $
+      PI.arrange
+        [ PI.inject $ nameDecoder name,
+          PI.inject $ decodeImpParams impParams,
+          PI.inject $ decodeExpParams isConstLike expParams,
+          PI.inject $ decodeDefaultParams defaultParams
+        ]
+
+geistComments :: RT.RawGeist a -> C
+geistComments geist =
+  snd (RT.name geist)
+    ++ snd (RT.impParams geist)
+    ++ snd (RT.expParams geist)
+    ++ snd (RT.defaultParams geist)
+    ++ fst (RT.cod geist)
 
 decodeImpParams :: SE.Series (RawBinder RawType) -> D.Doc
 decodeImpParams impParams =
@@ -898,7 +776,7 @@ letBinderToDoc (m, x, c1, c2, t) = do
 
 typeAnnotOf :: D.Doc -> D.Doc
 typeAnnotOf t =
-  if isMultiLine [t]
+  if D.isMulti [t]
     then D.join [D.text ":", D.line, t]
     else D.join [D.text ": ", t]
 
@@ -917,22 +795,6 @@ nameToDoc varOrLocator =
 metaNameToDoc :: N.Name -> D.Doc
 metaNameToDoc name =
   D.join [nameToDoc name, D.text "::"]
-
-isMultiLine :: [D.Doc] -> Bool
-isMultiLine docList =
-  case docList of
-    [] ->
-      False
-    doc : rest ->
-      case doc of
-        D.Nil ->
-          isMultiLine rest
-        D.Text _ next ->
-          isMultiLine $ next : rest
-        D.Line {} ->
-          True
-        D.InlineComment {} ->
-          True
 
 destMarkToDoc :: IsDestCall -> D.Doc
 destMarkToDoc isDestCall =
@@ -1014,7 +876,7 @@ decPiElimKeyItem (_, k, c1, c2, e) =
 decPiElimKeyItem' :: (Key, C, Rhymed, RawTerm) -> D.Doc
 decPiElimKeyItem' (k, c, b, d) = do
   if b
-    then D.text k
+    then attachComment c $ D.text k
     else
       PI.arrange
         [ PI.horizontal $ D.text k,
@@ -1030,7 +892,7 @@ decodeIntrospectClause ((_, mKey), c, body) = do
 decodeTypeIntrospectClause :: (RT.IntrospectClauseKey, C, RawType) -> (D.Doc, T.Text, D.Doc)
 decodeTypeIntrospectClause ((_, mKey), c, body) = do
   let key = D.text $ fromMaybe "default" mKey
-  (PI.arrange [PI.container key], "=>", attachComment c $ typeToDoc body)
+  (PI.arrange [PI.container key], "=>", attachBodyComment c $ typeToDoc body)
 
 decodePatternRow :: RP.RawPatternRow RawTerm -> (D.Doc, T.Text, D.Doc)
 decodePatternRow (patArgs, c, body) = do
@@ -1039,7 +901,7 @@ decodePatternRow (patArgs, c, body) = do
 
 decodeDoubleArrowClause :: (D.Doc, C, RawTerm) -> (D.Doc, T.Text, D.Doc)
 decodeDoubleArrowClause (dom, c, cod) = do
-  (PI.arrange [PI.container dom], "=>", attachComment c $ toDoc cod)
+  (PI.arrange [PI.container dom], "=>", attachBodyComment c $ toDoc cod)
 
 decodeClauseBody :: C -> RawTerm -> PI.Piece
 decodeClauseBody c e = do
@@ -1061,11 +923,11 @@ decodePattern pat = do
       let name' = D.join [nameToDoc name, maybe D.Nil decodePatternImpBinders impBinders]
       case args of
         RP.Paren patList -> do
-          let patList' = SE.decode $ fmap (decodeMarkedPattern . snd) patList
-          D.join [name', attachComment c patList']
+          let patList' = SE.decodeInHead $ fmap (decodeMarkedPattern . snd) patList
+          D.join [attachComment c name', patList']
         RP.Of kvs -> do
-          let kvs' = SE.decode $ fmap decodePatternKeyValue kvs
-          D.join [attachComment (map toLineComment c) name', kvs']
+          let kvs' = SE.decodeInHead $ fmap decodePatternKeyValue kvs
+          D.join [attachComment c name', kvs']
         RP.Omitted ->
           attachComment c name'
     RP.RuneIntro r ->
@@ -1084,7 +946,7 @@ decodeMarkedPattern (pat, isSourceArg) =
 
 decodePatternKeyValue :: (Key, (Hint, C, RP.MarkedPattern)) -> D.Doc
 decodePatternKeyValue (k, (_, c, (v, isSourceArg))) = do
-  let keyDoc = prefixSourceMark isSourceArg $ D.text k
+  let keyDoc = attachComment c $ prefixSourceMark isSourceArg $ D.text k
   case v of
     RP.Var varKind (N.Bare k')
       | varKind == VK.normal,
@@ -1094,16 +956,28 @@ decodePatternKeyValue (k, (_, c, (v, isSourceArg))) = do
       PI.arrange
         [ PI.inject keyDoc,
           PI.clauseDelimiter $ D.text ":=",
-          PI.inject $ attachComment c $ decodePattern v
+          PI.inject $ decodePattern v
         ]
 
 prefixSourceMark :: IsSourceArg -> D.Doc -> D.Doc
 prefixSourceMark isSourceArg doc =
   if isSourceArg then D.join [D.text "+", doc] else doc
 
+decodeImpArgs :: Maybe (SE.Series RawType) -> D.Doc
+decodeImpArgs =
+  maybe D.Nil (SE.decodeHorizontallyIfPossible . fmap typeToDoc)
+
 attachComment :: C -> D.Doc -> D.Doc
 attachComment c doc =
-  D.join [C.asPrefix c, doc]
+  D.join [C.decodeHoisted c, doc]
+
+attachLeadingComment :: C -> D.Doc -> D.Doc
+attachLeadingComment c doc =
+  D.join [C.decode c, doc]
+
+attachBodyComment :: C -> D.Doc -> D.Doc
+attachBodyComment c doc =
+  D.join [C.decodeBreaking c, doc]
 
 decodeBrace :: Bool -> C -> RawTerm -> C -> D.Doc
 decodeBrace forceVertical c1 e c2 = do
@@ -1114,7 +988,7 @@ decodeBrace' forceVertical c1 d c2 = do
   let layout = if forceVertical then PI.nest else PI.idOrNest
   PI.arrange
     [ PI.inject $ D.text "{",
-      layout $ D.join [attachComment c1 d, C.asSuffix c2],
+      layout $ D.join [attachBodyComment c1 d, C.decodeBreaking c2],
       PI.inject $ D.text "}"
     ]
 

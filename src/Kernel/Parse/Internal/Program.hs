@@ -67,33 +67,33 @@ parseSingleImport :: Parser (RawImport, C)
 parseSingleImport = do
   c1 <- keyword "import"
   m <- getCurrentHint
-  (importItems, loc, c) <- seriesBrace' $ parseImportItem m c1
+  (importItems, loc, c) <- seriesBrace' parseImportItem
   return (RawImport c1 m importItems loc, c)
 
-parseImportItem :: Hint -> C -> Parser (RawImportItem, C)
-parseImportItem m c1 = do
+parseImportItem :: Parser (RawImportItem, C)
+parseImportItem = do
   choice
-    [ parseConditionalImport m c1,
+    [ parseConditionalImport,
       do
         mImportItem <- getCurrentHint
         locator <- locatorSymbol
         case fst locator of
           "static-file" -> do
             (ks, c) <- parseStaticKeyList
-            return (RawStaticFileKey mImportItem c1 ks, c)
+            return (RawStaticFileKey mImportItem (snd locator) ks, c)
           _ -> do
             (entries, c) <- parseImportEntryList
             return (RawImportItem mImportItem locator entries, c)
     ]
 
-parseConditionalImport :: Hint -> C -> Parser (RawImportItem, C)
-parseConditionalImport m c1 = do
+parseConditionalImport :: Parser (RawImportItem, C)
+parseConditionalImport = do
   cIf <- keyword "if"
   mCapability <- getCurrentHint
   (capability, cCapability) <- symbol
-  (thenSeries, _, cThen) <- seriesBrace' $ parseImportItem m c1
+  (thenSeries, _, cThen) <- seriesBrace' parseImportItem
   cElse <- keyword "else"
-  (elseSeries, _, c) <- seriesBrace' $ parseImportItem m c1
+  (elseSeries, _, c) <- seriesBrace' parseImportItem
   let condition = (mCapability, capability, cCapability)
   return (RawConditionalImport mCapability cIf condition (thenSeries, cThen) cElse elseSeries, c)
 
@@ -358,18 +358,20 @@ parseDefineMeta h = do
   expParams <- seriesParen $ mandatoryBinder h SourceAdmissible
   lift $ ensureDistinctBinderNames $ SE.extract (fst expParams)
   (_, cArrow, cod) <- parseDefInfoCod ArrowMeta h
-  (c2, ((body, _), loc, c)) <- betweenBrace' $ rawExpr h
+  (c2, ((body, c3), loc, c)) <- betweenBrace' $ rawExpr h
   return
     ( RawDefineMeta
         { defineMetaLoc = m,
-          defineMetaTarget = (target, cTarget),
+          defineMetaTarget = (target, c1 ++ cTarget),
           defineMetaTargetArgs = targetArgs,
           defineMetaExpParams = expParams,
           defineMetaCod = (cArrow, fst cod),
           defineMetaBody = body,
-          defineMetaEndLoc = loc
+          defineMetaEndLoc = loc,
+          defineMetaLeadingComment = snd cod ++ c2,
+          defineMetaTrailingComment = c3
         },
-      c1 ++ c2 ++ c
+      c
     )
 
 parseNominal :: Handle -> Parser (RawStmt, C)
@@ -387,53 +389,53 @@ parseNominalEntry h =
         (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
         loc <- getCurrentLoc
         let kind = if RT.isDestPassing geist then DestPassing else Define
-        return ((kind, geist, loc), cTag ++ cGeist),
+        return ((kind, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "inline"
         (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
         loc <- getCurrentLoc
         let kind = if RT.isDestPassing geist then DestPassingInline else Inline
-        return ((kind, geist, loc), cTag ++ cGeist),
+        return ((kind, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "constant-meta"
         (geist, cGeist) <- parseConstantGeist h baseName
         loc <- getCurrentLoc
-        return ((ConstantMeta, geist, loc), cTag ++ cGeist),
+        return ((ConstantMeta, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "constant"
         (geist, cGeist) <- parseConstantGeist h baseName
         loc <- getCurrentLoc
-        return ((Constant, geist, loc), cTag ++ cGeist),
+        return ((Constant, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "define-meta"
         (geist, cGeist) <- parseNominalGeist ArrowMeta h baseName
         loc <- getCurrentLoc
-        return ((Macro, geist, loc), cTag ++ cGeist),
+        return ((Macro, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "inline-meta"
         (geist, cGeist) <- parseNominalGeist ArrowMeta h baseName
         loc <- getCurrentLoc
-        return ((MacroInline, geist, loc), cTag ++ cGeist),
+        return ((MacroInline, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "alias-opaque"
         (geist, cGeist) <- parseAliasGeist h baseName
         loc <- getCurrentLoc
-        return ((AliasOpaque, geist, loc), cTag ++ cGeist),
+        return ((AliasOpaque, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "alias"
         (geist, cGeist) <- parseAliasGeist h baseName
         loc <- getCurrentLoc
-        return ((Alias, geist, loc), cTag ++ cGeist),
+        return ((Alias, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "data"
         (geist, cGeist) <- parseNominalData h
         loc <- getCurrentLoc
-        return ((Data, geist, loc), cTag ++ cGeist),
+        return ((Data, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "resource"
         (geist, cGeist) <- parseResourceGeist baseName
         loc <- getCurrentLoc
-        return ((Resource, geist, loc), cTag ++ cGeist)
+        return ((Resource, RT.pushCommentToGeist cTag geist, loc), cGeist)
     ]
 
 parseNominalData :: Handle -> Parser (RT.RawGeist BN.BaseName, C)

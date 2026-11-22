@@ -36,25 +36,26 @@ data ImportInfo = ImportInfo
 
 pp :: ImportInfo -> (C, RawProgram) -> T.Text
 pp importInfo (c1, RawProgram m importList requireList stmtList) = do
-  let (requireList', c2) = mergeRequireList m requireList
-  let (importList', c3) = mergeImportList m importList
-  let requireOrNone' = decRequire requireList'
-  let importOrNone' = decImport importInfo importList'
+  let (requireList', cRequire) = mergeRequireList m requireList
+  let (importList', cImport) = mergeImportList m importList
+  let (requireOrNone', c2) = second (++ cRequire) $ decRequire requireList'
+  let (importOrNone', c3) = second (++ cImport) $ decImport importInfo importList'
   let stmtList' = map (first (Just . decStmt)) stmtList
   let program' = (requireOrNone', c2) : (importOrNone', c3) : stmtList'
   D.layout $ decTopDocList c1 program'
 
-decRequire :: RawRequire -> Maybe D.Doc
+decRequire :: RawRequire -> (Maybe D.Doc, C)
 decRequire (RawRequire c _ requireItemList _) = do
   if SE.isEmpty requireItemList
-    then Nothing
-    else
-      return $
-        attachStmtComment c $
-          D.join
-            [ D.text "require ",
-              SE.decode $ SE.assoc $ decRequireItem <$> nubRequire (sortRequire requireItemList)
-            ]
+    then (Nothing, c)
+    else do
+      let requireDoc =
+            attachStmtComment c $
+              D.join
+                [ D.text "require ",
+                  SE.decode $ SE.assoc $ decRequireItem <$> nubRequire (sortRequire requireItemList)
+                ]
+      (Just requireDoc, [])
 
 sortRequire :: SE.Series RawRequireItem -> SE.Series RawRequireItem
 sortRequire =
@@ -88,24 +89,25 @@ decTopDocList c docList =
     (Just doc, c') : rest -> do
       attachStmtComment c $ D.join [doc, D.line, D.line, decTopDocList c' rest]
 
-decImport :: ImportInfo -> RawImport -> Maybe D.Doc
+decImport :: ImportInfo -> RawImport -> (Maybe D.Doc, C)
 decImport importInfo importStmt = do
+  let (RawImport c _ importItemList _) = importStmt
   if isImportEmpty importStmt
-    then Nothing
+    then (Nothing, c)
     else do
-      let (RawImport c _ importItemList _) = importStmt
       let filteredItemList = SE.compressEither (fmap (filterImport importInfo) importItemList)
       let importItemList' = normalizeImportItem <$> filteredItemList
       let importItemList'' = SE.assoc $ decImportItem <$> sortImport importItemList'
       if SE.isEmpty importItemList''
-        then Nothing
+        then (Nothing, c)
         else do
-          return $
-            attachStmtComment c $
-              D.join
-                [ D.text "import ",
-                  SE.decode $ SE.assoc $ decImportItem <$> sortImport importItemList'
-                ]
+          let importDoc =
+                attachStmtComment c $
+                  D.join
+                    [ D.text "import ",
+                      SE.decode importItemList''
+                    ]
+          (Just importDoc, [])
 
 filterImport :: ImportInfo -> RawImportItem -> Either C RawImportItem
 filterImport importInfo = do
@@ -123,7 +125,7 @@ filterUnused importInfo rawImportItem = do
         then do
           let entries' = SE.filter (entryIsUsed importInfo) entries
           return $ RawImportItem m (loc, c) entries'
-        else Left c
+        else Left $ c ++ SE.comments entries
 
 entryIsUsed :: ImportInfo -> RawImportEntry -> Bool
 entryIsUsed importInfo entry =
@@ -154,8 +156,8 @@ filterPreset importInfo item = do
           return item
         Just names -> do
           let entries' = SE.catMaybes $ fmap (filterPresetEntry names) entries
-          if SE.isEmpty entries'
-            then Left c
+          if null (SE.extract entries')
+            then Left $ c ++ SE.comments entries'
             else return $ RawImportItem m (loc, c) entries'
 
 filterPresetEntry :: [BN.BaseName] -> RawImportEntry -> Maybe RawImportEntry
@@ -299,16 +301,9 @@ decEntryAsClause original asClauseOrNone =
   case asClauseOrNone of
     Nothing ->
       D.text original
-    Just (RawAsClause beforeAs afterAs _ importAlias) -> do
-      let beforeAsDoc =
-            if null beforeAs
-              then D.text " as"
-              else D.join [C.asSuffix beforeAs, D.line, D.text "as"]
-      let afterAsDoc =
-            if null afterAs
-              then D.text " "
-              else D.join [C.asSuffix afterAs, D.line]
-      D.join [D.text original, beforeAsDoc, afterAsDoc, D.text (BN.reify importAlias)]
+    Just (RawAsClause beforeAs afterAs _ importAlias) ->
+      RT.attachComment (beforeAs ++ afterAs) $
+        D.join [D.text original, D.text " as ", D.text (BN.reify importAlias)]
 
 decStmt :: RawStmt -> D.Doc
 decStmt stmt =
@@ -428,21 +423,28 @@ decNamespaceBody c stmtList =
     [] ->
       attachStmtComment c D.Nil
     [(stmt, c')] ->
-      attachStmtComment c $ D.join [decStmt stmt, C.asSuffix c']
+      attachStmtComment c $ D.join [decStmt stmt, C.decode c']
     (stmt, c') : rest ->
       attachStmtComment c $ D.join [decStmt stmt, D.line, D.line, decNamespaceBody c' rest]
 
 decExposeItem :: RawExposeItem -> D.Doc
-decExposeItem (RawExposeItem _ (name, _) asClause) = do
+decExposeItem (RawExposeItem _ (name, cName) asClause) = do
   case asClause of
     Nothing ->
       D.text (N.showName name)
-    Just (_, (EN.ExternalName extName, _)) ->
-      D.join [D.text (N.showName name), D.text " as ", D.text extName]
+    Just (cAs, (EN.ExternalName extName, _)) ->
+      RT.attachComment (cName ++ cAs) $
+        D.join [D.text (N.showName name), D.text " as ", D.text extName]
 
 decForeignItem :: RawForeignItem -> D.Doc
-decForeignItem (RawForeignItemF _ name _ sig) = do
-  D.join [D.text (EN.reify name), decForeignSignature sig]
+decForeignItem (RawForeignItemF _ name cName sig) = do
+  let cSig =
+        case sig of
+          RawForeignFunction _ cArgs cArrow _ ->
+            cArgs ++ cArrow
+          RawForeignVariable cColon _ ->
+            cColon
+  RT.attachComment (cName ++ cSig) $ D.join [D.text (EN.reify name), decForeignSignature sig]
 
 decForeignSignature :: RawForeignSignatureF RT.RawType -> D.Doc
 decForeignSignature sig =
@@ -461,7 +463,7 @@ decForeignSignature sig =
 
 decDefineMeta :: C -> RawDefineMeta N.Name -> D.Doc
 decDefineMeta c defineMeta =
-  RT.decodeDef (decDefineMetaTarget defineMeta) "define-meta" c $ defineMetaToDef defineMeta
+  D.join [C.decode c, RT.decodeDef (decDefineMetaTarget defineMeta) "define-meta" [] $ defineMetaToDef defineMeta]
 
 decDefineMetaTarget :: RawDefineMeta N.Name -> N.Name -> D.Doc
 decDefineMetaTarget defineMeta name = do
@@ -486,9 +488,9 @@ defineMetaToDef defineMeta = do
           }
   RT.RawDef
     { RT.geist = geist,
-      RT.leadingComment = [],
+      RT.leadingComment = defineMetaLeadingComment defineMeta,
       RT.body = defineMetaBody defineMeta,
-      RT.trailingComment = [],
+      RT.trailingComment = defineMetaTrailingComment defineMeta,
       RT.endLoc = defineMetaEndLoc defineMeta
     }
 
@@ -496,7 +498,7 @@ decDefineMetaBlock :: SE.Series (RawDefineMeta N.Name) -> D.Doc
 decDefineMetaBlock defineMetaList = do
   D.join
     [ D.text "{",
-      D.nest D.indent $ D.join [D.line, decDefineMetaItems $ SE.elems defineMetaList, C.asSuffix $ SE.trailingComment defineMetaList],
+      D.nest D.indent $ D.join [D.line, decDefineMetaItems $ SE.elems defineMetaList, C.decode $ SE.trailingComment defineMetaList],
       D.line,
       D.text "}"
     ]
@@ -559,4 +561,4 @@ decNominalGeist (tag, geist, _) = do
 
 attachStmtComment :: C -> D.Doc -> D.Doc
 attachStmtComment c doc =
-  D.join [C.asStmtPrefix c, doc]
+  D.join [C.decodeHoisted c, doc]

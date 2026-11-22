@@ -164,7 +164,7 @@ postprocess' h nsPath stmt = do
       [PostRawStmtDefineResource c m (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
     RawStmtTrope c m (name, c1) defineMetaList loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      let liftDefineMeta index (RawDefineMeta defineMetaLoc' defineMetaTarget' defineMetaTargetArgs' defineMetaExpParams' defineMetaCod' defineMetaBody' defineMetaEndLoc') = do
+      let liftDefineMeta index (RawDefineMeta defineMetaLoc' defineMetaTarget' defineMetaTargetArgs' defineMetaExpParams' defineMetaCod' defineMetaBody' defineMetaEndLoc' _ _) = do
             PostRawDefineMeta
               { postDefineMetaLoc = defineMetaLoc',
                 postDefineMetaTarget = defineMetaTarget',

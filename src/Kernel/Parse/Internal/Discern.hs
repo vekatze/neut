@@ -1074,14 +1074,14 @@ discernMagic h m magic =
       arg2' <- discern h arg2
       arg3' <- discern h arg3
       return $ M.WeakMagic $ M.LowMagic $ LM.CallType func' arg1' arg2' arg3'
-    RT.InspectType (_, (typeExpr, _)) _ -> do
+    RT.InspectType _ (_, (typeExpr, _)) _ -> do
       ensureCompileStage m h "`magic inspect-type`"
       coreModuleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       typeValueVar <- liftEither $ locatorToTypeVar m coreTypeValueTypeValue
       typeValueExpr <- discernType h typeValueVar
       typeExpr' <- discernType h typeExpr
       return $ M.WeakMagic $ M.InspectType coreModuleID typeValueExpr typeExpr'
-    RT.EqType (_, (typeExpr1, _)) (_, (typeExpr2, _)) _ -> do
+    RT.EqType _ (_, (typeExpr1, _)) (_, (typeExpr2, _)) _ -> do
       ensureCompileStage m h "`magic eq-type`"
       coreModuleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       typeExpr1' <- discernType h typeExpr1

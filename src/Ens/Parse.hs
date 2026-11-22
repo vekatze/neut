@@ -85,7 +85,7 @@ parseKeyValuePair = do
   m <- getCurrentHint
   (k, cLead) <- P.symbol
   (v, cTrail) <- parseEns
-  return ((cLead, (m, (k, v))), cTrail)
+  return ((map toLineComment cLead, (m, (k, v))), cTrail)
 
 ensureKeyLinearity :: [(Hint, (T.Text, a))] -> S.Set T.Text -> App ()
 ensureKeyLinearity mks foundKeySet =

@@ -315,7 +315,7 @@ rawTermPiElimCont h m name c prefix = do
     Nothing ->
       case impArgs prefix of
         Just impArgs' ->
-          return (m :< RT.PiElimImplicit name (prefixComment prefix) impArgs', [])
+          return (m :< RT.PiElimImplicit name c impArgs', prefixComment prefix)
         Nothing ->
           return (e, c)
 
@@ -362,7 +362,7 @@ rawTermPiElimArgs h (ArgPrefix {destMark, impArgs, prefixComment}) = do
   mDefaultArgs <- optional $ seriesBracket $ rawTermKeyValuePair h
   case mDefaultArgs of
     Nothing ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Nothing), [])
+      return ((impArgs, prefixComment, isJust destMark, expArgs, [], Nothing), c2)
     Just (defaultArgs, c3) ->
       return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Just defaultArgs), c3)
 
@@ -439,7 +439,7 @@ rawTermKeyValuePair h = do
         (value, c) <- rawTerm h
         return ((m, key, c1, c2, value), c),
       do
-        return ((m, key, c1, [], m :< RT.Var (Bare key)), [])
+        return ((m, key, [], [], m :< RT.Var (Bare key)), c1)
     ]
 
 rawTermMarkedKeyValuePair :: Handle -> Parser (RT.KeyValueArg RT.RawTerm, C)
@@ -469,7 +469,7 @@ markedKeyValueCont h m key c1 isSourceArg = do
     Just _ ->
       parseValue
     Nothing ->
-      choice [parseValue, return (base, [])]
+      choice [parseValue, return (base {RT.kvKeyComment = []}, c1)]
 
 prevValueBinder :: Handle -> Parser RT.PrevValue
 prevValueBinder h = do
@@ -877,7 +877,7 @@ parseImplicitParam h = do
         return ((m, k', x, c, c1, a), c2),
       do
         hole <- liftIO $ RT.createTypeHole (gensymHandle h) m
-        return ((m, k', x, c, [], hole), [])
+        return ((m, k', x, [], [], hole), c)
     ]
 
 typeAttrMarks :: Parser ([VK.TypeAttr], C)
@@ -1131,7 +1131,7 @@ rawTermMagicInspectType h m c = do
   rawTermMagicBase "inspect-type" $ do
     typeExpr <- rawType h
     c3 <- optional $ delimiter ","
-    return $ \_ c2 -> m :< RT.Magic c (RT.InspectType (c2, typeExpr) c3)
+    return $ \c1 c2 -> m :< RT.Magic c (RT.InspectType c1 (c2, typeExpr) c3)
 
 rawTermMagicEqType :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagicEqType h m c = do
@@ -1140,7 +1140,7 @@ rawTermMagicEqType h m c = do
     c3 <- delimiter ","
     typeExpr2 <- rawType h
     c4 <- optional $ delimiter ","
-    return $ \_ c2 -> m :< RT.Magic c (RT.EqType (c2, typeExpr1) (c3, typeExpr2) c4)
+    return $ \c1 c2 -> m :< RT.Magic c (RT.EqType c1 (c2, typeExpr1) (c3, typeExpr2) c4)
 
 rawTermMagicShowType :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagicShowType h m c = do
@@ -1327,7 +1327,7 @@ rawTermPatternKeyValuePair h = do
         ((mTo, to), c) <- rawTermPattern h
         return ((from, (mTo, cSource ++ c1 ++ c2, (to, isSourceArg))), c),
       do
-        return ((from, (mFrom, cSource ++ c1, (RP.Var VK.normal (Bare from), isSourceArg))), []) -- record rhyming
+        return ((from, (mFrom, cSource, (RP.Var VK.normal (Bare from), isSourceArg))), c1) -- record rhyming
     ]
 
 rawTermIf :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
@@ -1540,7 +1540,7 @@ preAscription h ((m, k, x), c1) = do
 preAscription' :: Handle -> ((Hint, VK.VarKind, T.Text), C) -> Parser (RawBinder RT.RawType, C)
 preAscription' h ((m, k, x), c) = do
   hole <- liftIO $ RT.createTypeHole (gensymHandle h) m
-  return ((m, k, x, c, [], hole), [])
+  return ((m, k, x, [], [], hole), c)
 
 binderOrType :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 binderOrType h admission = do
