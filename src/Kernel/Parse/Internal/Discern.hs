@@ -130,7 +130,7 @@ discernStmt h stmt = do
       let (_, codType) = RT.cod geist
       let m = RT.loc geist
       let isConstLike = RT.isConstLike geist
-      (impParams', nenv) <- discernImpParams h' impParams endLoc
+      (impParams', nenv) <- discernTypeBinder h' impParams endLoc
       (expParams', nenv') <- discernBinder nenv expParams endLoc
       (defaultParams', nenv'') <- discernDefaultParams nenv' defaultParams endLoc
       codType' <- discernType nenv'' codType
@@ -155,7 +155,7 @@ discernStmt h stmt = do
       let isConstLike = RT.isConstLike typeGeist
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
       let h' = h {H.currentStage = 0, H.nameMapHandle = nameMapHandle'}
-      (impParams', nenv) <- discernImpParams h' impParams typeEndLoc
+      (impParams', nenv) <- discernTypeBinder h' impParams typeEndLoc
       (expParams', nenv') <- discernTypeBinder nenv expParams typeEndLoc
       (defaultParams', nenv'') <- discernTypeDefaultParams nenv' defaultParams typeEndLoc
       codType' <- discernType nenv'' codType
@@ -254,7 +254,7 @@ discernGeist h endLoc geist = do
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  (impParams', h') <- discernImpParams h impParams endLoc
+  (impParams', h') <- discernTypeBinder h impParams endLoc
   (expParams', h'') <- discernBinder h' expParams endLoc
   (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
   forM_ (impParams' ++ expParams' ++ map fst defaultParams') $ \(_, _, x, _) ->
@@ -911,20 +911,9 @@ discernType h ty =
     m :< RT.Pi impParams expParams defaultParams rawPiKind _ t endLoc -> do
       let impParamsBase = RT.extractParams impParams
       let defaultParamsBase = SE.extract $ fst defaultParams
-      (impParams', h') <- discernImpParams h impParamsBase endLoc
-      ensureSourceSlotStage h' (RT.extractParams expParams)
-      (expParams', h'') <-
-        case rawPiKind of
-          RT.PiDataIntro ->
-            discernBinder h' (RT.extractParams expParams) endLoc
-          _ ->
-            discernTypeBinder h' (RT.extractParams expParams) endLoc
-      (defaultParams', h''') <-
-        case rawPiKind of
-          RT.PiDataIntro ->
-            discernBinder h'' defaultParamsBase endLoc
-          _ ->
-            discernTypeBinder h'' defaultParamsBase endLoc
+      (impParams', h') <- discernTypeBinder h impParamsBase endLoc
+      (expParams', h'') <- discernBinder h' (RT.extractParams expParams) endLoc
+      (defaultParams', h''') <- discernBinder h'' defaultParamsBase endLoc
       t' <- discernType h''' t
       forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
         liftIO (Unused.deleteVariable (H.unusedHandle h''') x)
@@ -1454,7 +1443,7 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  (impParams', h') <- discernImpParams h impParams endLoc
+  (impParams', h') <- discernTypeBinder h impParams endLoc
   (expParams', h'') <- discernBinder h' expParams endLoc
   (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
@@ -1554,7 +1543,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let expParams = RT.extractParams $ RT.expParams geist
   let mx = RT.loc geist
   let (x, _) = RT.name geist
-  (impParams', h') <- discernImpParams h impParams bodyEndLoc
+  (impParams', h') <- discernTypeBinder h impParams bodyEndLoc
   (expParams', h'') <- discernBinder h' expParams bodyEndLoc
   (defaultParams', h''') <- discernDefaultParams h'' defaultParams bodyEndLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
@@ -1595,24 +1584,6 @@ ensureSourceSlotStage h binders =
   forM_ binders $ \(mx, k, _, _, _, _) ->
     when (VK.isSource k) $ ensureRuntimeStage mx h "`+`"
 
-discernImpParams ::
-  H.Handle ->
-  [RawBinder RT.RawType] ->
-  Loc ->
-  App ([BinderF WT.WeakType], H.Handle)
-discernImpParams h binder endLoc =
-  case binder of
-    [] -> do
-      return ([], h)
-    (mx, k, x, _, _, t) : xts -> do
-      t' <- discernType h t
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendTypeVar h mx x'
-      (xts', h'') <- discernImpParams h' xts endLoc
-      liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
-      return ((mx, k, x', t') : xts', h'')
-
 discernBinder ::
   H.Handle ->
   [RawBinder RT.RawType] ->
@@ -1642,7 +1613,7 @@ discernTypeBinder h binder endLoc =
     [] -> do
       return ([], h)
     (mx, k, x, _, _, t) : xts -> do
-      t' <- discernType h t
+      t' <- discernKind h t
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendTypeVar h mx x'
       (xts', h'') <- discernTypeBinder h' xts endLoc
@@ -1679,7 +1650,7 @@ discernTypeDefaultParams h binder endLoc =
     [] -> do
       return ([], h)
     ((mx, k, x, _, _, t), defaultValue) : xts -> do
-      t' <- discernType h t
+      t' <- discernKind h t
       defaultValue' <- discern h {H.nameEnv = emptyNameEnv} defaultValue
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendTypeVar h mx x'
@@ -1687,6 +1658,10 @@ discernTypeDefaultParams h binder endLoc =
       liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
       liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
       return (((mx, k, x', t'), defaultValue') : xts', h'')
+
+discernKind :: H.Handle -> RT.RawType -> App WT.WeakType
+discernKind h =
+  discernType (h {H.typeNameEnv = emptyNameEnv})
 
 discernBinder' ::
   H.Handle ->
@@ -1714,7 +1689,7 @@ discernTypeBinder' h binder =
     [] -> do
       return ([], h)
     (mx, k, x, _, _, t) : xts -> do
-      t' <- discernType h t
+      t' <- discernKind h t
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendTypeVar h mx x'
       (xts', h'') <- discernTypeBinder' h' xts

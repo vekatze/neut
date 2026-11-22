@@ -14,18 +14,18 @@ define test-syntax() -> unit {
   let _ = pack-type {(() -> type) -> type};
   let _ = pack-type {(() -> (type) -> type) -> type};
   let _ = pack-type {(((type) -> type) -> type) -> type};
-  // general, dependent
-  let _ = pack-type {(a: type, _: a) -> a};
-  let _ = pack-type {(a: type, _: a) -> a};
-  let _ = pack-type {(a: type, _: a) -> list(type)};
-  let _ = pack-type {(a: type, _: list(type)) -> a};
-  let _ = pack-type {(a: type, _: a) -> &list(type)};
-  let _ = pack-type {(a: type, _: &list(type)) -> a};
-  let _ = pack-type {(a: type, _: a) -> rc(list(type))};
-  let _ = pack-type {(a: type, _: rc(list(type))) -> a};
-  let _ = pack-type {(a: type, _: a) -> type};
-  let _ = pack-type {(a: type, _: (a) -> a) -> type};
-  let _ = pack-type {(a: type, _: ((a) -> a) -> a) -> type};
+  // general, polymorphic
+  let _ = pack-type {<a>(a) -> a};
+  let _ = pack-type {<a>(a) -> a};
+  let _ = pack-type {<a>(a) -> list(type)};
+  let _ = pack-type {<a>(list(type)) -> a};
+  let _ = pack-type {<a>(a) -> &list(type)};
+  let _ = pack-type {<a>(&list(type)) -> a};
+  let _ = pack-type {<a>(a) -> rc(list(type))};
+  let _ = pack-type {<a>(rc(list(type))) -> a};
+  let _ = pack-type {<a>(a) -> type};
+  let _ = pack-type {<a>((a) -> a) -> type};
+  let _ = pack-type {<a>(((a) -> a) -> a) -> type};
   // simplified
   let _ = pack-type {(type) -> type};
   let _ = pack-type {({(type) -> type}) -> type};
@@ -43,7 +43,7 @@ define test-syntax() -> unit {
   let _ = pack-type {({(type) -> type}) -> {({(type) -> type}) -> {(type) -> type}}};
   let _ = pack-type {({({(type) -> type}) -> {(type) -> type}}) -> {({(type) -> type}) -> {(type) -> type}}};
   // complex
-  let _ = pack-type {(a: type, m: (type, type) -> type) -> ({(s: type) -> (a) -> m(s, a)}) -> a};
+  let _ = pack-type {<a, m: (type, type) -> type>() -> ({<s>() -> (a) -> m(s, a)}) -> a};
   Unit
 }
 

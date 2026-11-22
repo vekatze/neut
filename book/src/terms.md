@@ -154,8 +154,8 @@ If the content of a variable `x` is an immediate value, `x` is compiled into the
 ### Type
 
 ```neut
-Γ ⊢ t: type
----------------- (tvar)
+(empty) ⊢ t: type
+----------------- (tvar)
 Γ, α: t ⊢ α: t
 
 
@@ -756,7 +756,9 @@ A function type is compiled into a pointer to `base::#::cls`. For more, please s
 ### Type
 
 ```neut
-Γ, α1: s1, ..., αn: sn, x1: t1, ..., xm: tm, z1: u1, ..., zk: uk ⊢ v: type
+Γ, α1: s1, ..., αn: sn ⊢ ti: type    (1 ≤ i ≤ m)
+Γ, α1: s1, ..., αn: sn ⊢ uj: type    (1 ≤ j ≤ k)
+Γ, α1: s1, ..., αn: sn ⊢ v: type
 --------------------------------------------------------------------------------
 Γ ⊢ <α1: s1, ..., αn: sn>(x1: t1, ..., xm: tm)[z1: u1, ..., zk: uk] -> v: type
 ```
@@ -1327,7 +1329,7 @@ When a default argument is omitted, the default value of the parameter is evalua
 ```neut
 Γ ⊢ e: <α1: a1, .., αn: an>(y1: b1, .., ym: bm) -> c    Γ ⊢ e1: b1  ..   Γ ⊢ em: bm
 ---------------------------------------------------------------------------------------
-Γ ⊢ e(e1, .., em): c[α1 := ?M1, .., αn := ?Mn, y1 := e1, .., ym := em]
+Γ ⊢ e(e1, .., em): c[α1 := ?M1, .., αn := ?Mn]
 ```
 
 The `?Mi`s in the above rule are metavariables that must be inferred by the compiler.
