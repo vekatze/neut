@@ -418,10 +418,10 @@ elaborateStmt' h stmt = do
       register h $ makeRegistration Nothing result
       return ([result], remarks)
     WeakStmtTrope m name defineMetaList -> do
-      defineMetaList' <- mapM (elaborateDefineMeta h name) defineMetaList
+      (defineMetaList', remarks) <- unzip <$> mapM (elaborateDefineMeta h name) defineMetaList
       let tropeStmt = StmtTrope (SavedHint m) name defineMetaList'
       register h $ makeRegistration Nothing tropeStmt
-      return ([tropeStmt], [])
+      return ([tropeStmt], concat remarks)
     WeakStmtVariadic kind m dd -> do
       return ([StmtVariadic kind (SavedHint m) dd], [])
     WeakStmtNominal _ geistList -> do
@@ -457,7 +457,7 @@ elaborateGeist h (G.Geist {..}) = do
   cod' <- elaborateType h cod
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
-elaborateDefineMeta :: Handle -> DD.DefiniteDescription -> WeakDefineMeta -> App DefineMeta
+elaborateDefineMeta :: Handle -> DD.DefiniteDescription -> WeakDefineMeta -> App (DefineMeta, [L.Log])
 elaborateDefineMeta h ownerName defineMeta = do
   let m = weakDefineMetaLoc defineMeta
   ensureDefineMetaTarget h m (weakDefineMetaTarget defineMeta)
@@ -465,6 +465,7 @@ elaborateDefineMeta h ownerName defineMeta = do
   expParams' <- mapM (elaborateWeakBinder h) $ weakDefineMetaExpParams defineMeta
   codType' <- elaborateType h $ weakDefineMetaCod defineMeta
   body' <- elaborate' h $ weakDefineMetaBody defineMeta
+  remarks <- checkAffinity h $ makeFunctionTerm m [] expParams' [] codType' body'
   PublicSignature.checkDefineMeta (globalHandle h) (Source.sourceModule $ currentSource h) ownerName $
     DefineMeta
       { defineMetaLoc = SavedHint m,
@@ -478,16 +479,17 @@ elaborateDefineMeta h ownerName defineMeta = do
   targetArgs'' <- mapM (inlineType h m) targetArgs'
   expParams'' <- mapM (inlineBinder h) expParams'
   codType'' <- inlineType h m codType'
-  return
-    DefineMeta
-      { defineMetaLoc = SavedHint m,
-        defineMetaTargetName = weakDefineMetaTarget defineMeta,
-        defineMetaTargetArgs = targetArgs'',
-        defineMetaExpParams = expParams'',
-        defineMetaCodType = codType'',
-        defineMetaBody = body',
-        defineMetaHelperName = weakDefineMetaHelperName defineMeta
-      }
+  let defineMeta' =
+        DefineMeta
+          { defineMetaLoc = SavedHint m,
+            defineMetaTargetName = weakDefineMetaTarget defineMeta,
+            defineMetaTargetArgs = targetArgs'',
+            defineMetaExpParams = expParams'',
+            defineMetaCodType = codType'',
+            defineMetaBody = body',
+            defineMetaHelperName = weakDefineMetaHelperName defineMeta
+          }
+  return (defineMeta', remarks)
 
 checkAffinity :: Handle -> TM.Term -> App [L.Log]
 checkAffinity h e = do
