@@ -16,7 +16,7 @@ import Language.Common.Opacity qualified as O
 data LocalDefKind
   = Define
   | Inline
-  | DefineMeta
+  | Template
   | InlineMeta
   deriving (Show, Eq)
 
@@ -27,7 +27,7 @@ toOpacity k =
       O.Opaque
     Inline ->
       O.Clear
-    DefineMeta ->
+    Template ->
       O.Opaque
     InlineMeta ->
       O.Clear
@@ -39,7 +39,7 @@ isMeta k =
       False
     Inline ->
       False
-    DefineMeta ->
+    Template ->
       True
     InlineMeta ->
       True
@@ -51,7 +51,7 @@ getHeadOnlyKind k =
       Nothing
     Inline ->
       Just HOK.Inline
-    DefineMeta ->
+    Template ->
       Nothing
     InlineMeta ->
       Nothing
@@ -63,8 +63,8 @@ fromText text =
       Just Define
     "inline" ->
       Just Inline
-    "define-meta" ->
-      Just DefineMeta
+    "template" ->
+      Just Template
     "inline-meta" ->
       Just InlineMeta
     _ ->
@@ -77,8 +77,8 @@ keyword k =
       "define"
     Inline ->
       "inline"
-    DefineMeta ->
-      "define-meta"
+    Template ->
+      "template"
     InlineMeta ->
       "inline-meta"
 

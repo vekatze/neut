@@ -314,8 +314,8 @@ discernStmtKindTerm h stmtKind m =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.Macro ->
-      return SK.Macro
+    SK.Template ->
+      return SK.Template
     SK.MacroInline ->
       return SK.MacroInline
     SK.Main _ -> do
@@ -362,7 +362,7 @@ toCandidateKindTerm stmtKind =
       Function
     SK.Constant ->
       Function
-    SK.Macro ->
+    SK.Template ->
       Function
     SK.MacroInline ->
       Function

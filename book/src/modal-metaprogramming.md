@@ -79,7 +79,7 @@ define use-code-2(x: 'int) -> 'int {
 
 ## Top-Level Meta Functions
 
-The language has statements for top-level meta functions: `inline-meta` and `define-meta`.
+The language has statements for top-level meta functions: `inline-meta` and `template`.
 
 ### `inline-meta`
 
@@ -111,14 +111,14 @@ inline-meta calculate-length<a>(xs: list(a)) -> int {
 
 The body of `inline-meta` is reduced only when the body of `define` or `inline` is evaluated.
 
-### `define-meta`
+### `template`
 
-`define-meta` is useful when generating code recursively.
+`template` is useful when generating code recursively.
 
 A typical situation is that a meta function inspects a type at compile time and generates code by recursively handling its component types (pseudocode):
 
 ```neut
-define-meta print-data<a>(x: 'a) -> 'unit {
+template print-data<a>(x: 'a) -> 'unit {
   match magic inspect-type(a) {
   | List(t) =>
     quote {
@@ -135,18 +135,18 @@ define-meta print-data<a>(x: 'a) -> 'unit {
 
 Naive compile-time evaluation may diverge in such a situation: while generating code for some type, the meta function may need to generate code for the same type again.
 
-`define-meta` avoids this by first specializing itself to its implicit arguments and memoizing the result. This memoization is performed on a per-file basis. When the same implicit arguments appear again, the memoized function is reused.
+`template` avoids this by first specializing itself to its implicit arguments and memoizing the result. This memoization is performed on a per-file basis. When the same implicit arguments appear again, the memoized function is reused.
 
-To make this work, `define-meta` requires every explicit parameter to have a code type:
+To make this work, `template` requires every explicit parameter to have a code type:
 
 ```neut
 // valid
-define-meta good<a>(x: 'a) -> 'int {
+template good<a>(x: 'a) -> 'int {
   ..
 }
 
 // invalid
-define-meta bad<a>(x: a) -> 'int {
+template bad<a>(x: a) -> 'int {
   ..
 }
 ```
@@ -199,19 +199,19 @@ unquote {foo(quote {bar}, quote {baz})[width := quote {80}]}
 
 ## Custom Instances
 
-A `trope` groups custom specializations of top-level `define-meta` functions:
+A `trope` groups custom specializations of top-level `template` functions:
 
 ```neut
-define-meta describe<a>(x: 'a) -> 'unit {
+template describe<a>(x: 'a) -> 'unit {
   quote {print("<value>")}
 }
 
 trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit { // a := bool
+  template describe<bool>(x: 'bool) -> 'unit { // a := bool
     quote {print("<bool>")}
   }
 
-  define-meta describe<int>(x: 'int) -> 'unit { // a := int
+  template describe<int>(x: 'int) -> 'unit { // a := int
     quote {print("<int>")}
   }
 
@@ -219,7 +219,7 @@ trope terse {
 }
 ```
 
-The `define-meta` entries in a `trope` are used only where the `trope` is enabled by `invoke`:
+The `template` entries in a `trope` are used only where the `trope` is enabled by `invoke`:
 
 ```neut
 define example() -> unit {
@@ -248,7 +248,7 @@ Using these primitives, we can write, for example, functions that behave differe
 For example, consider the following meta function:
 
 ```neut
-define-meta eq-simple<a>(x: '&a, y: '&a) -> 'bool {
+template eq-simple<a>(x: '&a, y: '&a) -> 'bool {
   let k = magic inspect-type(a);
   match k {
   | Int64 =>

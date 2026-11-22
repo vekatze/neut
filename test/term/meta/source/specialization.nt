@@ -1,4 +1,4 @@
-define-meta tag<a>(x: 'a) -> 'int {
+template tag<a>(x: 'a) -> 'int {
   quote {
     let _ = unquote {x};
     7

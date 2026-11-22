@@ -7,7 +7,7 @@
 - [namespace](#namespace)
 - [define](#define)
 - [inline](#inline)
-- [define-meta](#define-meta)
+- [template](#template)
 - [trope](#trope)
 - [inline-meta](#inline-meta)
 - [constant](#constant)
@@ -463,12 +463,12 @@ define sample-3() -> int {
 }
 ```
 
-## `define-meta`
+## `template`
 
-`define-meta` defines a top-level meta function. It should look like the following:
+`template` defines a top-level meta function. It should look like the following:
 
 ```neut
-define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
+template make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
   quote {
     let x = unquote {x};
     let y = unquote {y};
@@ -477,45 +477,45 @@ define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
 }
 ```
 
-`define-meta` starts at stage 1. When evaluating a call to `define-meta`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This allows `define-meta` to generate recursive code.
+`template` starts at stage 1. When evaluating a call to `template`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This allows `template` to generate recursive code.
 
 The memo key is the implicit arguments with their type variables numbered by first appearance, their attributes, and the enabled trope entries. The memo is shared within a top-level statement.
 
 The specialized body is reduced as the body of a `define`.
 
-Unlike `define`, `define-meta` can't have default parameters, since a call is memoized by its implicit arguments alone. Wrap it in an `inline-meta` when a default is needed.
+Unlike `define`, `template` can't have default parameters, since a call is memoized by its implicit arguments alone. Wrap it in an `inline-meta` when a default is needed.
 
-Every explicit parameter of `define-meta` must have a type of the form `'a`:
+Every explicit parameter of `template` must have a type of the form `'a`:
 
 ```neut
 // valid
-define-meta eq-data<a>(x: 'a, y: 'a) -> 'bool {
+template eq-data<a>(x: 'a, y: 'a) -> 'bool {
   ..
 }
 
 // invalid
-define-meta bad<a>(x: int) -> 'int {
+template bad<a>(x: int) -> 'int {
   ..
 }
 ```
 
 ## `trope`
 
-`trope` defines custom specializations of top-level `define-meta` functions. It should look like the following:
+`trope` defines custom specializations of top-level `template` functions. It should look like the following:
 
 ```neut
 trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit {
+  template describe<bool>(x: 'bool) -> 'unit {
     quote {print("<bool>")}
   }
 
-  define-meta describe<int>(x: 'int) -> 'unit {
+  template describe<int>(x: 'int) -> 'unit {
     quote {print("<int>")}
   }
 }
 ```
 
-Each entry must target a top-level `define-meta` function, and its implicit arguments must be written explicitly. The target function must not have default parameters. The body of each entry starts at stage 1, as with ordinary `define-meta`.
+Each entry must target a top-level `template` function, and its implicit arguments must be written explicitly. The target function must not have default parameters. The body of each entry starts at stage 1, as with ordinary `template`.
 
 When a `trope` is enabled, its entries are available as pre-registered memoized specializations.
 
@@ -1098,7 +1098,7 @@ nominal {
   define scale(x: int)[factor: int] -> int,
   inline twice(x: int) -> int,
   constant answer: int,
-  define-meta emit(x: 'int) -> 'int,
+  template emit(x: 'int) -> 'int,
   data stream(a: type),
   resource buffer,
   resource-actual bytes,
@@ -1141,7 +1141,7 @@ The following kinds of top-level items can be declared in `nominal`:
 - `define`
 - `inline`
 - `constant`
-- `define-meta`
+- `template`
 - `inline-meta`
 - `data`
 - `resource`

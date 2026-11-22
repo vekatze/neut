@@ -444,7 +444,7 @@ decForeignSignature sig =
 
 decTropeEntry :: C -> RawTropeEntry -> D.Doc
 decTropeEntry c tropeEntry =
-  D.join [C.decode c, RT.decodeDef (decTropeEntryTarget tropeEntry) "define-meta" [] $ tropeEntryToDef tropeEntry]
+  D.join [C.decode c, RT.decodeDef (decTropeEntryTarget tropeEntry) "template" [] $ tropeEntryToDef tropeEntry]
 
 decTropeEntryTarget :: RawTropeEntry -> N.Name -> D.Doc
 decTropeEntryTarget tropeEntry name = do

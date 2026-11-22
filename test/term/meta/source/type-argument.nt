@@ -19,17 +19,17 @@ inline-meta _local-meta-keys() -> 'int {
   inline-meta sum(a: 'int, b: 'int) -> 'int {
     quote {add-int(unquote {a}, unquote {b})}
   };
-  define-meta one() -> 'int {
+  template one() -> 'int {
     quote {1}
   };
   sum{b := one(), a := sum{a := one(), b := one()}}
 }
 
-define-meta _duplicate<a>(!x: 'a) -> 'pair(a, a) {
+template _duplicate<a>(!x: 'a) -> 'pair(a, a) {
   quote {Pair(unquote {x}, unquote {x})}
 }
 
-define-meta _describe<a>() -> 'int {
+template _describe<a>() -> 'int {
   match magic inspect-type(a) {
   | Opaque =>
     quote {100}
@@ -38,7 +38,7 @@ define-meta _describe<a>() -> 'int {
   }
 }
 
-define-meta _count-down<a>(n: 'int) -> 'int {
+template _count-down<a>(n: 'int) -> 'int {
   quote {
     if eq-int(unquote {n}, 0) {
       unquote {_describe<list(a)>()}
@@ -79,7 +79,7 @@ inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := _describe<a>()] -> 'in
   }
 }
 
-define-meta _list-depth<a>() -> 'int {
+template _list-depth<a>() -> 'int {
   match magic inspect-type(a) {
   | Algebraic(_, Cons(t, _), _) =>
     unpack-type t = t;
@@ -90,12 +90,12 @@ define-meta _list-depth<a>() -> 'int {
 }
 
 trope _deep-bool {
-  define-meta _list-depth<bool>() -> 'int {
+  template _list-depth<bool>() -> 'int {
     quote {100}
   }
 }
 
-define-meta _origin-line<_>() -> 'int {
+template _origin-line<_>() -> 'int {
   let line = magic get-origin-line();
   promote {line}
 }

@@ -528,12 +528,12 @@ ensureTropeEntryTarget h m targetName = do
   dmap <- liftIO $ Definition.get' (defHandle h)
   case Map.lookup targetName dmap of
     Just defInfo
-      | InlineHandle.defKind defInfo == InlineHandle.Macro ->
+      | InlineHandle.defKind defInfo == InlineHandle.Template ->
           return ()
       | otherwise ->
-          raiseError m $ "`" <> showDD h targetName <> "` is not a `define-meta` definition"
+          raiseError m $ "`" <> showDD h targetName <> "` is not a `template` definition"
     Nothing ->
-      raiseError m $ "`" <> showDD h targetName <> "` is not available as a `define-meta` definition"
+      raiseError m $ "`" <> showDD h targetName <> "` is not available as a `template` definition"
 
 logPosition :: SavedHint -> (FilePath, Loc)
 logPosition (SavedHint m) =
@@ -742,8 +742,8 @@ elaborateStmtKindTerm h stmtKind =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.Macro ->
-      return SK.Macro
+    SK.Template ->
+      return SK.Template
     SK.MacroInline ->
       return SK.MacroInline
     SK.Main t -> do
@@ -1794,8 +1794,8 @@ stmtKindToDefKind stmtKind defaultParams =
       Just InlineHandle.Inline
     SK.Constant ->
       Just InlineHandle.Inline
-    SK.Macro ->
-      Just InlineHandle.Macro
+    SK.Template ->
+      Just InlineHandle.Template
     SK.MacroInline ->
       Just InlineHandle.MacroInline
     SK.DataIntro {} ->
@@ -1810,7 +1810,7 @@ prepareDefinitionTrace traceHandle mDefKind term = do
   case mDefKind of
     Just InlineHandle.Inline ->
       return (term, TraceSites.traceIDSet term)
-    Just InlineHandle.Macro ->
+    Just InlineHandle.Template ->
       return (term, IntSet.empty)
     Just InlineHandle.MacroInline ->
       TraceSites.annotate traceHandle term
@@ -1826,7 +1826,7 @@ shouldTraceDefinition mDefKind = do
   case mDefKind of
     Just InlineHandle.Inline ->
       True
-    Just InlineHandle.Macro ->
+    Just InlineHandle.Template ->
       False
     Just InlineHandle.MacroInline ->
       True

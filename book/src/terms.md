@@ -23,7 +23,7 @@
 - [function (x1: a1, ..., xn: an) -> c { e }](#function-x1-a1--xn-an---c--e-)
 - [define f(x1: a1, ..., xn: an) -> c { e }; cont](#define-fx1-a1--xn-an---c--e--cont)
 - [inline f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-fx1-a1--xn-an---c--e--cont)
-- [define-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#define-meta-fx1-a1--xn-an---c--e--cont)
+- [template f(x1: a1, ..., xn: an) -> c { e }; cont](#template-fx1-a1--xn-an---c--e--cont)
 - [inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-meta-fx1-a1--xn-an---c--e--cont)
 - [e(e1, ..., en)](#ee1--en)
 - [e{x1 := e1, ..., xn := en}](#ex1--e1--xn--en)
@@ -1129,15 +1129,15 @@ The same as a term-level `define` except that each application is expanded at co
 
 The same as a term-level `define` except that the keyword `define` is replaced with `inline`.
 
-## `define-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
+## `template f(x1: a1, ..., xn: an) -> c { e }; cont`
 
-`define-meta` (at the term-level) is the meta counterpart of the term-level `define`.
+`template` (at the term-level) is the meta counterpart of the term-level `define`.
 
 ### Example
 
 ```neut
 inline-meta with-base(c: 'int) -> 'int {
-  define-meta go(x: 'int) -> 'int {
+  template go(x: 'int) -> 'int {
     quote {add-int(unquote {c}, unquote {x})}
   };
   go(quote {1})
@@ -1147,7 +1147,7 @@ inline-meta with-base(c: 'int) -> 'int {
 ### Syntax
 
 ```neut
-define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+template name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
   e
 };
 cont
@@ -1155,7 +1155,7 @@ cont
 
 ### Semantics
 
-The same as the [top-level `define-meta`](statements.md#define-meta) except that `e` may capture free variables.
+The same as the [top-level `template`](statements.md#template) except that `e` may capture free variables.
 
 ### Type
 
@@ -1163,12 +1163,12 @@ The same as the [top-level `define-meta`](statements.md#define-meta) except that
 Γ, x1: 'a1, ..., xn: 'an, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ e: 't
 Γ, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ cont: b
 --------------------------------------------------------------------
-Γ ⊢ define-meta f(x1: 'a1, ..., xn: 'an) -> 't {e}; cont: b
+Γ ⊢ template f(x1: 'a1, ..., xn: 'an) -> 't {e}; cont: b
 ```
 
 ### Note
 
-- A term-level `define-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
+- A term-level `template` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
 
 ## `inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
 
@@ -1201,7 +1201,7 @@ cont
 
 ### Semantics
 
-The same as a term-level `define-meta`, except that the body is expanded at compile time instead of being specialized and memoized.
+The same as a term-level `template`, except that the body is expanded at compile time instead of being specialized and memoized.
 
 ### Type
 
@@ -2488,12 +2488,12 @@ You can use `invoke` to enable tropes while evaluating a term.
 ### Example
 
 ```neut
-define-meta describe<a>(x: 'a) -> 'unit {
+template describe<a>(x: 'a) -> 'unit {
   quote {print-line("<value>")}
 }
 
 trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit {
+  template describe<bool>(x: 'bool) -> 'unit {
     quote {
       if unquote {x} {
         print-line("T")
@@ -2523,7 +2523,7 @@ e
 
 ### Semantics
 
-`invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `define-meta` functions. This effect is scoped to `e`.
+`invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `template` functions. This effect is scoped to `e`.
 
 `invoke` can only be used at stage 0 or below.
 
@@ -3023,7 +3023,7 @@ The forms
 
 are compile-time primitives.
 
-These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `define-meta`.
+These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `template`.
 
 ### Semantics (cast)
 
@@ -3174,19 +3174,19 @@ List[
 
 `magic get-origin-file-name()` returns the file name of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the file name of the magic expression itself.
 
-The specialized body of a `define-meta` starts a new expansion, as a `define` does.
+The specialized body of a `template` starts a new expansion, as a `define` does.
 
 ### Semantics (get-origin-line)
 
 `magic get-origin-line()` returns the 1-based line number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the line number of the magic expression itself.
 
-The specialized body of a `define-meta` starts a new expansion, as a `define` does.
+The specialized body of a `template` starts a new expansion, as a `define` does.
 
 ### Semantics (get-origin-column)
 
 `magic get-origin-column()` returns the 1-based column number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the column number of the magic expression itself.
 
-The specialized body of a `define-meta` starts a new expansion, as a `define` does.
+The specialized body of a `template` starts a new expansion, as a `define` does.
 
 ### Type
 
@@ -3682,7 +3682,7 @@ You can use `name::(e1, ..., en)` to call a fixed-arity meta function.
 ### Example
 
 ```neut
-define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
+template make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
   quote {
     let x = unquote {x};
     let y = unquote {y};
@@ -3737,7 +3737,7 @@ Derived from the desugared form.
 ### Example
 
 ```neut
-define-meta make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
+template make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
   quote {
     let left = unquote {left};
     let right = unquote {right};

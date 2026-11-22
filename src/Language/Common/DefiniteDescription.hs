@@ -23,7 +23,7 @@ module Language.Common.DefiniteDescription
     getMuDD,
     getKnotDD,
     getInstanceDD,
-    getLocalMetaDD,
+    getLocalTemplateDD,
     imm,
     baseTypes,
     cls,
@@ -158,9 +158,9 @@ getInstanceDD owner dd i = do
   let body = maybe (reify dd) (\(_, _, bodyText) -> bodyText) $ globalParts dd
   MakeDefiniteDescription $ SGL.reify owner <> doubleColon <> body <> "#inst." <> T.pack (show i)
 
-getLocalMetaDD :: Int -> DefiniteDescription
-getLocalMetaDD i =
-  MakeDefiniteDescription $ "#meta." <> T.pack (show i)
+getLocalTemplateDD :: Int -> DefiniteDescription
+getLocalTemplateDD i =
+  MakeDefiniteDescription $ "#template." <> T.pack (show i)
 
 unconsDD :: DefiniteDescription -> (MID.ModuleID, T.Text)
 unconsDD dd = do

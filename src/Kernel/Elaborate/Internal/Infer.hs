@@ -90,9 +90,9 @@ inferStmt h stmt =
       let defaultParamBinders = map fst defaultParams'
       codType' <- inferType h''' codType
       case stmtKind of
-        SK.Macro -> do
+        SK.Template -> do
           unless (null defaultParams') $ do
-            raiseError m "`define-meta` cannot have default parameters"
+            raiseError m "`template` cannot have default parameters"
           forM_ (expParams' ++ map fst defaultParams') $ \(mx, _, _, t) ->
             checkIsCodeType h''' mx t
           checkIsCodeType h''' m codType'
@@ -158,7 +158,7 @@ inferTropeEntry h tropeEntry = do
     case targetType' of
       _ :< WT.Pi _ impParams expParams defaultParams cod -> do
         unless (null defaultParams) $ do
-          raiseError m "The target of a `define-meta` in a `trope` cannot have default parameters"
+          raiseError m "The target of a `template` in a `trope` cannot have default parameters"
         let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakTropeEntryTarget tropeEntry)
         ensureImplicitArityCorrectness h targetVar (length impParams) (length targetArgs')
         subType <- inferArgsTypes h IntMap.empty m targetArgsWithKinds impParams
@@ -168,7 +168,7 @@ inferTropeEntry h tropeEntry = do
         return (expParams', cod')
       _ -> do
         typeText <- liftIO $ showTypeInMessage h targetType'
-        raiseError m $ "Expected a `define-meta` target, but got: " <> typeText
+        raiseError m $ "Expected a `template` target, but got: " <> typeText
   (expParams', h') <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   cod' <- inferType h' $ weakTropeEntryCod tropeEntry
   let expectedHelperType = m :< WT.Pi PK.normal [] expectedExpParams [] expectedCod
@@ -213,8 +213,8 @@ inferStmtKindTerm h stmtKind =
       return SK.Inline
     SK.Constant ->
       return SK.Constant
-    SK.Macro ->
-      return SK.Macro
+    SK.Template ->
+      return SK.Template
     SK.MacroInline ->
       return SK.MacroInline
     SK.Main t -> do
@@ -712,9 +712,9 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   let piType = m :< WT.Pi piKind impParams' expParams' defaultParamBinders codType
   case lamKind' of
     LK.Fix kind _ (mx, _, x, _) -> do
-      when (kind == LDK.DefineMeta) $ do
+      when (kind == LDK.Template) $ do
         unless (null defaultParams') $ do
-          raiseError m "`define-meta` cannot have default parameters"
+          raiseError m "`template` cannot have default parameters"
         forM_ expParams' $ \(mp, _, _, t) ->
           checkIsCodeType h''' mp t
         checkIsCodeType h''' mx codType

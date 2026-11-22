@@ -66,7 +66,7 @@ newtype Instantiation = Instantiation
 data DefKind
   = NoInline
   | Inline
-  | Macro
+  | Template
   | MacroInline
   | DataIntro
   deriving (Eq, Show)
@@ -108,7 +108,7 @@ type InstanceTable =
 data Handle = Handle
   { substHandle :: Subst.Handle,
     definitions :: Definitions,
-    localMetaDefMap :: IORef (Map.HashMap DD.DefiniteDescription DefInfo),
+    localTemplateMap :: IORef (Map.HashMap DD.DefiniteDescription DefInfo),
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
     tagHandle :: Tag.Handle,

@@ -27,7 +27,7 @@ data BaseStmtKindTerm name binder t
   = Define
   | Inline
   | Constant
-  | Macro
+  | Template
   | MacroInline
   | Main t
   | DataIntro name [binder] [binder] [binder] D.Discriminant
@@ -51,7 +51,7 @@ toOpacityTerm stmtKind =
       O.Clear
     Constant ->
       O.Clear
-    Macro ->
+    Template ->
       O.Clear
     MacroInline ->
       O.Clear
@@ -69,7 +69,7 @@ toLowOpacityTerm stmtKind =
       O.Opaque
     Constant ->
       O.Opaque
-    Macro ->
+    Template ->
       O.Opaque
     MacroInline ->
       O.Opaque
@@ -89,7 +89,7 @@ toLowOpacityType stmtKind =
 isDeferredStmtKind :: BaseStmtKindTerm name binder t -> Bool
 isDeferredStmtKind stmtKind =
   case stmtKind of
-    Macro ->
+    Template ->
       True
     MacroInline ->
       True
@@ -99,7 +99,7 @@ isDeferredStmtKind stmtKind =
 isMetaStmtKind :: BaseStmtKindTerm name binder t -> Bool
 isMetaStmtKind stmtKind =
   case stmtKind of
-    Macro ->
+    Template ->
       True
     MacroInline ->
       True
@@ -115,8 +115,8 @@ toNominalTag stmtKind =
       Just NT.Inline
     Constant ->
       Just NT.Constant
-    Macro ->
-      Just NT.Macro
+    Template ->
+      Just NT.Template
     MacroInline ->
       Just NT.MacroInline
     Main _ ->

@@ -26,7 +26,7 @@ hljs.registerLanguage("neut", function (hljs) {
         "data",
         "default",
         "define",
-        "define-meta",
+        "template",
         "detach",
         "else",
         "else-if",
@@ -109,7 +109,7 @@ hljs.registerLanguage("neut", function (hljs) {
       },
       {
         begin: [
-          /(?<![\w-])(?:define|inline|inline-meta|define-meta|function|alias|constant|data|resource-actual|resource|trope|namespace)/,
+          /(?<![\w-])(?:define|inline|inline-meta|template|function|alias|constant|data|resource-actual|resource|trope|namespace)/,
           /\s+/,
           /[\w-]+/,
         ],

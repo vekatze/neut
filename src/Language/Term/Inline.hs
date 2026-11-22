@@ -71,7 +71,7 @@ new env location traceEnabled = do
   let definitions = Definitions {dmap, declaredExpandedSet}
   currentStepRef <- liftIO $ newIORef 0
   macroCallStack <- liftIO $ newIORef []
-  localMetaDefMap <- liftIO $ newIORef Map.empty
+  localTemplateMap <- liftIO $ newIORef Map.empty
   let initialStage = 0
   let currentStage = initialStage
   let localMetaMemo = OrdMap.empty
@@ -433,7 +433,7 @@ inlineNormal h term = do
       let expArgs' = map normalTerm expArgsNormal
       defaultArgs' <- mapM (traverse (inline' h)) defaultArgs
       let Handle {definitions = Definitions {dmap, declaredExpandedSet}} = h
-      localDefMap <- liftIO $ readIORef (localMetaDefMap h)
+      localDefMap <- liftIO $ readIORef (localTemplateMap h)
       let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
       let reduceApplication mDefaultCallee impParams expParams defaultParams canReduce reduce =
             if length impParams /= length impArgs'
@@ -462,13 +462,13 @@ inlineNormal h term = do
                     reduce subType defaultFrameCtx params
       case e' of
         (_ :< TM.PiIntro attr@(AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body) -> do
-          let canReduce = isLocalDefineMeta lamKind || canReduceByLamKind lamKind
+          let canReduce = isTemplateLamKind lamKind || canReduceByLamKind lamKind
           reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params ->
-            if isLocalDefineMeta lamKind
+            if isTemplateLamKind lamKind
               then do
                 case mapM getGivenTerm params of
                   Just args -> do
-                    (g, defInfo) <- registerLocalMeta h m identity attr impParams expParams defaultParams body
+                    (g, defInfo) <- registerLocalTemplate h m identity attr impParams expParams defaultParams body
                     let DefInfo {defBody, codType} = defInfo
                     asNormal <$> instantiateLocalMeta h m g subType impArgs' (map fst params) defBody codType args
                   Nothing ->
@@ -492,7 +492,7 @@ inlineNormal h term = do
               let canReduce = canInlineDefKind defKind
               reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params ->
                 case defKind of
-                  Macro -> do
+                  Template -> do
                     case mapM getGivenTerm params of
                       Just args -> do
                         Normal {normalTerm = _ :< tracedCall} <- registerResidual h residual
@@ -1109,8 +1109,8 @@ toFrameKind defKind = do
       TermTrace.NoInlineFrame
     Inline ->
       TermTrace.InlineFrame
-    Macro ->
-      TermTrace.MacroFrame
+    Template ->
+      TermTrace.TemplateFrame
     MacroInline ->
       TermTrace.MacroInlineFrame
     DataIntro ->
@@ -1316,15 +1316,15 @@ instantiateLocalMeta h m dd subType impArgs' expParams body codType expArgsAll =
       let fixLam = m :< TM.PiIntro fixAttr [] expParams' [] body''
       return $ m :< TM.PiElim noTrace CC.normal fixLam [] expArgsAll []
 
-isLocalDefineMeta :: LK.LamKindF a -> Bool
-isLocalDefineMeta lamKind =
+isTemplateLamKind :: LK.LamKindF a -> Bool
+isTemplateLamKind lamKind =
   case lamKind of
-    LK.Fix LDK.DefineMeta _ _ ->
+    LK.Fix LDK.Template _ _ ->
       True
     _ ->
       False
 
-registerLocalMeta ::
+registerLocalTemplate ::
   Handle ->
   Hint ->
   Int ->
@@ -1334,9 +1334,9 @@ registerLocalMeta ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   App (DD.DefiniteDescription, DefInfo)
-registerLocalMeta h m identity attr impParams expParams defaultParams body = do
-  let g = DD.getLocalMetaDD identity
-  defMap <- liftIO $ readIORef (localMetaDefMap h)
+registerLocalTemplate h m identity attr impParams expParams defaultParams body = do
+  let g = DD.getLocalTemplateDD identity
+  defMap <- liftIO $ readIORef (localTemplateMap h)
   case Map.lookup g defMap of
     Just defInfo ->
       return (g, defInfo)
@@ -1357,10 +1357,10 @@ registerLocalMeta h m identity attr impParams expParams defaultParams body = do
                 defDefaultParams = defaultParams,
                 defBody = body',
                 codType = codType,
-                defKind = Macro,
+                defKind = Template,
                 traceSiteIDs = IntSet.empty
               }
-      liftIO $ modifyIORef' (localMetaDefMap h) $ Map.insert g defInfo
+      liftIO $ modifyIORef' (localTemplateMap h) $ Map.insert g defInfo
       return (g, defInfo)
 
 canReduceByLamKind :: LK.LamKindF a -> Bool
@@ -1385,7 +1385,7 @@ getSelfIdent lamKind =
 isMacroDef :: DefKind -> Bool
 isMacroDef dk =
   case dk of
-    Macro ->
+    Template ->
       True
     MacroInline ->
       True

@@ -202,8 +202,8 @@ compressStmtKindTerm stmtKind =
       Inline
     Constant ->
       Constant
-    Macro ->
-      Macro
+    Template ->
+      Template
     MacroInline ->
       MacroInline
     Main t ->

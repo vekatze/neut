@@ -39,43 +39,43 @@ constant secondary-combine-int-bool-string: &string {
 }
 
 trope secondary {
-  define-meta announce<bool>(_: 'bool) -> '&string {
+  template announce<bool>(_: 'bool) -> '&string {
     quote {secondary-bool-string}
   }
 
-  define-meta announce<int>(_: 'int) -> '&string {
+  template announce<int>(_: 'int) -> '&string {
     quote {secondary-int-string}
   }
 
-  define-meta announce<list(int)>(_: 'list(int)) -> '&string {
+  template announce<list(int)>(_: 'list(int)) -> '&string {
     quote {secondary-list-int-string}
   }
 
-  define-meta describe<bool>(_: 'bool) -> '&string {
+  template describe<bool>(_: 'bool) -> '&string {
     quote {secondary-describe-bool-string}
   }
 
-  define-meta describe<int>(_: 'int) -> '&string {
+  template describe<int>(_: 'int) -> '&string {
     quote {secondary-describe-int-string}
   }
 
-  define-meta stamp<bool>() -> '&string {
+  template stamp<bool>() -> '&string {
     quote {secondary-stamp-bool-string}
   }
 
-  define-meta stamp<int>() -> '&string {
+  template stamp<int>() -> '&string {
     quote {secondary-stamp-int-string}
   }
 
-  define-meta combine<bool, int>(_: 'bool, _: 'int) -> '&string {
+  template combine<bool, int>(_: 'bool, _: 'int) -> '&string {
     quote {secondary-combine-bool-int-string}
   }
 
-  define-meta combine<int, bool>(_: 'int, _: 'bool) -> '&string {
+  template combine<int, bool>(_: 'int, _: 'bool) -> '&string {
     quote {secondary-combine-int-bool-string}
   }
 
-  define-meta chain<int>(x: 'int) -> '&string {
+  template chain<int>(x: 'int) -> '&string {
     describe(x)
   }
 }

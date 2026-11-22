@@ -105,7 +105,7 @@ parseStmt isInNamespace h = do
       parseData h,
       parseTermDef isInNamespace SK.Inline (parseDef ArrowObject h baseName),
       parseTermDef isInNamespace SK.Constant (parseConstantDef h baseName),
-      parseTermDef isInNamespace SK.Macro (parseDef ArrowMeta h baseName),
+      parseTermDef isInNamespace SK.Template (parseDef ArrowMeta h baseName),
       parseTermDef isInNamespace SK.MacroInline (parseDef ArrowMeta h baseName),
       parseAlias h,
       parseTrope h,
@@ -298,7 +298,7 @@ parseTropeEntryBlock h = do
 
 parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
 parseTropeEntry h = do
-  c1 <- keyword "define-meta"
+  c1 <- keyword "template"
   m <- getCurrentHint
   mTarget <- getCurrentHint
   (targetText, cTarget) <- symbol
@@ -336,7 +336,7 @@ parseNominalEntry h =
     [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
       parseNominalItem Inline (parseNominalGeist ArrowObject h baseName),
       parseNominalItem Constant (parseConstantGeist h baseName),
-      parseNominalItem Macro (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem Template (parseNominalGeist ArrowMeta h baseName),
       parseNominalItem MacroInline (parseNominalGeist ArrowMeta h baseName),
       parseNominalItem Data (parseNominalData h),
       parseNominalItem ResourceActual (parseResourceGeist baseName),

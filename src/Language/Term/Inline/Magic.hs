@@ -672,7 +672,7 @@ getOriginHint h m = do
 
 isInstanceFrame :: (DD.DefiniteDescription, DefKind, Hint) -> Bool
 isInstanceFrame (_, defKind, _) =
-  defKind == Macro
+  defKind == Template
 
 reportMacroError :: Handle -> Hint -> T.Text -> App a
 reportMacroError h m message = do
