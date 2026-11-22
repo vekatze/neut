@@ -2,7 +2,7 @@ import {
   core::eq.generic {eq-data},
   core::int.io {print-int-line},
   core::string {from-text},
-  core::type-value {Void},
+  core::type-value {Opaque, Void},
 }
 
 data phantom(a) {
@@ -48,6 +48,17 @@ define show-parameters() -> text {
   unquote {promote {magic show-type(<item>(value: item, other: int)[limit: int] -> item)}}
 }
 
+define is-opaque-application<f: (a: type) -> type>() -> int {
+  unquote {
+    match magic inspect-type(f(int)) {
+    | Opaque =>
+      quote {1}
+    | _ =>
+      quote {0}
+    }
+  }
+}
+
 define main() -> unit {
   let a: phantom(int) = Left-P;
   let b: phantom(int) = Right-P;
@@ -67,6 +78,7 @@ define main() -> unit {
   print-int-line(unquote {is-void<int>()});
   print-line(from-text(show-variables<int, bool>()));
   print-line(from-text(show-parameters()));
+  print-int-line(is-opaque-application<list>());
   let _ = a;
   let _ = b;
   let _ = c;

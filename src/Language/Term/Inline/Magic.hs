@@ -145,12 +145,8 @@ evaluateInspectType h m moduleID typeExpr = do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
     _ :< TM.TVarGlobal _ _ -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ :< TM.TyApp (_ :< TM.TVarGlobal _ _) _ -> do
+    _ :< TM.TyApp {} -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ -> do
-      reportMacroError h m $
-        "inspect-type: unable to determine type value for this type expression. Got: "
-          <> toTextType (weakenType typeExpr)
 
 evaluateEqType :: Hint -> MID.ModuleID -> TM.Type -> TM.Type -> App TM.Term
 evaluateEqType m moduleID typeExpr1 typeExpr2 = do
