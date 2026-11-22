@@ -6,8 +6,8 @@ Here, we'll see how to interact with the code type `'a`, which enables metaprogr
 
 - [Stages and the Code Modality](#stages-and-the-code-modality)
 - [Top-Level Meta Functions](#top-level-meta-functions)
-- [Custom Instances](#custom-instances)
 - [Compile-Time Primitives](#compile-time-primitives)
+- [Templates](#templates)
 - [More Tools for Code](#more-tools-for-code)
 
 ## Stages and the Code Modality
@@ -79,11 +79,7 @@ define use-code-2(x: 'int) -> 'int {
 
 ## Top-Level Meta Functions
 
-The language has statements for top-level meta functions: `inline-meta` and `template`.
-
-### `inline-meta`
-
-`inline-meta` is the simpler one. This is basically the same as `inline` except that it starts at stage 1, not 0:
+`inline-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
 inline-meta duplicate(x: 'int) -> 'pair(int, int) {
@@ -96,22 +92,32 @@ inline-meta duplicate(x: 'int) -> 'pair(int, int) {
 }
 ```
 
-You can also define recursive functions using `inline-meta`:
+The following syntax sugar is available for calling a meta function:
 
 ```neut
-inline-meta calculate-length<a>(xs: list(a)) -> int {
-  match xs {
-  | Nil =>
-    0
-  | Cons(_, ys) =>
-    add-int(1, calculate-length(ys))
-  }
+define use-duplicate() -> pair(int, int) {
+  duplicate::(10)
+}
+
+// ↓
+
+define use-duplicate() -> pair(int, int) {
+  unquote {duplicate(quote {10})}
 }
 ```
 
-The body of `inline-meta` is reduced only when the body of `define` or `inline` is evaluated.
+## Compile-Time Primitives
 
-### `template`
+Neut provides some compile-time primitives that can only be used at stage 1 or above, including:
+
+- `magic inspect-type(a)`, which inspects the type `a` and returns a structured value
+- `magic compile-error(message)`, which reports a compile-time error
+
+Using these primitives, we can write, for example, functions that behave differently depending on the given types, which would be hard to achieve in ordinary runtime code.
+
+See [Compile-Time Primitives](./terms.md#compile-time-primitives) in Terms for the full list.
+
+## Templates
 
 `template` is useful when generating code recursively.
 
@@ -153,51 +159,43 @@ template bad<a>(x: a) -> 'int {
 
 Like `inline-meta`, its body starts at stage 1.
 
-### Calling Meta Functions
-
-You can call a meta function by writing `foo::(bar, baz)`. This is the same as:
+For example, consider the following meta function:
 
 ```neut
-unquote {foo(quote {bar}, quote {baz})}
-```
-
-For example, the following two definitions mean the same thing:
-
-```neut
-define use-meta() -> pair(int, int) {
-  duplicate::(10)
+template eq-simple<a>(x: '&a, y: '&a) -> 'bool {
+  let k = magic inspect-type(a);
+  match k {
+  | Int64 =>
+    quote {
+      let x = magic cast(&a, int64, unquote {x});
+      let y = magic cast(&a, int64, unquote {y});
+      eq-int64(x, y)
+    }
+  | Rune =>
+    quote {
+      let x = magic cast(&a, rune, unquote {x});
+      let y = magic cast(&a, rune, unquote {y});
+      eq-rune(x, y)
+    }
+  | _ =>
+    magic compile-error("eq-simple doesn't support the given type")
+  }
 }
+```
 
-define use-meta() -> pair(int, int) {
-  unquote {duplicate(quote {10})}
+Here, `eq-simple` inspects `a` at compile time and chooses the implementation accordingly.
+
+Thus, when we write
+
+```neut
+define use-eq(x: &int, y: &int) -> bool {
+  eq-simple::(x, y)
 }
 ```
 
-You can also specify arguments by name. Their order does not matter:
+the compiler can generate integer equality specialized to `int`, rather than a generic runtime dispatcher.
 
-```neut
-foo::{key3 := c, key2 := b, key1 := a}
-```
-
-This is the same as:
-
-```neut
-unquote {foo{key3 := quote {c}, key2 := quote {b}, key1 := quote {a}}}
-```
-
-If the meta function has default parameters, you can override their default values as follows:
-
-```neut
-foo::(bar, baz)[width := 80]
-```
-
-This is the same as:
-
-```neut
-unquote {foo(quote {bar}, quote {baz})[width := quote {80}]}
-```
-
-## Custom Instances
+### Custom Instances
 
 A `trope` groups custom specializations of top-level `template` functions:
 
@@ -235,51 +233,6 @@ define example() -> unit {
 Inside `invoke`, a matching entry behaves like a pre-registered memoized specialization.
 
 When several entries match the same meta function and implicit arguments, the later entry takes priority.
-
-## Compile-Time Primitives
-
-Neut provides some compile-time primitives that can only be used at stage 1 or above, including:
-
-- `magic inspect-type(a)`, which inspects the type `a` and returns a structured value
-- `magic compile-error(message)`, which immediately causes a compile-time error
-
-Using these primitives, we can write, for example, functions that behave differently depending on the given types, which would be hard to achieve in ordinary runtime code.
-
-For example, consider the following meta function:
-
-```neut
-template eq-simple<a>(x: '&a, y: '&a) -> 'bool {
-  let k = magic inspect-type(a);
-  match k {
-  | Int64 =>
-    quote {
-      let x = magic cast(&a, int64, unquote {x});
-      let y = magic cast(&a, int64, unquote {y});
-      eq-int64(x, y)
-    }
-  | Rune =>
-    quote {
-      let x = magic cast(&a, rune, unquote {x});
-      let y = magic cast(&a, rune, unquote {y});
-      eq-rune(x, y)
-    }
-  | _ =>
-    magic compile-error("eq-simple doesn't support the given type")
-  }
-}
-```
-
-Here, `eq-simple` inspects `a` at compile time and chooses the implementation accordingly.
-
-Thus, when we write
-
-```neut
-define use-eq(x: &int, y: &int) -> bool {
-  eq-simple::(x, y)
-}
-```
-
-the compiler can generate integer equality specialized to `int`, rather than a generic runtime dispatcher.
 
 ## More Tools for Code
 

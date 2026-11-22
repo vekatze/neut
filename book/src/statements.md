@@ -523,7 +523,7 @@ Entries in a `trope` are ordered. If multiple entries match the same meta functi
 
 ## `inline-meta`
 
-`inline-meta` defines an inline meta function. It should look like the following:
+`inline-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
 inline-meta duplicate(x: 'int) -> 'pair(int, int) {
@@ -532,11 +532,11 @@ inline-meta duplicate(x: 'int) -> 'pair(int, int) {
     Pair(y, y)
   }
 }
+
+define use-duplicate() -> pair(int, int) {
+  duplicate::(10)
+}
 ```
-
-`inline-meta` is the same as `inline` except that the body starts at stage 1, not 0.
-
-It also supports the same default-parameter syntax as `define` and `inline`.
 
 ## `constant`
 
@@ -1140,9 +1140,9 @@ The following kinds of top-level items can be declared in `nominal`:
 
 - `define`
 - `inline`
-- `constant`
 - `template`
 - `inline-meta`
+- `constant`
 - `data`
 - `resource`
 - `resource-actual`

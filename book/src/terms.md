@@ -1172,7 +1172,7 @@ The same as the [top-level `template`](statements.md#template) except that `e` m
 
 ## `inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
 
-`inline-meta` (at the term-level) is the meta counterpart of the term-level `inline`.
+A term-level `inline-meta` defines a local function at compile time.
 
 ### Example
 
@@ -1201,7 +1201,7 @@ cont
 
 ### Semantics
 
-The same as a term-level `template`, except that the body is expanded at compile time instead of being specialized and memoized.
+The same as the [top-level `inline-meta`](statements.md#inline-meta) except that `e` may capture free variables.
 
 ### Type
 
@@ -1214,7 +1214,7 @@ The same as a term-level `template`, except that the body is expanded at compile
 
 ### Note
 
-- A term-level `inline-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `inline`.
+- A term-level `inline-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
 
 ## `e(e1, ..., en)`
 
@@ -2525,11 +2525,11 @@ e
 
 `invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `template` functions. This effect is scoped to `e`.
 
-`invoke` can only be used at stage 0 or below.
-
 Matching entries are treated as pre-registered memoized specializations while evaluating `e`.
 
-If multiple tropes provide matching entries, the later trope takes priority.
+If multiple tropes provide matching entries, an inner `invoke` takes precedence over an outer one. Within one `invoke`, later tropes take precedence.
+
+`invoke` can only be used at stage 0 or below.
 
 ### Type
 
@@ -3172,21 +3172,21 @@ List[
 
 ### Semantics (get-origin-file-name)
 
-`magic get-origin-file-name()` returns the file name of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the file name of the magic expression itself.
+`magic get-origin-file-name()` returns the file name of the call site that started the current meta-function expansion.
 
-The specialized body of a `template` starts a new expansion, as a `define` does.
+More specifically, this expression returns a file name as follows:
+
+1. Consider all the calls to top-level meta functions that are currently being expanded.
+2. If this expression occurs within the body of a template instance, restrict these calls to those made within the innermost such instance.
+3. If any calls remain, return the file name of the outermost call. Otherwise, return the file name of this expression itself.
 
 ### Semantics (get-origin-line)
 
-`magic get-origin-line()` returns the 1-based line number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the line number of the magic expression itself.
-
-The specialized body of a `template` starts a new expansion, as a `define` does.
+`magic get-origin-line()` returns the 1-based line number at the location used by [`magic get-origin-file-name()`](#semantics-get-origin-file-name).
 
 ### Semantics (get-origin-column)
 
-`magic get-origin-column()` returns the 1-based column number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the column number of the magic expression itself.
-
-The specialized body of a `template` starts a new expansion, as a `define` does.
+`magic get-origin-column()` returns the 1-based column number at the location used by [`magic get-origin-file-name()`](#semantics-get-origin-file-name).
 
 ### Type
 
@@ -3682,7 +3682,7 @@ You can use `name::(e1, ..., en)` to call a fixed-arity meta function.
 ### Example
 
 ```neut
-template make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
+inline-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
   quote {
     let x = unquote {x};
     let y = unquote {y};
@@ -3737,7 +3737,7 @@ Derived from the desugared form.
 ### Example
 
 ```neut
-template make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
+inline-meta make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
   quote {
     let left = unquote {left};
     let right = unquote {right};
