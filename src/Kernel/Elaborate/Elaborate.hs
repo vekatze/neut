@@ -279,6 +279,7 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
   liftIO $ mapM_ (reportTrace h Report.TermPhase "term" . weakenStmt) stmtList'
   mapM_ (detectCyclicTypes h) stmtList'
   generatedStmtList <- liftIO $ reverse <$> readIORef (pendingInstanceDefs h)
+  mapM_ (ensureEmbeddableInstance h) generatedStmtList
   let stmtList'' = stmtList' ++ generatedStmtList
   typeObligationList <- liftIO $ reverse <$> readIORef (typeObligations h)
   obligationErrorList <- concat <$> mapM (checkTypeObligation h) typeObligationList
@@ -526,6 +527,14 @@ ensureEmbeddableStmt h stmt =
     StmtExpose {} ->
       return ()
     StmtNamespace {} ->
+      return ()
+
+ensureEmbeddableInstance :: Handle -> Stmt -> App ()
+ensureEmbeddableInstance h stmt =
+  case stmt of
+    StmtDefine _ _ _ x _ _ _ _ e ->
+      ensureEmbeddable h ("instance " <> TraceSites.sourceLevelName x) e
+    _ ->
       return ()
 
 reportConstantEvaluationFailure :: Handle -> DD.DefiniteDescription -> Hint -> TraceSites.Blocker -> App a
