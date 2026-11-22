@@ -47,6 +47,7 @@ import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.Opacity qualified as O
+import Language.Common.PiKind qualified as PK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
 import Language.Term.Eq qualified as TermEq
@@ -191,23 +192,27 @@ withTypeSubst :: Subst.TypeSubst -> Handle -> Handle
 withTypeSubst sub =
   withPendingTypes (IntMap.toList sub)
 
-enterBinder :: Handle -> Ident -> App (Ident, Handle)
-enterBinder h x = do
+enterBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)
+enterBinder h (m, k, x, t) = do
   renaming <- liftIO $ getBinderRenaming h x
   case renaming of
     Just x' ->
-      return (x', withPendingTerms [(Ident.toInt x, RenamedTerm x')] h)
+      return $ recordBinder (m, k, x', t) $ withPendingTerms [(Ident.toInt x, RenamedTerm x')] h
     Nothing ->
-      return (x, withoutPendingTerms [x] h)
+      return $ recordBinder (m, k, x, t) $ withoutPendingTerms [x] h
 
-enterTypeBinder :: Handle -> Ident -> App (Ident, Handle)
-enterTypeBinder h x = do
+enterTypeBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)
+enterTypeBinder h (m, k, x, t) = do
   renaming <- liftIO $ getBinderRenaming h x
   case renaming of
     Just x' ->
-      return (x', withPendingTypes [(Ident.toInt x, Subst.TypeRenaming x')] h)
+      return $ recordBinder (m, k, x', t) $ withPendingTypes [(Ident.toInt x, Subst.TypeRenaming x')] h
     Nothing ->
-      return (x, withoutPendingTypes [x] h)
+      return $ recordBinder (m, k, x, t) $ withoutPendingTypes [x] h
+
+recordBinder :: BinderF TM.Type -> Handle -> (BinderF TM.Type, Handle)
+recordBinder binder h =
+  (binder, withBinders [binder] h)
 
 getBinderRenaming :: Handle -> Ident -> IO (Maybe Ident)
 getBinderRenaming h x = do
@@ -221,15 +226,15 @@ getBinderRenaming h x = do
       modifyIORef' (emittedBinders h) (IntSet.insert (Ident.toInt x))
       return Nothing
 
-enterBinders :: Handle -> [Ident] -> App ([Ident], Handle)
-enterBinders h xs =
-  case xs of
+enterBinders :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
+enterBinders h binders =
+  case binders of
     [] ->
       return ([], h)
-    x : rest -> do
-      (x', h') <- enterBinder h x
+    binder : rest -> do
+      (binder', h') <- enterBinder h binder
       (rest', h'') <- enterBinders h' rest
-      return (x' : rest', h'')
+      return (binder' : rest', h'')
 
 withPendingTerms :: [(Int, PendingTerm)] -> Handle -> Handle
 withPendingTerms entries h = do
@@ -428,10 +433,9 @@ inlineNormal h term = do
         (impParams', hImp) <- inlineTypeParams h impParams
         (expParams', hExp) <- inlineTermBinders hImp expParams
         (defaultParams', hDefault) <- inlineLetSeq hExp defaultParams
-        (lamKindSelf, hSelf) <- enterSelf hDefault lamKind
-        let hBody = withBinders (impParams' ++ expParams' ++ map fst defaultParams') hSelf
+        lamKindInlined <- traverse (inlineType' hDefault) lamKind
+        (lamKind', hBody) <- enterSelf hDefault impParams' expParams' defaultParams' lamKindInlined
         e' <- if currentStage h >= 1 then liftIO (applyPending hBody e) else inline' hBody e
-        lamKind' <- traverse (inlineType' hDefault) lamKindSelf
         return (lamKind', impParams', expParams', defaultParams', e')
       identity <-
         if isAltered
@@ -559,7 +563,7 @@ inlineNormal h term = do
       reduceDataElim h m traceID isNoetic (zip3 os es' ts') decisionTree
     m :< TM.BoxIntro traceID letSeq e -> do
       (letSeq', hLet) <- inlineLetSeq h letSeq
-      e' <- inline' (withBinders (map fst letSeq') hLet) e
+      e' <- inline' hLet e
       registerResidual h $ m :< TM.BoxIntro traceID letSeq' e'
     m :< TM.BoxIntroLift t e -> do
       t' <- inlineType' h t
@@ -569,14 +573,11 @@ inlineNormal h term = do
       e' <- inline' h e
       return $ asValue $ m :< TM.EmbedIntro e'
     m :< TM.BoxElim traceID castSeq mxt e1 uncastSeq e2 -> do
-      (castSeq', hCastSeq) <- inlineLetSeq h castSeq
-      let hCast = withBinders (map fst castSeq') hCastSeq
-      ((mx, k, x, t), e1') <- bimapM (inlineTypeBinder hCast) (inline' hCast) (mxt, e1)
-      (x', hMxt) <- enterBinder hCast x
-      let mxt' = (mx, k, x', t)
-      let hCont = withBinders [mxt'] hMxt
+      (castSeq', hCast) <- inlineLetSeq h castSeq
+      (mxtInlined, e1') <- bimapM (inlineTypeBinder hCast) (inline' hCast) (mxt, e1)
+      (mxt', hCont) <- enterBinder hCast mxtInlined
       (uncastSeq', hUncast) <- inlineLetSeq hCont uncastSeq
-      e2' <- inline' (withBinders (map fst uncastSeq') hUncast) e2
+      e2' <- inline' hUncast e2
       registerResidual h $ m :< TM.BoxElim traceID castSeq' mxt' e1' uncastSeq' e2'
     m :< TM.CodeIntro codeVariant e -> do
       let hInner = h {currentStage = currentStage h - CV.getStageOffset codeVariant}
@@ -600,18 +601,16 @@ inlineNormal h term = do
         _ :< TM.TauIntro ty -> do
           expand (withTypeValues [(x, ty)] h) e2
         _ -> do
-          (x', h') <- enterTypeBinder h x
-          e2' <- inline' (withTypedIdents [(x', mx :< TM.Tau)] h') e2
+          ((_, _, x', _), h') <- enterTypeBinder h (mx, k, x, mx :< TM.Tau)
+          e2' <- inline' h' e2
           registerResidual h $ m :< TM.TauElim traceID (mx, k, x') e1' e2'
     m :< TM.Let mxt@(_, _, x, _) e1 e2 -> do
       e1' <- inlineNormal h e1
       if isNormalValue e1'
         then expand (withNormalized [(x, e1')] h) e2
         else do
-          (mx, k, _, t) <- inlineTypeBinder h mxt
-          (x', hBody) <- enterBinder h x
-          let mxt' = (mx, k, x', t)
-          e2' <- inline' (withBinders [mxt'] hBody) e2
+          (mxt', hBody) <- inlineTypeBinder h mxt >>= enterBinder h
+          e2' <- inline' hBody e2
           return $ asNormal $ m :< TM.Let mxt' (normalTerm e1') e2'
     m :< TM.Invoke tropeNames body -> do
       tropeEntryList <- activateTropes h m tropeNames
@@ -697,8 +696,9 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
   let (os, es', ts') = unzip3 oets'
   let residualOets = zip3 os (map normalTerm es') ts'
   let residualTree = do
-        (os', hOs) <- enterBinders h os
-        decisionTree' <- inlineDecisionTree (withTypedIdents (zip os' ts') hOs) decisionTree
+        (cursorBinders, hOs) <- enterBinders h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
+        decisionTree' <- inlineDecisionTree hOs decisionTree
+        let os' = map getBinderIdent cursorBinders
         registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es') ts') decisionTree'
   if isNoetic
     then residualTree
@@ -857,23 +857,25 @@ inlineLowMagic h lowMagic =
 
 withBinders :: [BinderF TM.Type] -> Handle -> Handle
 withBinders xts h = do
-  let h' = withTypedIdents (map (\(_, _, x, t) -> (x, t)) xts) h
-  let attrs = foldr (\(_, k, x, _) -> IntMap.insert (Ident.toInt x) (VK.typeAttrs k)) (localTypeAttrs h') xts
-  h' {localTypeAttrs = attrs}
-
-withTypedIdents :: [(Ident, TM.Type)] -> Handle -> Handle
-withTypedIdents xts h =
-  h {localTypeEnv = foldr (\(x, t) -> IntMap.insert (Ident.toInt x) t) (localTypeEnv h) xts}
+  let attrs = foldr (\(_, k, x, _) -> IntMap.insert (Ident.toInt x) (VK.typeAttrs k)) (localTypeAttrs h) xts
+  h {localTypeEnv = TM.insTypeEnv xts (localTypeEnv h), localTypeAttrs = attrs}
 
 withCursorType :: Ident -> TM.Type -> Handle -> Handle
 withCursorType x t h =
   h {localTypeEnv = IntMap.insert (Ident.toInt x) t (localTypeEnv h)}
 
-enterSelf :: Handle -> LK.LamKindF a -> App (LK.LamKindF a, Handle)
-enterSelf h lamKind =
+enterSelf ::
+  Handle ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  LK.LamKindF TM.Type ->
+  App (LK.LamKindF TM.Type, Handle)
+enterSelf h impParams expParams defaultParams lamKind =
   case lamKind of
     LK.Fix kind isDestPassing (mx, k, x, codType) -> do
-      (x', h') <- enterBinder h x
+      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestPassing) impParams expParams (map fst defaultParams) codType
+      ((_, _, x', _), h') <- enterBinder h (mx, k, x, selfType)
       return (LK.Fix kind isDestPassing (mx, k, x', codType), h')
     LK.Normal {} ->
       return (lamKind, h)
@@ -884,11 +886,11 @@ inlineLetSeq h letSeq =
     [] ->
       return ([], h)
     (binder, e) : rest -> do
-      (mx, k, x, t) <- inlineTypeBinder h binder
+      binderInlined <- inlineTypeBinder h binder
       e' <- inline' h e
-      (x', h') <- enterBinder h x
+      (binder', h') <- enterBinder h binderInlined
       (rest', h'') <- inlineLetSeq h' rest
-      return (((mx, k, x', t), e') : rest', h'')
+      return ((binder', e') : rest', h'')
 
 inlineTermBinders :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
 inlineTermBinders =
@@ -898,16 +900,19 @@ inlineTypeParams :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handl
 inlineTypeParams =
   inlineBinders enterTypeBinder
 
-inlineBinders :: (Handle -> Ident -> App (Ident, Handle)) -> Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
+inlineBinders ::
+  (Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)) ->
+  Handle ->
+  [BinderF TM.Type] ->
+  App ([BinderF TM.Type], Handle)
 inlineBinders enter h binders =
   case binders of
     [] ->
       return ([], h)
     binder : rest -> do
-      (mx, k, x, t) <- inlineTypeBinder h binder
-      (x', h') <- enter h x
+      (binder', h') <- inlineTypeBinder h binder >>= enter h
       (rest', h'') <- inlineBinders enter h' rest
-      return ((mx, k, x', t) : rest', h'')
+      return (binder' : rest', h'')
 
 inlineTypeBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type)
 inlineTypeBinder h (m, k, x, t) = do
@@ -923,7 +928,7 @@ inlineDecisionTree h tree =
     DT.Leaf xs letSeq e -> do
       xs' <- liftIO $ concat <$> mapM (resolveLeafVar h) xs
       (letSeq', hLet) <- inlineLetSeq h letSeq
-      e' <- inline' (withBinders (map fst letSeq') hLet) e
+      e' <- inline' hLet e
       return $ DT.Leaf xs' letSeq' e'
     DT.Unreachable ->
       return DT.Unreachable
@@ -956,8 +961,8 @@ inlineCase h decisionCase = do
       dataTerms' <- mapM (inlineType' h) dataTerms
       dataTypes' <- mapM (inlineType' h) dataTypes
       (consImpBinders', hImp) <- inlineTypeParams h consImpBinders
-      (consBinders', hArgs) <- inlineTermBinders (withBinders consImpBinders' hImp) consBinders
-      cont' <- inlineDecisionTree (withBinders consBinders' hArgs) cont
+      (consBinders', hArgs) <- inlineTermBinders hImp consBinders
+      cont' <- inlineDecisionTree hArgs cont
       return $
         DT.ConsCase
           record

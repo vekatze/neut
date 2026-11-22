@@ -172,7 +172,7 @@ analyze h term = do
           (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
           cs3 <- concat <$> mapM (analyze h'') ds
           cs4 <- analyzeType h'' codType
-          let piKind = if isDestPassing then PK.DestPass False else PK.normal
+          let piKind = PK.makeFunctionKind False isDestPassing
           let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
           liftIO $ insertRelevantVar x h''
           cs5 <- analyze (extendHandle (mx, VK.normal, x, piType) h'') e

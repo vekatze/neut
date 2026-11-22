@@ -708,7 +708,7 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   let defaultParamBinders = map fst defaultParams'
   lamKind' <- traverse (inferType h''') lamKind
   let codType = LK.getCodType lamKind'
-  let piKind = lamPiKind $ LK.getIsDestPassing lamKind'
+  let piKind = PK.makeFunctionKind False $ LK.getIsDestPassing lamKind'
   let piType = m :< WT.Pi piKind impParams' expParams' defaultParamBinders codType
   case lamKind' of
     LK.Fix kind _ (mx, _, x, _) -> do
@@ -725,12 +725,6 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
   e' <- check h''' e codType
   return (m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e', piType)
-
-lamPiKind :: Bool -> PK.PiKind
-lamPiKind isDestPassing =
-  if isDestPassing
-    then PK.DestPass False
-    else PK.normal
 
 inferApplication ::
   Handle ->
