@@ -6,20 +6,18 @@ import {
   core::layer {axiom-T},
 }
 
-template make-boxed-pair<actual a>(x: 'a) -> 'pair(^a, ^a) {
-  quote {
-    let !y = unquote {x};
-    Pair(lift {y}, lift {y})
-  }
+template make-boxed-pair<actual a>(x: a) -> pair(^a, ^a) {
+  let !y = x;
+  Pair(lift {y}, lift {y})
 }
 
 define use-unit-lift() -> unit {
-  let _: pair(^unit, ^unit) = make-boxed-pair::(Unit);
+  let _: pair(^unit, ^unit) = make-boxed-pair(Unit);
   Unit
 }
 
 define use-int-lift() -> unit {
-  let _: pair(^int, ^int) = make-boxed-pair::(7);
+  let _: pair(^int, ^int) = make-boxed-pair(7);
   Unit
 }
 

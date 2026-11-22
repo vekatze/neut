@@ -39,43 +39,43 @@ constant secondary-combine-int-bool-string: &string {
 }
 
 trope secondary {
-  template announce<bool>(_: 'bool) -> '&string {
-    quote {secondary-bool-string}
+  template announce<bool>(_: bool) -> &string {
+    secondary-bool-string
   }
 
-  template announce<int>(_: 'int) -> '&string {
-    quote {secondary-int-string}
+  template announce<int>(_: int) -> &string {
+    secondary-int-string
   }
 
-  template announce<list(int)>(_: 'list(int)) -> '&string {
-    quote {secondary-list-int-string}
+  template announce<list(int)>(_: list(int)) -> &string {
+    secondary-list-int-string
   }
 
-  template describe<bool>(_: 'bool) -> '&string {
-    quote {secondary-describe-bool-string}
+  template describe<bool>(_: bool) -> &string {
+    secondary-describe-bool-string
   }
 
-  template describe<int>(_: 'int) -> '&string {
-    quote {secondary-describe-int-string}
+  template describe<int>(_: int) -> &string {
+    secondary-describe-int-string
   }
 
-  template stamp<bool>() -> '&string {
-    quote {secondary-stamp-bool-string}
+  template stamp<bool>() -> &string {
+    secondary-stamp-bool-string
   }
 
-  template stamp<int>() -> '&string {
-    quote {secondary-stamp-int-string}
+  template stamp<int>() -> &string {
+    secondary-stamp-int-string
   }
 
-  template combine<bool, int>(_: 'bool, _: 'int) -> '&string {
-    quote {secondary-combine-bool-int-string}
+  template combine<bool, int>(_: bool, _: int) -> &string {
+    secondary-combine-bool-int-string
   }
 
-  template combine<int, bool>(_: 'int, _: 'bool) -> '&string {
-    quote {secondary-combine-int-bool-string}
+  template combine<int, bool>(_: int, _: bool) -> &string {
+    secondary-combine-int-bool-string
   }
 
-  template chain<int>(x: 'int) -> '&string {
+  template chain<int>(x: int) -> &string {
     describe(x)
   }
 }

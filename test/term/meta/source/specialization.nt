@@ -1,6 +1,4 @@
-template tag<a>(x: 'a) -> 'int {
-  quote {
-    let _ = unquote {x};
-    7
-  }
+template tag<a>(x: a) -> int {
+  let _ = x;
+  7
 }

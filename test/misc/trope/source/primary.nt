@@ -39,51 +39,51 @@ constant primary-combine-list-bool-string: &string {
 }
 
 trope primary {
-  template announce<bool>(_: 'bool) -> '&string {
-    quote {primary-bool-first-string}
+  template announce<bool>(_: bool) -> &string {
+    primary-bool-first-string
   }
 
-  template announce<int>(_: 'int) -> '&string {
-    quote {primary-int-string}
+  template announce<int>(_: int) -> &string {
+    primary-int-string
   }
 
-  template announce<list(int)>(_: 'list(int)) -> '&string {
-    quote {primary-list-int-string}
+  template announce<list(int)>(_: list(int)) -> &string {
+    primary-list-int-string
   }
 
-  template announce<bool>(_: 'bool) -> '&string {
-    quote {primary-bool-second-string}
+  template announce<bool>(_: bool) -> &string {
+    primary-bool-second-string
   }
 
-  template describe<bool>(_: 'bool) -> '&string {
-    quote {primary-describe-bool-string}
+  template describe<bool>(_: bool) -> &string {
+    primary-describe-bool-string
   }
 
-  template describe<list(int)>(_: 'list(int)) -> '&string {
-    quote {primary-describe-list-int-string}
+  template describe<list(int)>(_: list(int)) -> &string {
+    primary-describe-list-int-string
   }
 
-  template stamp<bool>() -> '&string {
-    quote {primary-stamp-bool-string}
+  template stamp<bool>() -> &string {
+    primary-stamp-bool-string
   }
 
-  template combine<bool, int>(_: 'bool, _: 'int) -> '&string {
-    quote {primary-combine-bool-int-string}
+  template combine<bool, int>(_: bool, _: int) -> &string {
+    primary-combine-bool-int-string
   }
 
-  template combine<list(int), bool>(_: 'list(int), _: 'bool) -> '&string {
-    quote {primary-combine-list-bool-string}
+  template combine<list(int), bool>(_: list(int), _: bool) -> &string {
+    primary-combine-list-bool-string
   }
 
-  template chain<bool>(x: 'bool) -> '&string {
+  template chain<bool>(x: bool) -> &string {
     describe(x)
   }
 
-  template cascade<bool>(x: 'bool) -> '&string {
-    quote {describe::(unquote {x})}
+  template cascade<bool>(x: bool) -> &string {
+    describe(x)
   }
 
-  template probe<bool>(x: 'bool) -> '&string {
+  template probe<bool>(x: bool) -> &string {
     describe(x)
   }
 }

@@ -16,11 +16,11 @@ data paren-enum {
 }
 
 define eq-phantom(x: &phantom(int), y: &phantom(int)) -> bool {
-  eq-data::(x, y)
+  eq-data(x, y)
 }
 
 define eq-paren(x: &paren-enum, y: &paren-enum) -> bool {
-  eq-data::(x, y)
+  eq-data(x, y)
 }
 
 define to-int(b: bool) -> int {

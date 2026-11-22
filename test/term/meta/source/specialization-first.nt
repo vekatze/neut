@@ -3,5 +3,5 @@ import {
 }
 
 define get-first() -> int {
-  tag::(add-int(1, 0))
+  tag(add-int(1, 0))
 }

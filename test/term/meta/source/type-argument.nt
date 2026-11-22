@@ -19,85 +19,89 @@ inline-meta _local-meta-keys() -> 'int {
   inline-meta sum(a: 'int, b: 'int) -> 'int {
     quote {add-int(unquote {a}, unquote {b})}
   };
-  template one() -> 'int {
+  inline-meta one() -> 'int {
     quote {1}
   };
   sum{b := one(), a := sum{a := one(), b := one()}}
 }
 
-template _duplicate<a>(!x: 'a) -> 'pair(a, a) {
-  quote {Pair(unquote {x}, unquote {x})}
+template _duplicate<a>(!x: a) -> pair(a, a) {
+  Pair(x, x)
 }
 
-template _describe<a>() -> 'int {
-  match magic inspect-type(a) {
-  | Opaque =>
-    quote {100}
-  | _ =>
-    quote {1}
-  }
-}
-
-template _count-down<a>(n: 'int) -> 'int {
-  quote {
-    if eq-int(unquote {n}, 0) {
-      unquote {_describe<list(a)>()}
-    } else {
-      unquote {_count-down<a>(quote {sub-int(unquote {n}, 1)})}
+template _describe<a>() -> int {
+  unquote {
+    match magic inspect-type(a) {
+    | Opaque =>
+      quote {100}
+    | _ =>
+      quote {1}
     }
   }
 }
 
+template _count-down<a>(n: int) -> int {
+  if eq-int(n, 0) {
+    _describe<list(a)>()
+  } else {
+    _count-down<a>(sub-int(n, 1))
+  }
+}
+
 define _duplicate-generic<a>(x: a) -> pair(a, a) {
-  _duplicate::(x)
+  _duplicate(x)
 }
 
 define _describe-generic<a>(x: a) -> int {
   let _ = x;
-  add-int(unquote {_describe<a>()}, unquote {_count-down<a>(quote {3})})
+  add-int(_describe<a>(), _count-down<a>(3))
 }
 
 define _describe-unpacked(t: type) -> int {
   unpack-type b = t;
-  unquote {_describe<b>()}
+  _describe<b>()
 }
 
-define _describe-default<a>(x: a)[tag: int := unquote {_describe<a>()}] -> int {
+define _describe-default<a>(x: a)[tag: int := _describe<a>()] -> int {
   let _ = x;
   tag
 }
 
-inline _describe-default-inline<a>(x: a)[tag: int := unquote {_describe<a>()}] -> int {
+inline _describe-default-inline<a>(x: a)[tag: int := _describe<a>()] -> int {
   let _ = x;
   tag
 }
 
-inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := _describe<a>()] -> 'int {
+inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := quote {_describe<a>()}] -> 'int {
   quote {
     let _ = unquote {x};
     unquote {tag}
   }
 }
 
-template _list-depth<a>() -> 'int {
-  match magic inspect-type(a) {
-  | Algebraic(_, Cons(t, _), _) =>
-    unpack-type t = t;
-    quote {add-int(1, unquote {_list-depth<t>()})}
-  | _ =>
-    quote {0}
+template _list-depth<a>() -> int {
+  unquote {
+    match magic inspect-type(a) {
+    | Algebraic(_, Cons(t, _), _) =>
+      unpack-type t = t;
+      quote {add-int(1, _list-depth<t>())}
+    | _ =>
+      quote {0}
+    }
   }
 }
 
 trope _deep-bool {
-  template _list-depth<bool>() -> 'int {
-    quote {100}
+  template _list-depth<bool>() -> int {
+    100
   }
 }
 
-template _origin-line<_>() -> 'int {
-  let line = magic get-origin-line();
-  promote {line}
+template _origin-line<_>() -> int {
+  unquote {
+    let line = magic get-origin-line();
+    promote {line}
+  }
 }
 
 define report() -> unit {
@@ -115,10 +119,10 @@ define report() -> unit {
   print-int-line(_describe-default(True));
   print-int-line(_describe-default-inline(True));
   print-int-line(_describe-default-meta::(True));
-  print-int-line(unquote {_list-depth<list(bool)>()});
+  print-int-line(_list-depth<list(bool)>());
   print-int-line({
     invoke _deep-bool;
-    unquote {_list-depth<list(bool)>()}
+    _list-depth<list(bool)>()
   });
-  print-int-line(_origin-line::<int>());
+  print-int-line(_origin-line<int>());
 }

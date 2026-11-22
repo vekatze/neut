@@ -53,7 +53,7 @@ define _simplify-doc(d: doc) -> doc {
 
 inline-meta vet-simple<a>(x: '&a)[ribbon-length: 'int := quote {50}] -> 'unit {
   quote {
-    let tmp = unquote {to-doc(x, quote {False})};
+    let tmp = to-doc(unquote {x}, False);
     pin tmp = _simplify-doc(tmp);
     pin item = show-doc(tmp, unquote {ribbon-length});
     print(item);
