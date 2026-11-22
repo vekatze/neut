@@ -34,7 +34,7 @@ data FrameKind
   = NoInlineFrame
   | InlineFrame
   | TemplateFrame
-  | MacroInlineFrame
+  | DefineMetaFrame
   | DataIntroFrame
   | DefaultValueFrame
   deriving (Eq, Show)

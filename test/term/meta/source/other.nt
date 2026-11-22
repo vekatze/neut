@@ -5,7 +5,7 @@ import {
   core::string.eq {eq-suffix},
 }
 
-inline-meta emit-origin-inner() -> 'unit {
+define-meta emit-origin-inner() -> 'unit {
   let filename: text = magic get-origin-file-name();
   let line = magic get-origin-line();
   let column = magic get-origin-column();
@@ -27,7 +27,7 @@ define big-list-length() -> int {
   n
 }
 
-inline-meta _with-default(f: (bool) -> int, x: 'int)[d: int := f(True)] -> 'int {
+define-meta _with-default(f: (bool) -> int, x: 'int)[d: int := f(True)] -> 'int {
   quote {add-int(unquote {x}, unquote {promote {d}})}
 }
 

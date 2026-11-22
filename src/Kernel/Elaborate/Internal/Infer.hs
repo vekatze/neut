@@ -206,8 +206,8 @@ inferStmtKindTerm h stmtKind =
       return SK.Constant
     SK.Template ->
       return SK.Template
-    SK.MacroInline ->
-      return SK.MacroInline
+    SK.DefineMeta ->
+      return SK.DefineMeta
     SK.Main t -> do
       t' <- inferType h t
       return $ SK.Main t'

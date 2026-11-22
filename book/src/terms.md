@@ -24,7 +24,7 @@
 - [define f(x1: a1, ..., xn: an) -> c { e }; cont](#define-fx1-a1--xn-an---c--e--cont)
 - [inline f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-fx1-a1--xn-an---c--e--cont)
 - [template f(x1: a1, ..., xn: an) -> c { e }; cont](#template-fx1-a1--xn-an---c--e--cont)
-- [inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-meta-fx1-a1--xn-an---c--e--cont)
+- [define-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#define-meta-fx1-a1--xn-an---c--e--cont)
 - [e(e1, ..., en)](#ee1--en)
 - [e{x1 := e1, ..., xn := en}](#ex1--e1--xn--en)
 - [exact e](#exact-e)
@@ -1172,15 +1172,15 @@ Applications are specialized in the same way as a [top-level `template`](./state
 - A term-level `template` is usable only at stage `n <= 0`.
 - As with a top-level `template`, the name can only be used as the head of an application.
 
-## `inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
+## `define-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
 
-A term-level `inline-meta` defines a local function at compile time.
+A term-level `define-meta` defines a local function at compile time.
 
 ### Example
 
 ```neut
-inline-meta double(x: 'int) -> 'int {
-  inline-meta twice(y: 'int) -> 'int {
+define-meta double(x: 'int) -> 'int {
+  define-meta twice(y: 'int) -> 'int {
     quote {mul-int(2, unquote {y})}
   };
   twice(x)
@@ -1190,12 +1190,12 @@ inline-meta double(x: 'int) -> 'int {
 ### Syntax
 
 ```neut
-inline-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
   e
 };
 cont
 
-inline-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
+define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
   e
 };
 cont
@@ -1203,7 +1203,7 @@ cont
 
 ### Semantics
 
-The same as the [top-level `inline-meta`](statements.md#inline-meta) except that `e` may capture free variables.
+The same as the [top-level `define-meta`](statements.md#define-meta) except that `e` may capture free variables.
 
 ### Type
 
@@ -1211,12 +1211,12 @@ The same as the [top-level `inline-meta`](statements.md#inline-meta) except that
 Γ, x1: a1, ..., xn: an, f: (x1: a1, ..., xn: an) -> t ⊢ e: t
 Γ, f: (x1: a1, ..., xn: an) -> t ⊢ cont: b
 ------------------------------------------------------------
-Γ ⊢ inline-meta f(x1: a1, ..., xn: an) -> t {e}; cont: b
+Γ ⊢ define-meta f(x1: a1, ..., xn: an) -> t {e}; cont: b
 ```
 
 ### Note
 
-- A term-level `inline-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
+- A term-level `define-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
 
 ## `e(e1, ..., en)`
 
@@ -2448,7 +2448,7 @@ import {
   core::string {from-text},
 }
 
-inline-meta make-message<a>() -> 'unit {
+define-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
     print(from-text(unquote {promote {t}}))
@@ -3680,7 +3680,7 @@ You can use `name::(e1, ..., en)` to call a fixed-arity meta function.
 ### Example
 
 ```neut
-inline-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
+define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
   quote {
     let x = unquote {x};
     let y = unquote {y};
@@ -3735,7 +3735,7 @@ Derived from the desugared form.
 ### Example
 
 ```neut
-inline-meta make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
+define-meta make-pair<a, b>(left: 'a, right: 'b) -> 'pair(a, b) {
   quote {
     let left = unquote {left};
     let right = unquote {right};

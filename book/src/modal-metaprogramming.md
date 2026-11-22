@@ -79,10 +79,10 @@ define use-code-2(x: 'int) -> 'int {
 
 ## Top-Level Meta Functions
 
-`inline-meta` defines a function at stage 1. It should look like the following:
+`define-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
-inline-meta duplicate(x: 'int) -> 'pair(int, int) {
+define-meta duplicate(x: 'int) -> 'pair(int, int) {
   // stage 1
   quote {
     // stage 0
@@ -156,7 +156,7 @@ For example, consider the following code that doesn't use `template`:
 
 ```neut
 // returns True if `x` equals `y`
-inline-meta eq-data<a>(x: '&a, y: '&a) -> 'bool {
+define-meta eq-data<a>(x: '&a, y: '&a) -> 'bool {
   let t = magic inspect-type(a);
   match t {
   | Algebraic{..} =>
@@ -260,7 +260,7 @@ import {
   core::string {from-text},
 }
 
-inline-meta make-message<a>() -> 'unit {
+define-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
     print(from-text(unquote {promote {t}}))

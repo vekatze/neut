@@ -68,7 +68,7 @@ data DefKind
   = NoInline
   | Inline
   | Template
-  | MacroInline
+  | DefineMeta
   | DataIntro
   deriving (Eq, Show)
 

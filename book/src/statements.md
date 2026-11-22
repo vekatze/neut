@@ -9,7 +9,7 @@
 - [inline](#inline)
 - [template](#template)
 - [trope](#trope)
-- [inline-meta](#inline-meta)
+- [define-meta](#define-meta)
 - [constant](#constant)
 - [data](#data)
 - [alias](#alias)
@@ -522,12 +522,12 @@ Write default parameters without their values, as in `[width: int]`.
 
 Within [`invoke`](./terms.md#invoke), the compiler uses an entry when the template and its implicit arguments match. If several entries in the same trope match, the last one is used.
 
-## `inline-meta`
+## `define-meta`
 
-`inline-meta` defines a function at stage 1. It should look like the following:
+`define-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
-inline-meta duplicate(x: 'int) -> 'pair(int, int) {
+define-meta duplicate(x: 'int) -> 'pair(int, int) {
   quote {
     let y = unquote {x};
     Pair(y, y)
@@ -1099,7 +1099,7 @@ nominal {
   define scale(x: int)[factor: int] -> int,
   inline twice(x: int) -> int,
   template describe<a>(x: a) -> unit,
-  inline-meta emit(x: 'int) -> 'int,
+  define-meta emit(x: 'int) -> 'int,
   constant answer: int,
   data stream(a: type),
   resource buffer,
@@ -1143,7 +1143,7 @@ The following kinds of top-level items can be declared in `nominal`:
 - `define`
 - `inline`
 - `template`
-- `inline-meta`
+- `define-meta`
 - `constant`
 - `data`
 - `resource`

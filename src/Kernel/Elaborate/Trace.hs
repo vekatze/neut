@@ -98,8 +98,8 @@ frameKindText frameKind =
       "inline"
     TermTrace.TemplateFrame ->
       "template"
-    TermTrace.MacroInlineFrame ->
-      "inline-meta"
+    TermTrace.DefineMetaFrame ->
+      "define-meta"
     TermTrace.DataIntroFrame ->
       "data-intro"
     TermTrace.DefaultValueFrame ->

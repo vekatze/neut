@@ -106,7 +106,7 @@ parseStmt isInNamespace h = do
       parseTermDef isInNamespace SK.Inline (parseDef ArrowObject h baseName),
       parseTermDef isInNamespace SK.Constant (parseConstantDef h baseName),
       parseTermDef isInNamespace SK.Template (parseDef ArrowObject h baseName),
-      parseTermDef isInNamespace SK.MacroInline (parseDef ArrowMeta h baseName),
+      parseTermDef isInNamespace SK.DefineMeta (parseDef ArrowMeta h baseName),
       parseAlias h,
       parseTrope h,
       parseNominal h,
@@ -324,7 +324,7 @@ parseNominalEntry h =
       parseNominalItem Inline (parseNominalGeist ArrowObject h baseName),
       parseNominalItem Constant (parseConstantGeist h baseName),
       parseNominalItem Template (parseNominalGeist ArrowObject h baseName),
-      parseNominalItem MacroInline (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem DefineMeta (parseNominalGeist ArrowMeta h baseName),
       parseNominalItem Data (parseNominalData h),
       parseNominalItem ResourceActual (parseResourceGeist baseName),
       parseNominalItem Resource (parseResourceGeist baseName)

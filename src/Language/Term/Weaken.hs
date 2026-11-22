@@ -325,8 +325,8 @@ weakenStmtKindTerm stmtKind =
       Constant
     Template ->
       Template
-    MacroInline ->
-      MacroInline
+    DefineMeta ->
+      DefineMeta
     Main t ->
       Main (weakenType t)
     DataIntro dataName dataParams consImpParams expConsParams discriminant -> do

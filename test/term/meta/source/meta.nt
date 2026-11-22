@@ -8,23 +8,23 @@ import {
   this::type-argument,
 }
 
-inline-meta emit-origin-outer() -> 'unit {
+define-meta emit-origin-outer() -> 'unit {
   quote {this::other::emit-origin-inner::()}
 }
 
-inline-meta cm-inner() -> 'int {
+define-meta cm-inner() -> 'int {
   quote {21}
 }
 
-inline-meta cm-outer() -> 'int {
+define-meta cm-outer() -> 'int {
   quote {cm-inner::()}
 }
 
-inline-meta cm-param<_>() -> 'int {
+define-meta cm-param<_>() -> 'int {
   quote {22}
 }
 
-inline-meta emit-keyword-args(key1: 'int, key2: 'int, key3: 'int) -> 'unit {
+define-meta emit-keyword-args(key1: 'int, key2: 'int, key3: 'int) -> 'unit {
   quote {
     print-int-line(unquote {key1});
     print-int-line(unquote {key2});

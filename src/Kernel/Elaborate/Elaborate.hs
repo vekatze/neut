@@ -732,8 +732,8 @@ elaborateStmtKindTerm h stmtKind =
       return SK.Constant
     SK.Template ->
       return SK.Template
-    SK.MacroInline ->
-      return SK.MacroInline
+    SK.DefineMeta ->
+      return SK.DefineMeta
     SK.Main t -> do
       t' <- elaborateType h t
       return $ SK.Main t'
@@ -1784,8 +1784,8 @@ stmtKindToDefKind stmtKind defaultParams =
       Just InlineHandle.Inline
     SK.Template ->
       Just InlineHandle.Template
-    SK.MacroInline ->
-      Just InlineHandle.MacroInline
+    SK.DefineMeta ->
+      Just InlineHandle.DefineMeta
     SK.DataIntro {} ->
       Just InlineHandle.DataIntro
     _ ->
@@ -1800,7 +1800,7 @@ prepareDefinitionTrace traceHandle mDefKind term = do
       return (term, TraceSites.traceIDSet term)
     Just InlineHandle.Template ->
       return (term, IntSet.empty)
-    Just InlineHandle.MacroInline ->
+    Just InlineHandle.DefineMeta ->
       TraceSites.annotate traceHandle term
     Just InlineHandle.DataIntro ->
       return (term, TraceSites.traceIDSet term)
@@ -1816,7 +1816,7 @@ shouldTraceDefinition mDefKind = do
       True
     Just InlineHandle.Template ->
       False
-    Just InlineHandle.MacroInline ->
+    Just InlineHandle.DefineMeta ->
       True
     Just InlineHandle.DataIntro ->
       True

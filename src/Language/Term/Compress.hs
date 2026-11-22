@@ -204,8 +204,8 @@ compressStmtKindTerm stmtKind =
       Constant
     Template ->
       Template
-    MacroInline ->
-      MacroInline
+    DefineMeta ->
+      DefineMeta
     Main t ->
       Main (compressType t)
     DataIntro name dataParams consImpParams consParams disc ->

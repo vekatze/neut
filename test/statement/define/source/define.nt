@@ -79,7 +79,7 @@ define keep(x: number) -> number {
   x
 }
 
-inline-meta use-before-definitions() -> 'int {
+define-meta use-before-definitions() -> 'int {
   quote {add-int(double(3), base)}
 }
 

@@ -320,8 +320,8 @@ discernStmtKindTerm h stmtKind m =
       return SK.Constant
     SK.Template ->
       return SK.Template
-    SK.MacroInline ->
-      return SK.MacroInline
+    SK.DefineMeta ->
+      return SK.DefineMeta
     SK.Main _ -> do
       unitType <- getUnitType h m
       return $ SK.Main unitType
@@ -368,7 +368,7 @@ toCandidateKindTerm stmtKind =
       Function
     SK.Template ->
       Function
-    SK.MacroInline ->
+    SK.DefineMeta ->
       Function
     SK.Main {} ->
       Function

@@ -197,7 +197,7 @@ template meta-internal-invoke<a>(x: a) -> &string {
   describe(x)
 }
 
-inline-meta inline-meta-internal-invoke<a>(x: 'a) -> '&string {
+define-meta define-meta-internal-invoke<a>(x: 'a) -> '&string {
   quote {
     invoke local;
     describe(unquote {x})
@@ -213,13 +213,13 @@ define meta-invoke-under-secondary() -> unit {
   expect("[meta] template under secondary", meta-internal-invoke(True), secondary-describe-bool-string)
 }
 
-define inline-meta-invoke-plain() -> unit {
-  expect("[meta] inline-meta plain", inline-meta-internal-invoke::(True), default-describe-string)
+define define-meta-invoke-plain() -> unit {
+  expect("[meta] define-meta plain", define-meta-internal-invoke::(True), default-describe-string)
 }
 
-define inline-meta-invoke-under-secondary() -> unit {
+define define-meta-invoke-under-secondary() -> unit {
   invoke secondary;
-  expect("[meta] inline-meta under secondary", inline-meta-internal-invoke::(True), secondary-describe-bool-string)
+  expect("[meta] define-meta under secondary", define-meta-internal-invoke::(True), secondary-describe-bool-string)
 }
 
 template invoke-setter<a>(x: a) -> &string {
@@ -252,8 +252,8 @@ define main() -> unit {
   invoke-does-not-persist();
   meta-invoke-plain();
   meta-invoke-under-secondary();
-  inline-meta-invoke-plain();
-  inline-meta-invoke-under-secondary();
+  define-meta-invoke-plain();
+  define-meta-invoke-under-secondary();
   no-invoke-leak-across-inline();
   expect("[]: announce bool", announce(True), default-announce-string);
   expect("[]: describe bool", describe(True), default-describe-string);

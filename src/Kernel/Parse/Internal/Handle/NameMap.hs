@@ -363,7 +363,7 @@ stripTag (dd, (m, _tag, gn)) =
 tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestPassing -> GN.GlobalName
 tagToGlobalName tag arity isConstLike isDestPassing =
   case tag of
-    MacroInline ->
+    DefineMeta ->
       GN.TopLevelMetaTerm arity
     _ ->
       GN.TopLevelFuncTerm arity isConstLike isDestPassing

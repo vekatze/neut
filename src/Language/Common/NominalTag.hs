@@ -17,7 +17,7 @@ data NominalTag
   | Inline
   | Constant
   | Template
-  | MacroInline
+  | DefineMeta
   | Data
   | Resource
   | ResourceActual
@@ -34,8 +34,8 @@ nominalTagToText tag =
       "constant"
     Template ->
       "template"
-    MacroInline ->
-      "inline-meta"
+    DefineMeta ->
+      "define-meta"
     Data ->
       "data"
     Resource ->
@@ -54,7 +54,7 @@ isTermTag tag =
       True
     Template ->
       True
-    MacroInline ->
+    DefineMeta ->
       True
     Data ->
       False
@@ -72,7 +72,7 @@ isExpandedTag tag =
       True
     Template ->
       True
-    MacroInline ->
+    DefineMeta ->
       True
     _ ->
       False

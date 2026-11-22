@@ -4,8 +4,8 @@ import {
   core::type-value {Algebraic, Opaque},
 }
 
-inline-meta _is-list-of-int() -> 'int {
-  inline-meta probe<f: (type) -> type>() -> 'int {
+define-meta _is-list-of-int() -> 'int {
+  define-meta probe<f: (type) -> type>() -> 'int {
     if magic eq-type(f(int), list(int)) {
       quote {1}
     } else {
@@ -15,11 +15,11 @@ inline-meta _is-list-of-int() -> 'int {
   probe<list>()
 }
 
-inline-meta _local-meta-keys() -> 'int {
-  inline-meta sum(a: 'int, b: 'int) -> 'int {
+define-meta _local-meta-keys() -> 'int {
+  define-meta sum(a: 'int, b: 'int) -> 'int {
     quote {add-int(unquote {a}, unquote {b})}
   };
-  inline-meta one() -> 'int {
+  define-meta one() -> 'int {
     quote {1}
   };
   sum{b := one(), a := sum{a := one(), b := one()}}
@@ -72,7 +72,7 @@ inline _describe-default-inline<a>(x: a)[tag: int := _describe<a>()] -> int {
   tag
 }
 
-inline-meta _describe-default-meta<a>(x: 'a)[tag: 'int := quote {_describe<a>()}] -> 'int {
+define-meta _describe-default-meta<a>(x: 'a)[tag: 'int := quote {_describe<a>()}] -> 'int {
   quote {
     let _ = unquote {x};
     unquote {tag}

@@ -31,7 +31,7 @@ define to-int(b: bool) -> int {
   }
 }
 
-inline-meta is-void<a>() -> 'int {
+define-meta is-void<a>() -> 'int {
   match magic inspect-type(a) {
   | Void =>
     quote {1}

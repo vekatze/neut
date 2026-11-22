@@ -111,7 +111,7 @@ template outer<b>() -> int {
   f(True)
 }
 
-inline-meta make-scaled(x: 'int) -> 'int {
+define-meta make-scaled(x: 'int) -> 'int {
   quote {
     template scaled<a>(y: a) -> int {
       let _ = y;
@@ -192,7 +192,7 @@ define captured-by-meta(k: int, n: int) -> int {
       k
     } else {
       unquote {
-        inline-meta step(j: 'int) -> 'int {
+        define-meta step(j: 'int) -> 'int {
           quote {add-int(1, countdown(unquote {j}))}
         };
         step(quote {sub-int(i, 1)})

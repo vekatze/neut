@@ -192,8 +192,8 @@ liftStmtKindTerm _h nsPath stmtKind = do
       SK.Constant
     SK.Template ->
       SK.Template
-    SK.MacroInline ->
-      SK.MacroInline
+    SK.DefineMeta ->
+      SK.DefineMeta
     SK.Main t ->
       SK.Main t
     SK.DataIntro name dataParams consImpParams expConsParams discriminant -> do

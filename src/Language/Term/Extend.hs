@@ -176,8 +176,8 @@ extendStmtKindTerm stmtKind =
       Constant
     Template ->
       Template
-    MacroInline ->
-      MacroInline
+    DefineMeta ->
+      DefineMeta
     Main t ->
       Main (extendType t)
     DataIntro name dataParams consImpParams consParams disc ->

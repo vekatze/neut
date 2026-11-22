@@ -503,7 +503,7 @@ inlineNormal h term = do
               let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
               let canReduce = canInlineDefKind defKind
               reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
-                let tracer = if defKind == MacroInline then withMacroHint h dd defKind m else id
+                let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
                 if hasNonValueSource params && not (isActive h)
                   then registerResidual h residual
                   else do
@@ -1106,8 +1106,8 @@ toFrameKind defKind = do
       TermTrace.InlineFrame
     Template ->
       TermTrace.TemplateFrame
-    MacroInline ->
-      TermTrace.MacroInlineFrame
+    DefineMeta ->
+      TermTrace.DefineMetaFrame
     DataIntro ->
       TermTrace.DataIntroFrame
 
