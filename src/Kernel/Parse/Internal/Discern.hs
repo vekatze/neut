@@ -818,21 +818,23 @@ discernExposeItem :: H.Handle -> RawExposeItem -> App (Hint, DD.DefiniteDescript
 discernExposeItem h (RawExposeItem m (name, _) asClause) = do
   (dd, (_, gn)) <- resolveName h m name
   case gn of
-    GN.TopLevelFuncTerm {} -> do
-      let currentGlobalLocator = Locator.getCurrentGlobalLocator (H.locatorHandle h)
-      unless (DD.strictGlobalLocator dd == currentGlobalLocator) $
-        raiseError m "The target of this `expose` is not defined in this file"
-      let extName =
-            case asClause of
-              Just (_, (ext, _)) ->
-                ext
-              Nothing ->
-                EN.ExternalName $ DD.localLocator dd
-      mDecl <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) extName
-      when (isJust mDecl) $ do
-        raiseError m $ "`" <> EN.reify extName <> "` is already declared as a foreign function"
-      liftIO $ PreDecl.insertExposed (H.preDeclHandle h) extName m
-      return (m, dd, extName)
+    GN.TopLevelFuncTerm _ isConstLike _
+      | not isConstLike -> do
+          let currentGlobalLocator = Locator.getCurrentGlobalLocator (H.locatorHandle h)
+          unless (DD.strictGlobalLocator dd == currentGlobalLocator) $
+            raiseError m "The target of this `expose` is not defined in this file"
+          ensureGlobalNotHeadOnly h m dd
+          let extName =
+                case asClause of
+                  Just (_, (ext, _)) ->
+                    ext
+                  Nothing ->
+                    EN.ExternalName $ DD.localLocator dd
+          mDecl <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) extName
+          when (isJust mDecl) $ do
+            raiseError m $ "`" <> EN.reify extName <> "` is already declared as a foreign function"
+          liftIO $ PreDecl.insertExposed (H.preDeclHandle h) extName m
+          return (m, dd, extName)
     _ ->
       raiseError m $ "`" <> renderDD (H.modulePathMap h) dd <> "` is not a function"
 
