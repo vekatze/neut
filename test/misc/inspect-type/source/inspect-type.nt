@@ -1,6 +1,7 @@
 import {
   core::eq.generic {eq-data},
   core::int.io {print-int-line},
+  core::string {from-text},
   core::type-value {Void},
 }
 
@@ -39,6 +40,14 @@ inline-meta is-void<a>() -> 'int {
   }
 }
 
+define show-variables<left, right>() -> text {
+  unquote {promote {magic show-type(pair(left, pair(right, left)))}}
+}
+
+define show-parameters() -> text {
+  unquote {promote {magic show-type(<item>(value: item, other: int)[limit: int] -> item)}}
+}
+
 define main() -> unit {
   let a: phantom(int) = Left-P;
   let b: phantom(int) = Right-P;
@@ -56,6 +65,8 @@ define main() -> unit {
   print-int-line(to-int(r4));
   print-int-line(unquote {is-void<void>()});
   print-int-line(unquote {is-void<int>()});
+  print-line(from-text(show-variables<int, bool>()));
+  print-line(from-text(show-parameters()));
   let _ = a;
   let _ = b;
   let _ = c;

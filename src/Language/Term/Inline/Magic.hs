@@ -58,6 +58,7 @@ import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
 import Language.Term.Inline.Handle
+import Language.Term.NormalizeNames (normalizeNames)
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
@@ -454,7 +455,7 @@ constructIntTerm m value = do
 
 evaluateShowType :: Hint -> TM.Type -> App TM.Term
 evaluateShowType m typeExpr = do
-  let typeText = toTextType $ weakenType typeExpr
+  let typeText = toTextType $ weakenType $ normalizeNames typeExpr
   return $ m :< TM.Prim (PV.Text typeText)
 
 evaluateTextCons :: Handle -> Hint -> TM.Term -> TM.Term -> App TM.Term
