@@ -235,7 +235,7 @@ toTextDefinition stmtKind name expParams cod body =
     <> Weak.toTextIndented (Weak.Kit 1 True) body
     <> "\n}"
 
-toTextStmtKind :: SK.StmtKindTerm WT.WeakType -> T.Text
+toTextStmtKind :: SK.StmtKindTerm t -> T.Text
 toTextStmtKind stmtKind =
   case stmtKind of
     SK.Define ->
@@ -303,6 +303,12 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
 
 elaborateStmt :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt h stmt = do
+  (stmtList, remarks) <- elaborateStmt' h stmt
+  mapM_ (ensureEmbeddableStmt h) stmtList
+  return (stmtList, remarks)
+
+elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
+elaborateStmt' h stmt = do
   case stmt of
     WeakStmtDefineTerm isConstLike stmtKind m x impParams expParams defaultParams codType e -> do
       stmtKind' <- elaborateStmtKindTerm h stmtKind
@@ -338,10 +344,7 @@ elaborateStmt h stmt = do
               IntSet.empty
         _ ->
           return ()
-      remarks <- do
-        affHandle <- liftIO $ EnsureAffinity.new h
-        let dummyAttr = AttrL.Attr {lamKind = LK.Normal Nothing False codType', identity = 0}
-        EnsureAffinity.ensureAffinity affHandle $ m :< TM.PiIntro dummyAttr impParams' expParams' defaultParams' e'
+      remarks <- checkAffinity h $ makeFunctionTerm m impParams' expParams' defaultParams' codType' e'
       usesEmbed <- liftIO $ S.member x <$> readIORef (embeddingDefs h)
       let traceEnabled = shouldTraceDefinition mDefKind || usesEmbed
       (impParams'', defaultParams'', expParams'', codType'', e'') <- withFreshInstanceTable h $ do
@@ -359,8 +362,6 @@ elaborateStmt h stmt = do
         return (impParams'', defaultParams'', expParams'', codType'', e'')
       (eFinal, traceSiteIDs) <-
         liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
-      unless (SK.isMacroStmtKind stmtKind) $ do
-        ensureEmbeddable h (toTextStmtKind stmtKind <> " " <> TraceSites.sourceLevelName x) eFinal
       when (isConstLike && not (isConstantMetaStmtKind stmtKind)) $ do
         let bodyHint = case e' of
               bodyMeta :< _ -> bodyMeta
@@ -400,6 +401,7 @@ elaborateStmt h stmt = do
       discarder' <- elaborate' h discarder
       copier' <- elaborate' h copier
       resourceSize' <- elaborate' h resourceSize
+      remarks <- concat <$> mapM (checkAffinity h) [discarder', copier', resourceSize']
       unitType' <- elaborateType h unitType
       discarder'' <- inline h m discarder'
       copier'' <- inline h m copier'
@@ -413,7 +415,7 @@ elaborateStmt h stmt = do
       unitType'' <- inlineType h m unitType'
       let result = StmtDefineResource (SavedHint m) dd resourceID unitType'' discarder'' copier'' resourceSize''
       register h $ makeRegistration Nothing result
-      return ([result], [])
+      return ([result], remarks)
     WeakStmtTrope m name defineMetaList -> do
       defineMetaList' <- mapM (elaborateDefineMeta h name) defineMetaList
       let tropeStmt = StmtTrope (SavedHint m) name defineMetaList'
@@ -485,6 +487,46 @@ elaborateDefineMeta h ownerName defineMeta = do
         defineMetaBody = body',
         defineMetaHelperName = weakDefineMetaHelperName defineMeta
       }
+
+checkAffinity :: Handle -> TM.Term -> App [L.Log]
+checkAffinity h e = do
+  affHandle <- liftIO $ EnsureAffinity.new h
+  EnsureAffinity.ensureAffinity affHandle e
+
+makeFunctionTerm ::
+  Hint ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  TM.Type ->
+  TM.Term ->
+  TM.Term
+makeFunctionTerm m impParams expParams defaultParams codType body = do
+  let dummyAttr = AttrL.Attr {lamKind = LK.Normal Nothing False codType, identity = 0}
+  m :< TM.PiIntro dummyAttr impParams expParams defaultParams body
+
+ensureEmbeddableStmt :: Handle -> Stmt -> App ()
+ensureEmbeddableStmt h stmt =
+  case stmt of
+    StmtDefine _ stmtKind _ x _ _ defaultParams _ e ->
+      unless (SK.isMacroStmtKind stmtKind) $ do
+        let headLabel = toTextStmtKind stmtKind <> " " <> TraceSites.sourceLevelName x
+        mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
+    StmtDefineResource _ x _ _ discarder copier resourceSize -> do
+      let headLabel = "resource " <> TraceSites.sourceLevelName x
+      mapM_ (ensureEmbeddable h headLabel) [discarder, copier, resourceSize]
+    StmtDefineType {} ->
+      return ()
+    StmtTrope {} ->
+      return ()
+    StmtVariadic {} ->
+      return ()
+    StmtForeign {} ->
+      return ()
+    StmtExpose {} ->
+      return ()
+    StmtNamespace {} ->
+      return ()
 
 reportConstantEvaluationFailure :: Handle -> DD.DefiniteDescription -> Hint -> TraceSites.Blocker -> App a
 reportConstantEvaluationFailure h constantName bodyHint blocker = do
