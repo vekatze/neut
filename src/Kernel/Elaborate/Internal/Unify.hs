@@ -11,7 +11,6 @@ import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class
 import Data.HashMap.Strict qualified as Map
-import Data.IntMap qualified as IntMap
 import Data.List (partition)
 import Data.Set qualified as S
 import Data.Text qualified as T
@@ -311,28 +310,13 @@ simplifyBinder ::
   ([BinderF WT.WeakType], [WT.WeakType]) ->
   IO [(C.Constraint, C.Constraint)]
 simplifyBinder h orig (impParams1, types1) (impParams2, types2) = do
-  (impConstraints, sub) <- simplifyTypeBinders h orig IntMap.empty impParams1 impParams2
+  let impConstraints = zipWith (\(_, _, _, t1) (_, _, _, t2) -> (C.Eq t1 t2, orig)) impParams1 impParams2
+  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TVar x1) impParams1
+  let sub = Subst.makeTypeSubst (map getBinderIdent impParams2) typeVars1
   constraints <- forM (zip types1 types2) $ \(t1, t2) -> do
     t2' <- Subst.substType (substHandle h) sub t2
     return (C.Eq t1 t2', orig)
   return $ impConstraints ++ constraints
-
-simplifyTypeBinders ::
-  Handle ->
-  C.Constraint ->
-  Subst.TypeSubst ->
-  [BinderF WT.WeakType] ->
-  [BinderF WT.WeakType] ->
-  IO ([(C.Constraint, C.Constraint)], Subst.TypeSubst)
-simplifyTypeBinders h orig sub params1 params2 =
-  case (params1, params2) of
-    ((m1, _, x1, t1) : xts1, (_, _, x2, t2) : xts2) -> do
-      t2' <- Subst.substType (substHandle h) sub t2
-      let sub' = IntMap.insert (Ident.toInt x2) (Subst.TypeValue (m1 :< WT.TVar x1)) sub
-      (rest, sub'') <- simplifyTypeBinders h orig sub' xts1 xts2
-      return ((C.Eq t1 t2', orig) : rest, sub'')
-    _ ->
-      return ([], sub)
 
 asAppliedTypeConstructor :: WT.WeakType -> Maybe (WT.WeakType, [WT.WeakType])
 asAppliedTypeConstructor t =

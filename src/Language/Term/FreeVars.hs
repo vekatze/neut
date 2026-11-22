@@ -82,7 +82,7 @@ freeVarsType ty =
     _ :< TM.TyApp t args ->
       S.unions $ freeVarsType t : map freeVarsType args
     _ :< TM.Pi _ impParams expParams defaultParams t ->
-      freeVarsBinderType (impParams ++ expParams ++ defaultParams) (freeVarsType t)
+      freeVarsBinderType impParams $ S.unions $ map freeVarsType $ t : map getBinderType (expParams ++ defaultParams)
     _ :< TM.Data _ _ es ->
       S.unions $ map freeVarsType es
     _ :< TM.Box t ->

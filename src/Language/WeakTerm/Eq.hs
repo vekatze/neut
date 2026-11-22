@@ -26,7 +26,7 @@ eqType (_ :< ty1) (_ :< ty2)
     WT.Pi pk2 impParams2 expParams2 defaultParams2 cod2 <- ty2 = do
       let b1 = pk1 == pk2
       let b2 = eqImpParams impParams1 impParams2
-      let b3 = eqBinderType expParams1 expParams2
+      let b3 = eqExpParams expParams1 expParams2
       let b4 = eqDefaultBinderType defaultParams1 defaultParams2
       let b5 = eqType cod1 cod2
       b1 && b2 && b3 && b4 && b5
@@ -65,9 +65,10 @@ eqType (_ :< ty1) (_ :< ty2)
   | otherwise =
       False
 
-eqImpParams :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
-eqImpParams =
-  eqBinderType
+eqExpParams :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
+eqExpParams xts1 xts2 =
+  length xts1 == length xts2
+    && and (zipWith (\(_, k1, _, t1) (_, k2, _, t2) -> k1 == k2 && eqType t1 t2) xts1 xts2)
 
 eqDefaultBinderType :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
 eqDefaultBinderType xts1 xts2
@@ -83,8 +84,8 @@ eqDefaultBinderType xts1 xts2
   | otherwise =
       False
 
-eqBinderType :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
-eqBinderType xts1 xts2
+eqImpParams :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
+eqImpParams xts1 xts2
   | [] <- xts1,
     [] <- xts2 =
       True
@@ -92,7 +93,7 @@ eqBinderType xts1 xts2
     (_, k2, x2, t2) : rest2 <- xts2 = do
       let b1 = k1 == k2 && x1 == x2
       let b2 = eqType t1 t2
-      let b3 = eqBinderType rest1 rest2
+      let b3 = eqImpParams rest1 rest2
       b1 && b2 && b3
   | otherwise =
       False

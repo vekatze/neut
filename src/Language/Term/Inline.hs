@@ -766,9 +766,9 @@ inlineType' h ty = do
           return $ m :< TM.TyApp t' args'
     m :< TM.Pi piKind impParams expParams defaultParams cod -> do
       (impParams', h1) <- inlineTypeParams h impParams
-      (expParams', h2) <- inlineTermBinders h1 expParams
-      (defaultParams', h3) <- inlineTermBinders h2 defaultParams
-      cod' <- inlineType' h3 cod
+      (expParams', _) <- inlineTermBinders h1 expParams
+      (defaultParams', _) <- inlineTermBinders h1 defaultParams
+      cod' <- inlineType' h1 cod
       return $ m :< TM.Pi piKind impParams' expParams' defaultParams' cod'
     m :< TM.Data attr name es -> do
       es' <- mapM (inlineType' h) es

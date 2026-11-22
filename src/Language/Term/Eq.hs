@@ -2,7 +2,8 @@ module Language.Term.Eq (eqType, eqTypes) where
 
 import Control.Comonad.Cofree
 import Data.Map.Strict qualified as Map
-import Language.Common.Binder (BinderF)
+import Data.Text qualified as T
+import Language.Common.Binder (BinderF, getBinderIdent)
 import Language.Common.Ident (Ident)
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Term.Term qualified as TM
@@ -30,14 +31,12 @@ eqTypeWithEnv env (_ :< type1) (_ :< type2) =
         && length args1 == length args2
         && and (zipWith (eqTypeWithEnv env) args1 args2)
     (TM.Pi pk1 impParams1 expParams1 defaultParams1 cod1, TM.Pi pk2 impParams2 expParams2 defaultParams2 cod2) -> do
-      let (envAfterImp, impArgsEq) = eqAndExtendImpParams env impParams1 impParams2
-      let (envAfterExp, expArgsEq) = eqAndExtendImpParams envAfterImp expParams1 expParams2
-      let (envAfterDefault, defaultArgsEq) = eqAndExtendDefaultParams envAfterExp defaultParams1 defaultParams2
+      let (env', impArgsEq) = eqAndExtendImpParams env impParams1 impParams2
       pk1 == pk2
         && impArgsEq
-        && expArgsEq
-        && defaultArgsEq
-        && eqTypeWithEnv envAfterDefault cod1 cod2
+        && eqParams env' expParams1 expParams2
+        && eqDefaultParams env' defaultParams1 defaultParams2
+        && eqTypeWithEnv env' cod1 cod2
     (TM.Data _ name1 es1, TM.Data _ name2 es2) ->
       name1 == name2 && and (zipWith (eqTypeWithEnv env) es1 es2)
     (TM.Box t1, TM.Box t2) ->
@@ -70,19 +69,18 @@ eqAndExtendImpParams env bs1 bs2 =
     _ ->
       (env, False)
 
-eqAndExtendDefaultParams :: VarMap -> [BinderF TM.Type] -> [BinderF TM.Type] -> (VarMap, Bool)
-eqAndExtendDefaultParams env bs1 bs2 =
-  case (bs1, bs2) of
-    ([], []) ->
-      (env, True)
-    ((_, k1, x1, t1) : rest1, (_, k2, x2, t2) : rest2) -> do
-      let keyEq = Ident.toText x1 == Ident.toText x2
-      let typeEq = eqTypeWithEnv env t1 t2
-      let env' = Map.insert x1 x2 env
-      let (envFinal, restEq) = eqAndExtendDefaultParams env' rest1 rest2
-      (envFinal, k1 == k2 && keyEq && typeEq && restEq)
-    _ ->
-      (env, False)
+eqParams :: VarMap -> [BinderF TM.Type] -> [BinderF TM.Type] -> Bool
+eqParams env params1 params2 =
+  length params1 == length params2
+    && and (zipWith (\(_, k1, _, t1) (_, k2, _, t2) -> k1 == k2 && eqTypeWithEnv env t1 t2) params1 params2)
+
+eqDefaultParams :: VarMap -> [BinderF TM.Type] -> [BinderF TM.Type] -> Bool
+eqDefaultParams env params1 params2 =
+  map getKey params1 == map getKey params2 && eqParams env params1 params2
+
+getKey :: BinderF TM.Type -> T.Text
+getKey =
+  Ident.toText . getBinderIdent
 
 eqTypes :: [TM.Type] -> [TM.Type] -> Bool
 eqTypes ts1 ts2 =

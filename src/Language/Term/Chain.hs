@@ -94,7 +94,7 @@ chainOfType tenv ty =
     _ :< TM.TyApp t args ->
       concatMap (chainOfType tenv) (t : args)
     _ :< TM.Pi _ impParams expParams defaultParams t -> do
-      chainOfTypeBinder tenv (impParams ++ expParams ++ defaultParams) [t]
+      chainOfTypeBinder tenv impParams $ map getBinderType (expParams ++ defaultParams) ++ [t]
     _ :< TM.Data _ _ es ->
       concatMap (chainOfType tenv) es
     _ :< TM.Box t ->

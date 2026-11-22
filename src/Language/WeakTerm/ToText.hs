@@ -469,7 +469,7 @@ collectPrintedTypeVars bound ty =
     _ :< WT.TyApp t args ->
       collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
     _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
-      let bound' = foldr (IntSet.insert . Ident.toInt . getBinderIdent) bound (impParams ++ expParams ++ defaultParams)
+      let bound' = foldr (IntSet.insert . Ident.toInt . getBinderIdent) bound impParams
       let printedBinders = if isForAllShaped piKind then impParams ++ defaultParams else expParams ++ defaultParams
       concatMap (\(_, _, _, t) -> collectPrintedTypeVars bound' t) printedBinders ++ collectPrintedTypeVars bound' cod
     _ :< WT.Data (AttrD.Attr {..}) _ es ->

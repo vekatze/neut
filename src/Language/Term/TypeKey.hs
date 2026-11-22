@@ -72,10 +72,10 @@ makeTypeKey levels (_ :< t) =
       AppKey <$> makeTypeKey levels t1 <*> mapM (makeTypeKey levels) args
     TM.Pi piKind impParams expParams defaultParams cod -> do
       (impKeys, levels') <- makeBinderKeys levels impParams
-      (expKeys, levels'') <- makeBinderKeys levels' expParams
-      (defaultKeys, levels''') <- makeBinderKeys levels'' defaultParams
+      expKeys <- mapM (makeParamKey levels') expParams
+      defaultKeys <- mapM (makeParamKey levels') defaultParams
       let defaultKeys' = zipWith (\(k, key) (_, _, x, _) -> (k, Ident.toText x, key)) defaultKeys defaultParams
-      PiKey piKind impKeys expKeys defaultKeys' <$> makeTypeKey levels''' cod
+      PiKey piKind impKeys expKeys defaultKeys' <$> makeTypeKey levels' cod
     TM.Data _ dd args ->
       DataKey dd <$> mapM (makeTypeKey levels) args
     TM.Box t1 ->
@@ -121,3 +121,7 @@ makeBinderKeys levels binders =
       let levels' = IntMap.insert (Ident.toInt x) (IntMap.size levels) levels
       (restKeys, levelsFinal) <- makeBinderKeys levels' rest
       return ((k, key) : restKeys, levelsFinal)
+
+makeParamKey :: BinderLevels -> (a, VK.VarKind, Ident, TM.Type) -> State FreeVars (VK.VarKind, TypeKey)
+makeParamKey levels (_, k, _, t) =
+  (k,) <$> makeTypeKey levels t

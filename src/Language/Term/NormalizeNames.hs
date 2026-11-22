@@ -34,10 +34,10 @@ normalizeType bound (m :< t) = do
     TM.TyApp t1 args ->
       TM.TyApp <$> normalizeType bound t1 <*> mapM (normalizeType bound) args
     TM.Pi piKind impParams expParams defaultParams cod -> do
-      (impParams', bound') <- normalizeBinders makePositionalName bound impParams
-      (expParams', bound'') <- normalizeBinders (return . hideName) bound' expParams
-      (defaultParams', bound''') <- normalizeBinders return bound'' defaultParams
-      TM.Pi piKind impParams' expParams' defaultParams' <$> normalizeType bound''' cod
+      (impParams', bound') <- normalizeBinders bound impParams
+      expParams' <- mapM (normalizeParam hideName bound') expParams
+      defaultParams' <- mapM (normalizeParam id bound') defaultParams
+      TM.Pi piKind impParams' expParams' defaultParams' <$> normalizeType bound' cod
     TM.Data attr dd args ->
       TM.Data attr dd <$> mapM (normalizeType bound) args
     TM.Box t1 ->
@@ -57,19 +57,23 @@ normalizeType bound (m :< t) = do
   return $ m :< t'
 
 normalizeBinders ::
-  (Ident -> State Names Ident) ->
   BoundNames ->
   [BinderF TM.Type] ->
   State Names ([BinderF TM.Type], BoundNames)
-normalizeBinders nameBinder bound binders =
+normalizeBinders bound binders =
   case binders of
     [] ->
       return ([], bound)
     (m, k, x, t) : rest -> do
       t' <- normalizeType bound t
-      x' <- nameBinder x
-      (rest', boundFinal) <- normalizeBinders nameBinder (IntMap.insert (Ident.toInt x) x' bound) rest
+      x' <- makePositionalName x
+      (rest', boundFinal) <- normalizeBinders (IntMap.insert (Ident.toInt x) x' bound) rest
       return ((m, k, x', t') : rest', boundFinal)
+
+normalizeParam :: (Ident -> Ident) -> BoundNames -> BinderF TM.Type -> State Names (BinderF TM.Type)
+normalizeParam renameParam bound (m, k, x, t) = do
+  t' <- normalizeType bound t
+  return (m, k, renameParam x, t')
 
 lookupName :: BoundNames -> Ident -> State Names Ident
 lookupName bound x = do

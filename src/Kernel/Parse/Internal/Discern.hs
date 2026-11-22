@@ -870,11 +870,11 @@ discernType h ty =
       let impParamsBase = RT.extractParams impParams
       let defaultParamsBase = SE.extract $ fst defaultParams
       (impParams', h') <- discernTypeBinder h impParamsBase endLoc
-      (expParams', h'') <- discernBinder h' (RT.extractParams expParams) endLoc
-      (defaultParams', h''') <- discernBinder h'' defaultParamsBase endLoc
-      t' <- discernType h''' t
+      (expParams', _) <- discernBinder h' (RT.extractParams expParams) endLoc
+      (defaultParams', _) <- discernBinder h' defaultParamsBase endLoc
+      t' <- discernType h' t
       forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
-        liftIO (Unused.deleteVariable (H.unusedHandle h''') x)
+        liftIO (Unused.deleteVariable (H.unusedHandle h') x)
       let piKind =
             case rawPiKind of
               RT.PiNormal ->
