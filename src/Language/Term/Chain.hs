@@ -33,10 +33,8 @@ chainOf' tenv term =
     _ :< TM.VarGlobal {} ->
       []
     _ :< TM.PiIntro attr impParams expParams defaultParams e -> do
-      let xs1 = concatMap (chainOf' tenv . snd) defaultParams
-      let binders = impParams ++ expParams ++ map fst defaultParams ++ catMaybes [AttrL.fromAttr attr]
-      let xs2 = chainOfBinder tenv binders [e]
-      xs1 ++ xs2
+      let binders = impParams ++ expParams ++ catMaybes [AttrL.fromAttr attr]
+      chainOfBinder tenv binders [TM.fromLetSeq defaultParams e]
     _ :< TM.PiElim _ conv e impArgs expArgs defaultArgs -> do
       let xs1 = chainOf' tenv e
       let xs0 = concatMap (chainOfType tenv) (CC.types conv)

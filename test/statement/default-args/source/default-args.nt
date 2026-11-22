@@ -253,6 +253,10 @@ define call-dependent-defaults-in-local-functions(n: int) -> unit {
       };
     add-int(f(m), f(m)[d := 10])
   };
+  define h(p: int)[d: int := p, e: int := add-int(d, p)] -> int {
+    add-int(add-int(p, d), e)
+  };
+  expect-int("dependent defaults of a local define\n", h(n), 12);
   expect-int("dependent defaults in a local define\n", g(n), 38);
   expect-int("dependent defaults in a local inline\n", go(n), 38)
 }
