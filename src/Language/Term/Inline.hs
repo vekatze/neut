@@ -1369,10 +1369,8 @@ canReduceByLamKind lamKind =
   case lamKind of
     LK.Normal {} ->
       True
-    LK.Fix kind False _ ->
+    LK.Fix kind _ _ ->
       not $ O.isOpaque $ LDK.toOpacity kind
-    _ ->
-      False
 
 getTemplateSelf :: LK.LamKindF a -> Maybe (BinderF a)
 getTemplateSelf lamKind =
@@ -1385,7 +1383,7 @@ getTemplateSelf lamKind =
 getSelfIdent :: LK.LamKindF a -> Maybe Ident
 getSelfIdent lamKind =
   case lamKind of
-    LK.Fix kind False (_, _, selfIdent, _)
+    LK.Fix kind _ (_, _, selfIdent, _)
       | not $ O.isOpaque $ LDK.toOpacity kind ->
           Just selfIdent
     _ ->
