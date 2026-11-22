@@ -309,23 +309,13 @@ decStmt :: RawStmt -> D.Doc
 decStmt stmt =
   case stmt of
     RawStmtDefineTerm c stmtKind def -> do
-      case stmtKind of
-        SK.Define ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
-        SK.Inline ->
-          if RT.isConstLike (RT.geist def)
-            then RT.decodeDef (RT.nameToDoc . N.Bare) "constant" c (fmap BN.reify def)
-            else RT.decodeDef (RT.nameToDoc . N.Bare) "inline" c (fmap BN.reify def)
-        SK.Constant ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "constant" c (fmap BN.reify def)
-        SK.Macro ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "define-meta" c (fmap BN.reify def)
-        SK.MacroInline ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "inline-meta" c (fmap BN.reify def)
-        SK.Main _ ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
-        _ ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
+      let keyword = case stmtKind of
+            SK.Inline
+              | RT.isConstLike (RT.geist def) ->
+                  "constant"
+            _ ->
+              SK.keyword stmtKind
+      RT.decodeDef (RT.nameToDoc . N.Bare) keyword c (fmap BN.reify def)
     RawStmtDefineAlias c def -> do
       RT.decodeTypeDef (RT.nameToDoc . N.Bare) "alias" c (fmap BN.reify def)
     RawStmtDefineData c1 _ (dataName, c2) paramsOrNone consInfo _ -> do
@@ -519,27 +509,10 @@ decConsInfo (RawConsInfo {name = consName, impParams, expParams}) = do
 
 decNominalGeist :: (NominalTag, RT.RawGeist BN.BaseName, Loc) -> D.Doc
 decNominalGeist (tag, geist, _) = do
-  let keyword = nominalTagToText tag
-  let geistDoc = case tag of
-        Define ->
-          RT.decGeist (D.text . BN.reify) geist
-        Inline ->
-          RT.decGeist (D.text . BN.reify) geist
-        Macro ->
-          RT.decGeist (D.text . BN.reify) geist
-        MacroInline ->
-          RT.decGeist (D.text . BN.reify) geist
-        Constant ->
-          RT.decGeist (D.text . BN.reify) geist
-        Data ->
-          RT.decGeistSimple (D.text . BN.reify) geist
-        Resource ->
-          RT.decGeistSimple (D.text . BN.reify) geist
-        ResourceActual ->
-          RT.decGeistSimple (D.text . BN.reify) geist
+  let decode = if isTermTag tag then RT.decGeist else RT.decGeistSimple
   PI.arrange
-    [ PI.horizontal $ D.text keyword,
-      PI.inject geistDoc
+    [ PI.horizontal $ D.text (nominalTagToText tag),
+      PI.inject $ decode (D.text . BN.reify) geist
     ]
 
 attachStmtComment :: C -> D.Doc -> D.Doc

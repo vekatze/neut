@@ -8,16 +8,19 @@ module Language.Common.StmtKind
     toLowOpacityType,
     isDeferredStmtKind,
     isMetaStmtKind,
-    isInlineStmtKind,
+    keyword,
+    toNominalTag,
   )
 where
 
 import Binary.Derive (deriveBinary)
+import Data.Text qualified as T
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.IsNominal (IsNominal)
+import Language.Common.NominalTag qualified as NT
 import Language.Common.Opacity qualified as O
 
 data BaseStmtKindTerm name binder t
@@ -103,22 +106,26 @@ isMetaStmtKind stmtKind =
     _ ->
       False
 
-isInlineStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isInlineStmtKind stmtKind =
+toNominalTag :: BaseStmtKindTerm name binder t -> Maybe NT.NominalTag
+toNominalTag stmtKind =
   case stmtKind of
     Define ->
-      False
+      Just NT.Define
     Inline ->
-      False -- fixme: should be true
+      Just NT.Inline
     Constant ->
-      False
+      Just NT.Constant
     Macro ->
-      True
+      Just NT.Macro
     MacroInline ->
-      True
+      Just NT.MacroInline
     Main _ ->
-      False
-    _ ->
-      False
+      Just NT.Define
+    DataIntro {} ->
+      Nothing
+
+keyword :: BaseStmtKindTerm name binder t -> T.Text
+keyword =
+  maybe "define" NT.nominalTagToText . toNominalTag
 
 deriveBinary [''BaseStmtKindTerm, ''BaseStmtKindType]

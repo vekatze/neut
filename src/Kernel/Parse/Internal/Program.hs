@@ -5,6 +5,7 @@ module Kernel.Parse.Internal.Program
   )
 where
 
+import App.App (App)
 import App.Run (raiseError)
 import CodeParser.GetInfo
 import CodeParser.Parser
@@ -100,12 +101,12 @@ parseConditionalImport = do
 parseStmt :: Bool -> Handle -> Parser (RawStmt, C)
 parseStmt isInNamespace h = do
   choice
-    [ parseDefine isInNamespace h,
+    [ parseTermDef isInNamespace SK.Define (parseDef ArrowObject h baseName),
       parseData h,
-      parseInline isInNamespace h,
-      parseConstant isInNamespace h,
-      parseMacro isInNamespace h,
-      parseMacroInline isInNamespace h,
+      parseTermDef isInNamespace SK.Inline (parseDef ArrowObject h baseName),
+      parseTermDef isInNamespace SK.Constant (parseConstantDef h baseName),
+      parseTermDef isInNamespace SK.Macro (parseDef ArrowMeta h baseName),
+      parseTermDef isInNamespace SK.MacroInline (parseDef ArrowMeta h baseName),
       parseAlias h,
       parseTrope h,
       parseNominal h,
@@ -223,63 +224,33 @@ parseExposeItem = do
       return (RawExposeItem m (name, c1) Nothing, c1)
     ]
 
-checkNotMainOrZen :: Bool -> BN.BaseName -> Hint -> T.Text -> Parser ()
-checkNotMainOrZen isInNamespace defName m keywordName = do
-  unless isInNamespace $ do
-    when (defName == BN.mainName) $ do
-      lift $ raiseError m $ "`main` must be defined using `define`, not `" <> keywordName <> "`"
-    when (defName == BN.zenName) $ do
-      lift $ raiseError m $ "`zen` must be defined using `define`, not `" <> keywordName <> "`"
+parseTermDef ::
+  Bool ->
+  RawStmtKindTerm BN.BaseName ->
+  Parser (RT.RawDef BN.BaseName, C) ->
+  Parser (RawStmt, C)
+parseTermDef isInNamespace kind defParser = do
+  c1 <- keyword $ SK.keyword kind
+  (def, c) <- defParser
+  kind' <- lift $ getTermDefKind isInNamespace kind def
+  return (RawStmtDefineTerm c1 kind' def, c)
 
-parseDefine :: Bool -> Handle -> Parser (RawStmt, C)
-parseDefine isInNamespace h = do
-  c1 <- keyword "define"
-  (def, c) <- parseDef ArrowObject h baseName
+getTermDefKind :: Bool -> RawStmtKindTerm BN.BaseName -> RT.RawDef BN.BaseName -> App (RawStmtKindTerm BN.BaseName)
+getTermDefKind isInNamespace kind def = do
   let defName = RT.getDefName def
-  let isDestPassing = RT.isDestPassing $ RT.geist def
-  if not isInNamespace && (defName == BN.mainName || defName == BN.zenName)
-    then do
-      let m = RT.loc $ RT.geist def
-      if isDestPassing
-        then lift $ raiseError m "`main` and `zen` cannot be destination-passing"
-        else return (RawStmtDefineTerm c1 (SK.Main ()) def, c)
-    else return (RawStmtDefineTerm c1 SK.Define def, c)
-
-parseMacro :: Bool -> Handle -> Parser (RawStmt, C)
-parseMacro isInNamespace h = do
-  c1 <- keyword "define-meta"
-  (def, c) <- parseDef ArrowMeta h baseName
-  let defName = RT.getDefName def
-  let m = RT.loc $ RT.geist def
-  checkNotMainOrZen isInNamespace defName m "define-meta"
-  return (RawStmtDefineTerm c1 SK.Macro def, c)
-
-parseMacroInline :: Bool -> Handle -> Parser (RawStmt, C)
-parseMacroInline isInNamespace h = do
-  c1 <- keyword "inline-meta"
-  (def, c) <- parseDef ArrowMeta h baseName
-  let defName = RT.getDefName def
-  let m = RT.loc $ RT.geist def
-  checkNotMainOrZen isInNamespace defName m "inline-meta"
-  return (RawStmtDefineTerm c1 SK.MacroInline def, c)
-
-parseInline :: Bool -> Handle -> Parser (RawStmt, C)
-parseInline isInNamespace h = do
-  c1 <- keyword "inline"
-  (def, c) <- parseDef ArrowObject h baseName
-  let defName = RT.getDefName def
-  let m = RT.loc $ RT.geist def
-  checkNotMainOrZen isInNamespace defName m "inline"
-  return (RawStmtDefineTerm c1 SK.Inline def, c)
-
-parseConstant :: Bool -> Handle -> Parser (RawStmt, C)
-parseConstant isInNamespace h = do
-  c1 <- keyword "constant"
-  (def, c) <- parseConstantDef h baseName
-  let defName = RT.getDefName def
-  let m = RT.loc $ RT.geist def
-  checkNotMainOrZen isInNamespace defName m "constant"
-  return (RawStmtDefineTerm c1 SK.Constant def, c)
+  if isInNamespace || notElem defName [BN.mainName, BN.zenName]
+    then return kind
+    else do
+      let geist = RT.geist def
+      let m = RT.loc geist
+      case kind of
+        SK.Define
+          | RT.isDestPassing geist ->
+              raiseError m "`main` and `zen` cannot be destination-passing"
+          | otherwise ->
+              return $ SK.Main ()
+        _ ->
+          raiseError m $ "`" <> BN.reify defName <> "` must be defined using `define`, not `" <> SK.keyword kind <> "`"
 
 parseAlias :: Handle -> Parser (RawStmt, C)
 parseAlias h = do
@@ -362,47 +333,25 @@ parseNominal h = do
 parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawGeist BN.BaseName, Loc), C)
 parseNominalEntry h =
   choice
-    [ do
-        cTag <- keyword "define"
-        (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
-        loc <- getCurrentLoc
-        return ((Define, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "inline"
-        (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
-        loc <- getCurrentLoc
-        return ((Inline, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "constant"
-        (geist, cGeist) <- parseConstantGeist h baseName
-        loc <- getCurrentLoc
-        return ((Constant, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "define-meta"
-        (geist, cGeist) <- parseNominalGeist ArrowMeta h baseName
-        loc <- getCurrentLoc
-        return ((Macro, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "inline-meta"
-        (geist, cGeist) <- parseNominalGeist ArrowMeta h baseName
-        loc <- getCurrentLoc
-        return ((MacroInline, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "data"
-        (geist, cGeist) <- parseNominalData h
-        loc <- getCurrentLoc
-        return ((Data, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "resource-actual"
-        (geist, cGeist) <- parseResourceGeist baseName
-        loc <- getCurrentLoc
-        return ((ResourceActual, RT.pushCommentToGeist cTag geist, loc), cGeist),
-      do
-        cTag <- keyword "resource"
-        (geist, cGeist) <- parseResourceGeist baseName
-        loc <- getCurrentLoc
-        return ((Resource, RT.pushCommentToGeist cTag geist, loc), cGeist)
+    [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
+      parseNominalItem Inline (parseNominalGeist ArrowObject h baseName),
+      parseNominalItem Constant (parseConstantGeist h baseName),
+      parseNominalItem Macro (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem MacroInline (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem Data (parseNominalData h),
+      parseNominalItem ResourceActual (parseResourceGeist baseName),
+      parseNominalItem Resource (parseResourceGeist baseName)
     ]
+
+parseNominalItem ::
+  NominalTag ->
+  Parser (RT.RawGeist BN.BaseName, C) ->
+  Parser ((NominalTag, RT.RawGeist BN.BaseName, Loc), C)
+parseNominalItem tag geistParser = do
+  cTag <- keyword $ nominalTagToText tag
+  (geist, cGeist) <- geistParser
+  loc <- getCurrentLoc
+  return ((tag, RT.pushCommentToGeist cTag geist, loc), cGeist)
 
 parseNominalData :: Handle -> Parser (RT.RawGeist BN.BaseName, C)
 parseNominalData h = do

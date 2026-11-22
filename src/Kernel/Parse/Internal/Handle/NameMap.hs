@@ -108,7 +108,7 @@ registerGeist h tag RT.RawGeist {..} = do
   liftIO $ insertToGeistMap h name' loc isConstLike
   liftIO $ insertToNameMap h name' loc (Just tag) $ do
     if isTermTag tag
-      then nominalTagToGlobalName tag arity isConstLike isDestPassing
+      then tagToGlobalName tag arity isConstLike isDestPassing
       else GN.TopLevelFuncType arity isConstLike False
 
 lookup ::
@@ -262,9 +262,9 @@ getGlobalNamesFromDefTerm stmtKind geist = do
   let isDestPassing = RT.isDestPassing geist
   let m = RT.loc geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
-  case stmtKindTermToNominalTag stmtKind of
+  case SK.toNominalTag stmtKind of
     Just tag -> do
-      let gn = stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing
+      let gn = tagToGlobalName tag arity isConstLike isDestPassing
       [(name, (m, Just tag, gn))]
     Nothing ->
       []
@@ -300,9 +300,9 @@ _getGlobalNames' stmt = do
     StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
-      case stmtKindTermToNominalTag stmtKind of
+      case SK.toNominalTag stmtKind of
         Just tag -> do
-          let gn = stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing
+          let gn = tagToGlobalName tag arity isConstLike isDestPassing
           [(name, (m, Just tag, gn))]
         Nothing ->
           []
@@ -354,46 +354,8 @@ stripTag :: NameEntry -> (DD.DefiniteDescription, (Hint, GN.GlobalName))
 stripTag (dd, (m, _tag, gn)) =
   (dd, (m, gn))
 
-stmtKindTermToNominalTag :: SK.BaseStmtKindTerm name binder t -> Maybe NominalTag
-stmtKindTermToNominalTag stmtKind =
-  case stmtKind of
-    SK.Define ->
-      Just Define
-    SK.Inline ->
-      Just Inline
-    SK.Constant ->
-      Just Constant
-    SK.Macro ->
-      Just Macro
-    SK.MacroInline ->
-      Just MacroInline
-    SK.Main _ ->
-      Just Define
-    SK.DataIntro {} ->
-      Nothing
-
-stmtKindTermToGlobalName ::
-  SK.BaseStmtKindTerm name binder t ->
-  Arity.Arity ->
-  IsConstLike ->
-  IsDestPassing ->
-  GN.GlobalName
-stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing =
-  case stmtKind of
-    SK.Macro ->
-      GN.TopLevelMetaTerm arity
-    SK.MacroInline ->
-      GN.TopLevelMetaTerm arity
-    _ ->
-      GN.TopLevelFuncTerm arity isConstLike isDestPassing
-
-nominalTagToGlobalName ::
-  NominalTag ->
-  Arity.Arity ->
-  IsConstLike ->
-  IsDestPassing ->
-  GN.GlobalName
-nominalTagToGlobalName tag arity isConstLike isDestPassing =
+tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestPassing -> GN.GlobalName
+tagToGlobalName tag arity isConstLike isDestPassing =
   case tag of
     Macro ->
       GN.TopLevelMetaTerm arity
