@@ -492,7 +492,7 @@ The memo key consists of:
 
 Within a top-level statement, applications share an instance if they have the same memo key. Here, the type variables in the implicit arguments are compared up to renaming.
 
-A template supports default parameters in the same way as `define`.
+A template supports default parameters and calling conventions in the same way as `define`.
 
 As with `inline`, a template name can only be used as the head of an application. You can use [`exact`](./terms.md#exact-e) to wrap a template in a function value.
 

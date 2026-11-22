@@ -105,7 +105,7 @@ parseStmt isInNamespace h = do
       parseData h,
       parseTermDef isInNamespace SK.Inline (parseDef ArrowObject h baseName),
       parseTermDef isInNamespace SK.Constant (parseConstantDef h baseName),
-      parseTermDef isInNamespace SK.Template (parseDef ArrowMeta h baseName),
+      parseTermDef isInNamespace SK.Template (parseDef ArrowObject h baseName),
       parseTermDef isInNamespace SK.MacroInline (parseDef ArrowMeta h baseName),
       parseAlias h,
       parseTrope h,
@@ -299,7 +299,7 @@ parseTropeEntryBlock h = do
 parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
 parseTropeEntry h = do
   c1 <- keyword "template"
-  (def, c) <- parseTropeEntryDef ArrowMeta h $ parseTropeTarget h
+  (def, c) <- parseTropeEntryDef ArrowObject h $ parseTropeTarget h
   return (def {RT.geist = RT.pushCommentToGeist c1 $ RT.geist def}, c)
 
 parseTropeTarget :: Handle -> Parser (RawTropeTarget, C)
@@ -323,7 +323,7 @@ parseNominalEntry h =
     [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
       parseNominalItem Inline (parseNominalGeist ArrowObject h baseName),
       parseNominalItem Constant (parseConstantGeist h baseName),
-      parseNominalItem Template (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem Template (parseNominalGeist ArrowObject h baseName),
       parseNominalItem MacroInline (parseNominalGeist ArrowMeta h baseName),
       parseNominalItem Data (parseNominalData h),
       parseNominalItem ResourceActual (parseResourceGeist baseName),

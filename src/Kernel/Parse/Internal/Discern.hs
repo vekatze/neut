@@ -225,7 +225,7 @@ discernStmt h stmt = do
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
 discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
-  let RT.RawGeist {loc, name = ((target, (rawTargetArgs, _)), _)} = geist
+  let RT.RawGeist {loc, name = ((target, (rawTargetArgs, _)), _), isDestPassing} = geist
   targetName <- resolveTropeEntryTargetName h loc target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
   (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
@@ -239,6 +239,7 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
         weakTropeEntryDefaultParams = defaultParams,
+        weakTropeEntryIsDestPassing = isDestPassing,
         weakTropeEntryCod = cod,
         weakTropeEntryBody = body,
         weakTropeEntryHelperName = helperName

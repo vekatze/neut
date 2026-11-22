@@ -46,6 +46,44 @@ define captured(n: int) -> int {
   add-int(scale<int>(1), add-int(scale(True), scale<int>(2)))
 }
 
+data cell {
+| Cell(int, int)
+}
+
+template shift<a>(+c: cell, x: a) ->> cell {
+  let _ = x;
+  let Cell(l, r) = c;
+  unquote {
+    match magic inspect-type(a) {
+    | Int64 =>
+      quote {Cell(add-int(l, 1), r)}
+    | _ =>
+      quote {Cell(add-int(l, 2), r)}
+    }
+  }
+}
+
+trope shifted {
+  template shift<bool>(+c: cell, x: bool) ->> cell {
+    let _ = x;
+    let Cell(l, r) = c;
+    Cell(l, add-int(r, 100))
+  }
+}
+
+define sum-cell(c: cell) -> int {
+  let Cell(l, r) = c;
+  add-int(l, r)
+}
+
+define captured-cell(n: int) -> int {
+  template pair<a>(x: a) ->> cell {
+    let _ = x;
+    Cell(n, n)
+  };
+  sum-cell(pair@(True))
+}
+
 define captured-list(!xs: list(int)) -> int {
   template head-or-zero<a>(x: a) -> int {
     let _ = x;
@@ -207,6 +245,13 @@ define report() -> unit {
   });
   print-int-line(early());
   print-int-line(captured(4));
+  print-int-line(sum-cell(shift@(~Cell(10, 20), add-int(0, 1))));
+  print-int-line(sum-cell(shift@(~Cell(10, 20), True)));
+  print-int-line({
+    invoke shifted;
+    sum-cell(shift@(~Cell(10, 20), True))
+  });
+  print-int-line(captured-cell(4));
   print-int-line(captured-list(List::[5, 6]));
   print-int-line(outer<int>());
   print-int-line(outer<bool>());

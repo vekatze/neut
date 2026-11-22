@@ -1152,12 +1152,7 @@ define scale-all(k: int) -> int {
 
 ### Syntax
 
-```neut
-template name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
-  e
-};
-cont
-```
+The same as a term-level `define` with `template` in place of `define`.
 
 ### Semantics
 

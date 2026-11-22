@@ -144,9 +144,9 @@ inferTropeEntry h tropeEntry = do
   let targetArgs' = map fst targetArgsWithKinds
   targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTarget tropeEntry)
   targetType' <- resolveType h targetType
-  (expectedExpParams, expectedDefaultParams, expectedCod) <-
+  (expectedKind, expectedExpParams, expectedDefaultParams, expectedCod) <-
     case targetType' of
-      _ :< WT.Pi _ impParams expParams defaultParams cod -> do
+      _ :< WT.Pi targetKind impParams expParams defaultParams cod -> do
         let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakTropeEntryTarget tropeEntry)
         ensureImplicitArityCorrectness h targetVar (length impParams) (length targetArgs')
         subType <- inferArgsTypes h IntMap.empty m targetArgsWithKinds impParams
@@ -154,14 +154,15 @@ inferTropeEntry h tropeEntry = do
         params' <- substTermBinders h subType (expParams ++ defaultParams)
         let (expParams', defaultParams') = splitAt (length expParams) params'
         cod' <- liftIO $ Subst.substType (substHandle h) subType cod
-        return (expParams', defaultParams', cod')
+        return (targetKind, expParams', defaultParams', cod')
       _ ->
         raiseCritical m "The target of a trope entry doesn't have a function type"
   (expParams', h') <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   (defaultParams', h'') <- inferBinder' h' $ weakTropeEntryDefaultParams tropeEntry
   cod' <- inferType h'' $ weakTropeEntryCod tropeEntry
-  let expectedHelperType = m :< WT.Pi PK.normal [] expectedExpParams expectedDefaultParams expectedCod
-  let actualHelperType = m :< WT.Pi PK.normal [] expParams' defaultParams' cod'
+  let actualKind = PK.makeFunctionKind False $ weakTropeEntryIsDestPassing tropeEntry
+  let expectedHelperType = m :< WT.Pi expectedKind [] expectedExpParams expectedDefaultParams expectedCod
+  let actualHelperType = m :< WT.Pi actualKind [] expParams' defaultParams' cod'
   liftIO $ Constraint.insert (constraintHandle h'') expectedHelperType actualHelperType
   body' <- check h'' (weakTropeEntryBody tropeEntry) cod'
   return

@@ -446,6 +446,7 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
             tropeEntryTargetArgs = targetArgs,
             tropeEntryExpParams = expParams,
             tropeEntryDefaultParams = defaultParams,
+            tropeEntryIsDestPassing = weakTropeEntryIsDestPassing,
             tropeEntryCodType = codType,
             tropeEntryBody = body,
             tropeEntryHelperName = weakTropeEntryHelperName

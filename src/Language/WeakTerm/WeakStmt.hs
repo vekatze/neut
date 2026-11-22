@@ -72,6 +72,7 @@ data WeakTropeEntry = WeakTropeEntry
     weakTropeEntryTargetArgs :: [WT.WeakType],
     weakTropeEntryExpParams :: [BinderF WT.WeakType],
     weakTropeEntryDefaultParams :: [BinderF WT.WeakType],
+    weakTropeEntryIsDestPassing :: IsDestPassing,
     weakTropeEntryCod :: WT.WeakType,
     weakTropeEntryBody :: WT.WeakTerm,
     weakTropeEntryHelperName :: DD.DefiniteDescription
