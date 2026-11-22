@@ -18,6 +18,7 @@ import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
+import Data.List (find)
 import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as S
@@ -132,6 +133,19 @@ withSelfValue lamKind self h =
 data ParameterSource
   = GivenArgument Normal
   | DefaultValue TM.Term
+
+makeParameters ::
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  [TM.Type] ->
+  [Normal] ->
+  [Maybe TM.Term] ->
+  (Subst.TypeSubst, [(BinderF TM.Type, ParameterSource)])
+makeParameters impParams expParams defaultParams impArgs expArgs defaultArgs = do
+  let subType = Subst.makeTypeSubst (map getBinderIdent impParams) impArgs
+  let givenParams = zip expParams (map GivenArgument expArgs)
+  (subType, givenParams ++ zipWith toDefaultParameter defaultParams defaultArgs)
 
 toDefaultParameter :: (BinderF TM.Type, TM.Term) -> Maybe TM.Term -> (BinderF TM.Type, ParameterSource)
 toDefaultParameter (binder, defaultValue) override =
@@ -441,14 +455,11 @@ inlineNormal h term = do
               || length defaultParams /= length defaultArgs'
               then registerResidual h residual
               else do
-                let subType = Subst.makeTypeSubst (map getBinderIdent impParams) impArgs'
+                let (subType, params) = makeParameters impParams expParams defaultParams impArgs' expArgsNormal defaultArgs'
                 let defaultFrameCtx = (\dd -> (dd, m, callTraceID)) <$> mDefaultCallee
-                let givenParams = zip expParams (map GivenArgument expArgsNormal)
-                let defaultParams' = zipWith toDefaultParameter defaultParams defaultArgs'
-                let params = givenParams ++ defaultParams'
                 if CC.isNoetic conv' || not canReduce
                   then
-                    if not (any isTakenFromDefinition defaultParams')
+                    if not (any isTakenFromDefinition params)
                       || (hasNonValueSource params && not (isActive h))
                       then registerResidual h residual
                       else do
@@ -501,7 +512,7 @@ inlineNormal h term = do
                       Nothing ->
                         registerResidual h residual
                   _ -> do
-                    let tracer = if isMacroDef defKind then withMacroHint h dd defKind m else id
+                    let tracer = if defKind == MacroInline then withMacroHint h dd defKind m else id
                     if hasNonValueSource params && not (isActive h)
                       then registerResidual h residual
                       else do
@@ -1144,28 +1155,24 @@ makeInstanceKey h m impArgs' = do
 lookupLocalType :: Handle -> Hint -> Ident -> App TM.Type
 lookupLocalType h m x =
   case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
-    Just kind ->
-      return kind
+    Just t ->
+      return t
     Nothing ->
-      raiseCritical m $ "The kind of the type variable `" <> Ident.toText' x <> "` is unknown"
+      raiseCritical m $ "The type of `" <> Ident.toText' x <> "` is unknown"
 
 lookupTypeVarAttrs :: Handle -> Ident -> S.Set VK.TypeAttr
 lookupTypeVarAttrs h x =
   IntMap.findWithDefault S.empty (Ident.toInt x) (localTypeAttrs h)
 
-lookupActiveTropeEntry :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.TropeEntry)
-lookupActiveTropeEntry h targetName targetArgs = do
-  let go tropeEntryList =
-        case tropeEntryList of
-          [] ->
-            Nothing
-          tropeEntry : rest
-            | Stmt.tropeEntryTargetName tropeEntry == targetName,
-              TermEq.eqTypes (Stmt.tropeEntryTargetArgs tropeEntry) targetArgs ->
-                Just tropeEntry
-            | otherwise ->
-                go rest
-  return $ go $ activeTropeEntryList h
+lookupActiveTropeEntry :: Handle -> DD.DefiniteDescription -> [TM.Type] -> Maybe Stmt.TropeEntry
+lookupActiveTropeEntry h targetName targetArgs =
+  find (isEntryFor targetName targetArgs) (activeTropeEntryList h)
+
+isEntryFor :: DD.DefiniteDescription -> [TM.Type] -> Stmt.TropeEntry -> Bool
+isEntryFor targetName targetArgs tropeEntry = do
+  let isSameName = Stmt.tropeEntryTargetName tropeEntry == targetName
+  let isSameArgs = TermEq.eqTypes (Stmt.tropeEntryTargetArgs tropeEntry) targetArgs
+  isSameName && isSameArgs
 
 retargetTag :: Handle -> Hint -> Stmt.TropeEntry -> App ()
 retargetTag h mUse activeTropeEntry = do
@@ -1190,6 +1197,14 @@ createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
   return $ DD.getInstanceDD (instanceOwner h) dd identity
 
+withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
+withMacroHint h dd defKind hint action = do
+  let Handle {macroCallStack} = h
+  liftIO $ modifyIORef' macroCallStack ((dd, defKind, hint) :)
+  result <- action
+  liftIO $ modifyIORef' macroCallStack (drop 1)
+  return result
+
 applyInstance :: Hint -> TraceID -> DD.DefiniteDescription -> [Ident] -> [TM.Term] -> TM.Term
 applyInstance m traceID instanceName callerTypeVars expArgsAll = do
   let attr = AttrVG.new (Arity.fromInt $ length expArgsAll)
@@ -1204,23 +1219,15 @@ generalizeOverTypeVars ::
   TM.Type ->
   TM.Term ->
   App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
-generalizeOverTypeVars h m callerTypeVars expParams codType body = do
-  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) callerTypeVars
-  kinds <- mapM (lookupLocalType h m) callerTypeVars
-  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) callerTypeVars freshTypeVars
+generalizeOverTypeVars h m typeVars expParams codType body = do
+  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
+  kinds <- mapM (lookupLocalType h m) typeVars
+  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
   codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
-  let varKinds = map (\x -> VK.normal {VK.typeAttrs = lookupTypeVarAttrs h x}) callerTypeVars
+  let varKinds = map (\x -> VK.normal {VK.typeAttrs = lookupTypeVarAttrs h x}) typeVars
   let impParams = zipWith3 (\x' k kind -> (m, k, x', kind)) freshTypeVars varKinds kinds
   return (impParams, expParams', codType', body')
-
-withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
-withMacroHint h dd defKind hint action = do
-  let Handle {macroCallStack} = h
-  liftIO $ modifyIORef' macroCallStack ((dd, defKind, hint) :)
-  result <- action
-  liftIO $ modifyIORef' macroCallStack (drop 1)
-  return result
 
 instantiateMacro ::
   Handle ->
@@ -1238,8 +1245,7 @@ instantiateMacro ::
   App TM.Term
 instantiateMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
   (instanceKey, callerTypeVars) <- makeInstanceKey h m impArgs'
-  mActiveTropeEntry <- lookupActiveTropeEntry h dd impArgs'
-  case mActiveTropeEntry of
+  case lookupActiveTropeEntry h dd impArgs' of
     Just activeTropeEntry -> do
       retargetTag h mUse activeTropeEntry
       let helperName = Stmt.tropeEntryHelperName activeTropeEntry
@@ -1381,16 +1387,6 @@ getSelfIdent lamKind =
           Just selfIdent
     _ ->
       Nothing
-
-isMacroDef :: DefKind -> Bool
-isMacroDef dk =
-  case dk of
-    Template ->
-      True
-    MacroInline ->
-      True
-    _ ->
-      False
 
 canInlineDefKind :: DefKind -> Bool
 canInlineDefKind dk =

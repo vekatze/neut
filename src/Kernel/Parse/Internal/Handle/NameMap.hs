@@ -9,6 +9,7 @@ module Kernel.Parse.Internal.Handle.NameMap
     recordRuleParts,
     lookup,
     lookupHeadOnlyKind,
+    lookupTag,
     getGlobalNames,
     getGlobalNames',
   )
@@ -199,8 +200,13 @@ reportMissingDefinitions h = do
 
 lookupHeadOnlyKind :: Handle -> DD.DefiniteDescription -> IO (Maybe HOK.HeadOnlyKind)
 lookupHeadOnlyKind h dd = do
+  tagOrNone <- lookupTag h dd
+  return $ tagOrNone >>= getHeadOnlyKind
+
+lookupTag :: Handle -> DD.DefiniteDescription -> IO (Maybe NominalTag)
+lookupTag h dd = do
   nameMap <- readIORef (nameMapRef h)
-  return $ Map.lookup dd nameMap >>= \(_, tagOrNone, _) -> tagOrNone >>= getHeadOnlyKind
+  return $ Map.lookup dd nameMap >>= \(_, tagOrNone, _) -> tagOrNone
 
 insertToNameMap :: Handle -> DD.DefiniteDescription -> Hint -> Maybe NominalTag -> GN.GlobalName -> IO ()
 insertToNameMap h dd m mTag gn = do

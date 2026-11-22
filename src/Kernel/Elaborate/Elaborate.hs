@@ -432,36 +432,33 @@ elaborateGeist h (G.Geist {..}) = do
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
 elaborateTropeEntry :: Handle -> DD.DefiniteDescription -> WeakTropeEntry -> App (TropeEntry, [L.Log])
-elaborateTropeEntry h ownerName tropeEntry = do
-  let m = weakTropeEntryLoc tropeEntry
-  ensureTropeEntryTarget h m (weakTropeEntryTarget tropeEntry)
-  targetArgs' <- mapM (elaborateType h) $ weakTropeEntryTargetArgs tropeEntry
-  expParams' <- mapM (elaborateWeakBinder h) $ weakTropeEntryExpParams tropeEntry
-  codType' <- elaborateType h $ weakTropeEntryCod tropeEntry
-  body' <- elaborate' h $ weakTropeEntryBody tropeEntry
-  remarks <- checkAffinity h $ makeFunctionTerm m [] expParams' [] codType' body'
-  PublicSignature.checkTropeEntry (globalHandle h) (Source.sourceModule $ currentSource h) ownerName $
-    TropeEntry
-      { tropeEntryLoc = SavedHint m,
-        tropeEntryTargetName = weakTropeEntryTarget tropeEntry,
-        tropeEntryTargetArgs = targetArgs',
-        tropeEntryExpParams = expParams',
-        tropeEntryCodType = codType',
-        tropeEntryBody = body',
-        tropeEntryHelperName = weakTropeEntryHelperName tropeEntry
-      }
-  targetArgs'' <- mapM (inlineType h m) targetArgs'
-  expParams'' <- mapM (inlineBinder h) expParams'
-  codType'' <- inlineType h m codType'
-  let tropeEntry' =
+elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
+  let m = weakTropeEntryLoc
+  ensureTropeEntryTarget h m weakTropeEntryTarget
+  targetArgs <- mapM (elaborateType h) weakTropeEntryTargetArgs
+  expParams <- mapM (elaborateWeakBinder h) weakTropeEntryExpParams
+  codType <- elaborateType h weakTropeEntryCod
+  body <- elaborate' h weakTropeEntryBody
+  remarks <- checkAffinity h $ makeFunctionTerm m [] expParams [] codType body
+  let tropeEntry =
         TropeEntry
           { tropeEntryLoc = SavedHint m,
-            tropeEntryTargetName = weakTropeEntryTarget tropeEntry,
-            tropeEntryTargetArgs = targetArgs'',
-            tropeEntryExpParams = expParams'',
-            tropeEntryCodType = codType'',
-            tropeEntryBody = body',
-            tropeEntryHelperName = weakTropeEntryHelperName tropeEntry
+            tropeEntryTargetName = weakTropeEntryTarget,
+            tropeEntryTargetArgs = targetArgs,
+            tropeEntryExpParams = expParams,
+            tropeEntryCodType = codType,
+            tropeEntryBody = body,
+            tropeEntryHelperName = weakTropeEntryHelperName
+          }
+  PublicSignature.checkTropeEntry (globalHandle h) (Source.sourceModule $ currentSource h) ownerName tropeEntry
+  targetArgs' <- mapM (inlineType h m) targetArgs
+  expParams' <- mapM (inlineBinder h) expParams
+  codType' <- inlineType h m codType
+  let tropeEntry' =
+        tropeEntry
+          { tropeEntryTargetArgs = targetArgs',
+            tropeEntryExpParams = expParams',
+            tropeEntryCodType = codType'
           }
   return (tropeEntry', remarks)
 
