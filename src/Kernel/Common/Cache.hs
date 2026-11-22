@@ -175,6 +175,7 @@ compressTropeEntry tropeEntry = do
     tropeEntry
       { Stmt.tropeEntryTargetArgs = map TM.compressType $ Stmt.tropeEntryTargetArgs tropeEntry,
         Stmt.tropeEntryExpParams = map TM.compressBinder $ Stmt.tropeEntryExpParams tropeEntry,
+        Stmt.tropeEntryDefaultParams = map TM.compressBinder $ Stmt.tropeEntryDefaultParams tropeEntry,
         Stmt.tropeEntryCodType = TM.compressType $ Stmt.tropeEntryCodType tropeEntry,
         Stmt.tropeEntryBody = body'
       }
@@ -187,6 +188,7 @@ extendTropeEntry remapping tropeEntry =
   tropeEntry
     { Stmt.tropeEntryTargetArgs = map TM.extendType $ Stmt.tropeEntryTargetArgs tropeEntry,
       Stmt.tropeEntryExpParams = map TM.extendBinder $ Stmt.tropeEntryExpParams tropeEntry,
+      Stmt.tropeEntryDefaultParams = map TM.extendBinder $ Stmt.tropeEntryDefaultParams tropeEntry,
       Stmt.tropeEntryCodType = TM.extendType $ Stmt.tropeEntryCodType tropeEntry,
       Stmt.tropeEntryBody = TM.extend remapping $ Stmt.tropeEntryBody tropeEntry
     }

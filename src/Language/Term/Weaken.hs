@@ -76,6 +76,7 @@ weakenTropeEntry tropeEntry = do
       weakTropeEntryTarget = tropeEntryTargetName tropeEntry,
       weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
       weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,
+      weakTropeEntryDefaultParams = map weakenTypeBinder $ tropeEntryDefaultParams tropeEntry,
       weakTropeEntryCod = weakenType $ tropeEntryCodType tropeEntry,
       weakTropeEntryBody = weaken $ tropeEntryBody tropeEntry,
       weakTropeEntryHelperName = tropeEntryHelperName tropeEntry

@@ -682,7 +682,7 @@ parseDef arrowMode h =
 
 parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalDef a, C)
 parseTropeEntryDef arrowMode h =
-  parseDefWith arrowMode (return RT.emptyImpParams) (return RT.emptyDefaultParams) h
+  parseDefWith arrowMode (return RT.emptyImpParams) (parseDefaultParamBinders h) h
 
 parseDefWith ::
   ArrowMode ->

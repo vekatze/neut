@@ -59,7 +59,7 @@ checkTropeEntry :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> S
 checkTropeEntry globalHandle baseModule name tropeEntry =
   checkSignatureTypeList globalHandle baseModule name $
     Stmt.tropeEntryTargetArgs tropeEntry
-      ++ collectBinderTypes (Stmt.tropeEntryExpParams tropeEntry)
+      ++ collectBinderTypes (Stmt.tropeEntryExpParams tropeEntry ++ Stmt.tropeEntryDefaultParams tropeEntry)
       ++ [Stmt.tropeEntryCodType tropeEntry]
 
 collectTypeBody :: SK.StmtKindType TM.Type -> TM.Type -> [TM.Type]

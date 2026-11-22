@@ -1274,6 +1274,7 @@ getInstanceTemplate h mUse subType impArgs template = do
             template
               { templateName = helperName,
                 templateExpParams = Stmt.tropeEntryExpParams tropeEntry,
+                templateDefaultParams = zip (Stmt.tropeEntryDefaultParams tropeEntry) (map snd templateDefaultParams),
                 templateBody = Stmt.tropeEntryBody tropeEntry,
                 templateCodType = Stmt.tropeEntryCodType tropeEntry
               }

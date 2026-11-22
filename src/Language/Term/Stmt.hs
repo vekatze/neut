@@ -35,6 +35,7 @@ data TropeEntryF t a = TropeEntry
     tropeEntryTargetName :: DD.DefiniteDescription,
     tropeEntryTargetArgs :: [t],
     tropeEntryExpParams :: [BinderF t],
+    tropeEntryDefaultParams :: [BinderF t],
     tropeEntryCodType :: t,
     tropeEntryBody :: a,
     tropeEntryHelperName :: DD.DefiniteDescription

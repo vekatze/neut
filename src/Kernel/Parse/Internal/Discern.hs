@@ -229,14 +229,16 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
   targetName <- resolveTropeEntryTargetName h loc target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
   (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
-  cod <- discernType h' $ snd $ RT.cod geist
-  body <- discern h' rawBody
+  (defaultParams, h'') <- discernBinder h' (map fst $ SE.extract $ fst $ RT.defaultParams geist) endLoc
+  cod <- discernType h'' $ snd $ RT.cod geist
+  body <- discern h'' rawBody
   return
     WeakTropeEntry
       { weakTropeEntryLoc = loc,
         weakTropeEntryTarget = targetName,
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
+        weakTropeEntryDefaultParams = defaultParams,
         weakTropeEntryCod = cod,
         weakTropeEntryBody = body,
         weakTropeEntryHelperName = helperName

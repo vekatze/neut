@@ -437,15 +437,17 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
   ensureTropeEntryTarget h m weakTropeEntryTarget
   targetArgs <- mapM (elaborateType h) weakTropeEntryTargetArgs
   expParams <- mapM (elaborateWeakBinder h) weakTropeEntryExpParams
+  defaultParams <- mapM (elaborateWeakBinder h) weakTropeEntryDefaultParams
   codType <- elaborateType h weakTropeEntryCod
   body <- elaborate' h weakTropeEntryBody
-  remarks <- checkAffinity h $ makeFunctionTerm m [] expParams [] codType body
+  remarks <- checkAffinity h $ makeFunctionTerm m [] (expParams ++ defaultParams) [] codType body
   let tropeEntry =
         TropeEntry
           { tropeEntryLoc = SavedHint m,
             tropeEntryTargetName = weakTropeEntryTarget,
             tropeEntryTargetArgs = targetArgs,
             tropeEntryExpParams = expParams,
+            tropeEntryDefaultParams = defaultParams,
             tropeEntryCodType = codType,
             tropeEntryBody = body,
             tropeEntryHelperName = weakTropeEntryHelperName
@@ -453,11 +455,13 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
   PublicSignature.checkTropeEntry (globalHandle h) (Source.sourceModule $ currentSource h) ownerName tropeEntry
   targetArgs' <- mapM (inlineType h m) targetArgs
   expParams' <- mapM (inlineBinder h) expParams
+  defaultParams' <- mapM (inlineBinder h) defaultParams
   codType' <- inlineType h m codType
   let tropeEntry' =
         tropeEntry
           { tropeEntryTargetArgs = targetArgs',
             tropeEntryExpParams = expParams',
+            tropeEntryDefaultParams = defaultParams',
             tropeEntryCodType = codType'
           }
   return (tropeEntry', remarks)

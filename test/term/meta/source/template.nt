@@ -23,6 +23,13 @@ template get-type-code<a>(x: a)[pad: int := 1] -> int {
   }
 }
 
+trope wide {
+  template get-type-code<bool>(x: bool)[pad: int] -> int {
+    let _ = x;
+    add-int(pad, 1000)
+  }
+}
+
 define captured(n: int) -> int {
   let k = add-int(n, 1);
   template scale<a>(x: a) -> int {
@@ -194,6 +201,10 @@ define report() -> unit {
   print-int-line(get-type-code<int>(3));
   print-int-line(get-type-code(True));
   print-int-line(get-type-code<int>(3)[pad := 10]);
+  print-int-line({
+    invoke wide;
+    get-type-code(True)
+  });
   print-int-line(early());
   print-int-line(captured(4));
   print-int-line(captured-list(List::[5, 6]));

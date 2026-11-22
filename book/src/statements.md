@@ -516,7 +516,9 @@ trope terse {
 }
 ```
 
-Write the template's implicit arguments in `<...>`. Each entry uses the signature of the template specialized to those arguments. The template must not have default parameters.
+Write the template's implicit arguments in `<...>`. Each entry uses the signature of the template specialized to those arguments.
+
+Write default parameters without their values, as in `[width: int]`.
 
 Within [`invoke`](./terms.md#invoke), the compiler uses an entry when the template and its implicit arguments match. If several entries in the same trope match, the last one is used.
 
