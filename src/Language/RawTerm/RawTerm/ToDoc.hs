@@ -216,7 +216,7 @@ toDoc term =
       D.join
         [ PI.arrange
             [ PI.beforeBareSeries $ D.text "unpack-type",
-              PI.bareSeries $ attachComment (c1 ++ c2) $ prefixUnsafeTypeAttrs k $ D.text x
+              PI.bareSeries $ attachComment (c1 ++ c2) $ prefixUnsafeTypeAttrs k $ nameToDoc $ N.Bare x
             ],
           PI.arrange
             [ PI.beforeBareSeries $ attachComment [] $ D.text "=",
@@ -688,7 +688,7 @@ decodeBinder' series =
 
 decodeNoeticVar :: (Hint, VK.VarKind, RawIdent) -> D.Doc
 decodeNoeticVar (_, k, v) =
-  prefixVarKind k $ D.text v
+  prefixVarKind k $ nameToDoc $ N.Bare v
 
 decodeNoeticVarList :: SE.Series (Hint, VK.VarKind, RawIdent) -> [PI.Piece]
 decodeNoeticVarList vs =
@@ -708,7 +708,7 @@ decodeQuoteVarList vs =
 piParamToDoc :: Bool -> RawBinder RawType -> D.Doc
 piParamToDoc anyNamed (m, k, x, c1, c2, t) = do
   let t' = typeToDoc t
-  if isHoleName x && not anyNamed
+  if isHoleName x && not anyNamed && not (VK.isExp k)
     then attachComment (c1 ++ c2) $ prefixVarKind k t'
     else do
       let nameDoc = if isHoleName x then D.text "_" else D.text x
@@ -864,10 +864,8 @@ decodeImpParams impParams =
     else SE.decode $ fmap decodeImpVar impParams
 
 decodeImpVar :: RawBinder RawType -> D.Doc
-decodeImpVar (m, k, x, c1, c2, t) = do
-  if isHoleName x
-    then attachComment (c1 ++ c2) (typeToDoc t)
-    else paramToDoc (m, prefixVarKind k $ D.text x, c1, c2, t)
+decodeImpVar (m, k, x, c1, c2, t) =
+  paramToDoc (m, prefixVarKind k $ nameToDoc $ N.Bare x, c1, c2, t)
 
 decodeDefaultParamBinders :: SE.Series (RawBinder RawType) -> D.Doc
 decodeDefaultParamBinders defaultParamBinders =
