@@ -183,16 +183,15 @@ inferTropeEntry h tropeEntry = do
         weakTropeEntryBody = body'
       }
 
-inferGeist :: Handle -> G.Geist WT.WeakType WT.WeakTerm -> App (G.Geist WT.WeakType WT.WeakTerm)
+inferGeist :: Handle -> G.Geist WT.WeakType -> App (G.Geist WT.WeakType)
 inferGeist h (G.Geist {..}) = do
   (impParams', h') <- inferImpBinder h impParams
   (expParams', h'') <- inferBinder' h' expParams
-  (defaultParams', h''') <- inferImpBinderWithDefaults h'' defaultParams
-  let defaultParamBinders = map fst defaultParams'
+  (defaultParams', h''') <- inferBinder' h'' defaultParams
   cod' <- inferType h''' cod
   let kind = PK.makeFunctionKind isConstLike isDestPassing
   requireSizedForDestination h kind loc cod'
-  liftIO $ insertType h''' name $ loc :< WT.Pi kind impParams' expParams' defaultParamBinders cod'
+  liftIO $ insertType h''' name $ loc :< WT.Pi kind impParams' expParams' defaultParams' cod'
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
 insertType :: Handle -> DD.DefiniteDescription -> WT.WeakType -> IO ()

@@ -507,12 +507,12 @@ decConsInfo (RawConsInfo {name = consName, impParams, expParams}) = do
   let consName' = D.text (BN.reify consName)
   D.join [consName', RT.decodeImpParams impParams, RT.decodeConsParamsMaybe expParams]
 
-decNominalGeist :: (NominalTag, RT.RawGeist BN.BaseName, Loc) -> D.Doc
+decNominalGeist :: (NominalTag, RT.RawNominalGeist BN.BaseName, Loc) -> D.Doc
 decNominalGeist (tag, geist, _) = do
   let decode = if isTermTag tag then RT.decGeist else RT.decGeistSimple
   PI.arrange
     [ PI.horizontal $ D.text (nominalTagToText tag),
-      PI.inject $ decode (D.text . BN.reify) geist
+      PI.inject $ decode (D.text . BN.reify) RT.nominalDefaultParamToDoc geist
     ]
 
 attachStmtComment :: C -> D.Doc -> D.Doc

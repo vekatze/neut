@@ -96,7 +96,7 @@ insert h nameArrowList = do
     ensureDefFreshness h m dd mTag (getIsConstLike gn)
     liftIO $ insertToNameMap h dd m mTag gn
 
-registerGeist :: Handle -> NominalTag -> RT.RawGeist DD.DefiniteDescription -> App ()
+registerGeist :: Handle -> NominalTag -> RT.RawGeistF v DD.DefiniteDescription -> App ()
 registerGeist h tag RT.RawGeist {..} = do
   let expParams' = RT.extractParams expParams
   let impParams' = RT.extractParams impParams

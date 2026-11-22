@@ -384,6 +384,19 @@ define call-defaults-evaluated-once() -> unit {
   print-int-line(unquote {twice-code(quote {noisy-int(9)})});
 }
 
+nominal {
+  define scale-early(x: int)[factor: int] -> int,
+}
+
+define call-scale-early() -> unit {
+  print-int-line(scale-early(3));
+  print-int-line(scale-early(3)[factor := 4]);
+}
+
+define scale-early(x: int)[factor: int := 2] -> int {
+  mul-int(x, factor)
+}
+
 define main() -> unit {
   call-default-top();
   call-default-list();
@@ -401,6 +414,7 @@ define main() -> unit {
   use-dependent-default-meta();
   expect-int("key argument names a variable of the caller\n", add-key-to(7), 107);
   call-defaults-evaluated-once();
+  call-scale-early();
 }
 
 define zen() -> unit {

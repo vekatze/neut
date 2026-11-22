@@ -249,15 +249,15 @@ resolveTropeEntryTargetName h m name = do
     _ ->
       raiseError m $ "`" <> renderDD (H.modulePathMap h) dd <> "` is not a meta definition"
 
-discernGeist :: H.Handle -> Loc -> RT.RawGeist DD.DefiniteDescription -> App (G.Geist WT.WeakType WT.WeakTerm)
+discernGeist :: H.Handle -> Loc -> RT.RawNominalGeist DD.DefiniteDescription -> App (G.Geist WT.WeakType)
 discernGeist h endLoc geist = do
   let impParams = RT.extractParams $ RT.impParams geist
-  let defaultParams = SE.extract $ fst $ RT.defaultParams geist
+  let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   (impParams', h') <- discernTypeBinder h impParams endLoc
   (expParams', h'') <- discernBinder h' expParams endLoc
-  (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
-  forM_ (impParams' ++ expParams' ++ map fst defaultParams') $ \(_, _, x, _) ->
+  (defaultParams', h''') <- discernBinder h'' defaultParams endLoc
+  forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
     liftIO $ Unused.deleteVariable (H.unusedHandle h) x
   cod' <- discernType h''' $ snd $ RT.cod geist
   let m = RT.loc geist

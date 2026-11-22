@@ -423,13 +423,10 @@ elaborateStmt' h stmt = do
     WeakStmtNamespace m dd -> do
       return ([StmtNamespace (SavedHint m) dd], [])
 
-elaborateGeist :: Handle -> G.Geist WT.WeakType WT.WeakTerm -> App (G.Geist TM.Type TM.Term)
+elaborateGeist :: Handle -> G.Geist WT.WeakType -> App (G.Geist TM.Type)
 elaborateGeist h (G.Geist {..}) = do
   impParams' <- mapM (elaborateWeakBinder h) impParams
-  defaultParams' <- forM defaultParams $ \(binder, value) -> do
-    binder' <- elaborateWeakBinder h binder
-    value' <- elaborate' h value
-    return (binder', value')
+  defaultParams' <- mapM (elaborateWeakBinder h) defaultParams
   expParams' <- mapM (elaborateWeakBinder h) expParams
   cod' <- elaborateType h cod
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}

@@ -61,7 +61,7 @@ data WeakStmt
       DD.DefiniteDescription
       [WeakTropeEntry]
   | WeakStmtVariadic RuleKind Hint DD.DefiniteDescription
-  | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType WT.WeakTerm)]
+  | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType)]
   | WeakStmtForeign [WT.WeakForeign]
   | WeakStmtExpose [(Hint, DD.DefiniteDescription, EN.ExternalName)]
   | WeakStmtNamespace Hint DD.DefiniteDescription

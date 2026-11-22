@@ -19,7 +19,9 @@ module Language.RawTerm.RawTerm
     EL,
     MustIgnoreRelayedVars,
     Params,
-    RawGeist (..),
+    RawGeistF (..),
+    RawGeist,
+    RawNominalGeist,
     GeistKeys (..),
     getGeistKeys,
     RawDef (..),
@@ -209,22 +211,28 @@ extractFromKeywordClause :: KeywordClause a -> (a, a)
 extractFromKeywordClause ((_, (cond, _)), (_, (body, _))) =
   (cond, body)
 
-data RawGeist a = RawGeist
+data RawGeistF v a = RawGeist
   { loc :: Hint,
     name :: (a, C),
     isConstLike :: IsConstLike,
     isDestPassing :: IsDestPassing,
     impParams :: (SE.Series (RawBinder RawType), C),
     expParams :: Params RawType,
-    defaultParams :: (SE.Series (RawBinder RawType, RawTerm), C),
+    defaultParams :: (SE.Series (RawBinder RawType, v), C),
     cod :: (C, RawType)
   }
 
-instance Functor RawGeist where
+type RawGeist =
+  RawGeistF RawTerm
+
+type RawNominalGeist =
+  RawGeistF ()
+
+instance Functor (RawGeistF v) where
   fmap f geist =
     geist {name = first f (name geist)}
 
-pushCommentToGeist :: C -> RawGeist a -> RawGeist a
+pushCommentToGeist :: C -> RawGeistF v a -> RawGeistF v a
 pushCommentToGeist c geist =
   geist {name = second (c ++) (name geist)}
 
@@ -270,7 +278,7 @@ data GeistKeys = GeistKeys
     geistDefaultKeys :: [Key]
   }
 
-getGeistKeys :: RawGeist a -> GeistKeys
+getGeistKeys :: RawGeistF v a -> GeistKeys
 getGeistKeys geist = do
   let binderKey (_, _, x, _, _, _) = x
   GeistKeys

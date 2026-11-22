@@ -330,7 +330,7 @@ parseNominal h = do
   (geists, c) <- seriesBrace $ parseNominalEntry h
   return (RawStmtNominal c1 m geists, c)
 
-parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawGeist BN.BaseName, Loc), C)
+parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalEntry h =
   choice
     [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
@@ -345,15 +345,15 @@ parseNominalEntry h =
 
 parseNominalItem ::
   NominalTag ->
-  Parser (RT.RawGeist BN.BaseName, C) ->
-  Parser ((NominalTag, RT.RawGeist BN.BaseName, Loc), C)
+  Parser (RT.RawNominalGeist BN.BaseName, C) ->
+  Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalItem tag geistParser = do
   cTag <- keyword $ nominalTagToText tag
   (geist, cGeist) <- geistParser
   loc <- getCurrentLoc
   return ((tag, RT.pushCommentToGeist cTag geist, loc), cGeist)
 
-parseNominalData :: Handle -> Parser (RT.RawGeist BN.BaseName, C)
+parseNominalData :: Handle -> Parser (RT.RawNominalGeist BN.BaseName, C)
 parseNominalData h = do
   m <- getCurrentHint
   (name, c1) <- baseName

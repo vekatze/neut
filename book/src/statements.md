@@ -1095,6 +1095,7 @@ push-back(push-back(push-back(make(3), a), b), c)
 ```neut
 nominal {
   define is-odd(x: int) -> bool,
+  define scale(x: int)[factor: int] -> int,
   inline twice(x: int) -> int,
   constant answer: int,
   define-meta emit(x: 'int) -> 'int,
@@ -1104,7 +1105,7 @@ nominal {
 }
 ```
 
-An entry is written like the header of the corresponding statement, without its body. A `data` entry declares only the type; its constructors become available at the real definition.
+An entry is written like the header of the corresponding statement, without its body. Write default parameters without their values, as in `[factor: int]`.
 
 Nominal definitions can be used to achieve mutual recursion:
 
@@ -1145,8 +1146,6 @@ The following kinds of top-level items can be declared in `nominal`:
 - `data`
 - `resource`
 - `resource-actual`
-
-Default parameters can't be used in `nominal`.
 
 ## `foreign`
 

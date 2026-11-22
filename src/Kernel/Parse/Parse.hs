@@ -177,7 +177,7 @@ postprocess' h nsPath stmt = do
       let children' = concatMap (postprocess' h (nsPath ++ [name]) . fst) children
       [PostRawStmtNamespace m name' children']
 
-liftGeist :: Locator.Handle -> [BN.BaseName] -> RT.RawGeist BN.BaseName -> RT.RawGeist DD.DefiniteDescription
+liftGeist :: Locator.Handle -> [BN.BaseName] -> RT.RawGeistF v BN.BaseName -> RT.RawGeistF v DD.DefiniteDescription
 liftGeist h nsPath geist = do
   fmap (Locator.attachCurrentLocatorWithin h nsPath) geist
 
@@ -284,7 +284,7 @@ rawParamKeyEntries stmt = do
             let name = fst $ RT.name geist
             let isConstLike = RT.isConstLike geist
             let m = RT.loc geist
-            let RT.GeistKeys {geistImpKeys = impKeys, geistExpKeys = expKeys} = RT.getGeistKeys geist
+            let RT.GeistKeys {geistImpKeys = impKeys, geistExpKeys = expKeys, geistDefaultKeys = defaultKeys} = RT.getGeistKeys geist
             [ ParamKey.Entry
                 { entryHint = m,
                   entryName = name,
@@ -292,7 +292,7 @@ rawParamKeyEntries stmt = do
                   entryIsConstLike = isConstLike,
                   entryImpKeys = impKeys,
                   entryExpKeys = expKeys,
-                  entryDefaultKeys = []
+                  entryDefaultKeys = defaultKeys
                 }
               ]
           else []

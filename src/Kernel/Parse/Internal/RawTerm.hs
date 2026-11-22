@@ -677,7 +677,7 @@ rawTypeIntrospectiveClause h = do
 
 parseDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawDef a, C)
 parseDef arrowMode h nameParser = do
-  (geist, c1) <- parseGeistWith arrowMode ParseDefaultParams h nameParser
+  (geist, c1) <- parseGeistWith arrowMode (parseDefaultParams h) h nameParser
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   return
     ( RT.RawDef
@@ -705,37 +705,41 @@ parseAliasDef h nameParser = do
       c
     )
 
-data DefaultParamsMode
-  = ParseDefaultParams
-  | NoDefaultParams
-
 data ArrowMode
   = ArrowMeta
   | ArrowObject
 
 parseGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeist =
-  parseGeistWith ArrowObject ParseDefaultParams
+parseGeist h =
+  parseGeistWith ArrowObject (parseDefaultParams h) h
 
-parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseNominalGeist arrowMode =
-  parseGeistWith arrowMode NoDefaultParams
+parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
+parseNominalGeist arrowMode h =
+  parseGeistWith arrowMode (parseDefaultParamBinders h) h
 
-parseGeistWith :: ArrowMode -> DefaultParamsMode -> Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeistWith arrowMode mode h nameParser = do
+parseDefaultParamBinders :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
+parseDefaultParamBinders h = do
+  (binders, c) <- parseDefaultTypeParams h
+  return (fmap (,()) binders, c)
+
+parseGeistWith ::
+  ArrowMode ->
+  Parser (SE.Series (RawBinder RT.RawType, v), C) ->
+  Handle ->
+  Parser (a, C) ->
+  Parser (RT.RawGeistF v a, C)
+parseGeistWith arrowMode defaultParamsParser h nameParser = do
   loc <- getCurrentHint
   name <- nameParser
   impParams <- parseImplicitParams h
   let isConstLike = False
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
-  defaultParams <- case mode of
-    ParseDefaultParams -> parseDefaultParams h
-    NoDefaultParams -> return RT.emptyDefaultParams
+  defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
   return (RT.RawGeist {loc, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
-parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
@@ -765,7 +769,7 @@ parseAliasGeist h nameParser = do
       []
     )
 
-parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseResourceGeist nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
@@ -801,7 +805,7 @@ parseConstantDef h nameParser = do
       c
     )
 
-parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseConstantGeist h nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser

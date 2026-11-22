@@ -49,11 +49,10 @@ checkStmt globalHandle baseModule stmt =
     Stmt.StmtNamespace {} ->
       return ()
 
-checkGeist :: Global.Handle -> Module.Module -> G.Geist TM.Type TM.Term -> App ()
+checkGeist :: Global.Handle -> Module.Module -> G.Geist TM.Type -> App ()
 checkGeist globalHandle baseModule geist = do
-  let defaultParamBinders = map fst $ G.defaultParams geist
   checkSignatureTypeList globalHandle baseModule (G.name geist) $
-    collectBinderTypes (G.impParams geist ++ G.expParams geist ++ defaultParamBinders)
+    collectBinderTypes (G.impParams geist ++ G.expParams geist ++ G.defaultParams geist)
       ++ [G.cod geist]
 
 checkTropeEntry :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.TropeEntry -> App ()

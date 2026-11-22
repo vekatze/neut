@@ -111,7 +111,7 @@ data BaseRawStmt name
       (C, RT.RawTerm, RT.RawType)
       C
       Loc
-  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawGeist name, Loc))
+  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
   | RawStmtForeign C (SE.Series RawForeignItem)
   | RawStmtExpose C (SE.Series RawExposeItem)
   | RawStmtNamespace C Hint (name, C) C [(BaseRawStmt name, C)] Loc
@@ -159,7 +159,7 @@ data PostRawStmt
       RuleKind
       Hint
       DD.DefiniteDescription
-  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawGeist DD.DefiniteDescription, Loc))
+  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
   | PostRawStmtForeign C (SE.Series RawForeignItem)
   | PostRawStmtExpose C [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]

@@ -12,6 +12,7 @@ module Language.RawTerm.RawTerm.ToDoc
     decGeist,
     decGeistSimple,
     attachComment,
+    nominalDefaultParamToDoc,
   )
 where
 
@@ -518,7 +519,7 @@ decodeDef nameDecoder keyword c def = do
     D.join
       [ D.text keyword,
         D.text " ",
-        decGeist nameDecoder $ RT.geist def,
+        decGeist nameDecoder defaultParamToDoc $ RT.geist def,
         D.text " ",
         decodeBlock (RT.leadingComment def, (toDoc $ RT.body def, RT.trailingComment def))
       ]
@@ -528,7 +529,7 @@ decodeLambda c def = do
   let geist = RT.geist def
   attachComment c $
     PI.arrange
-      [ PI.horizontal $ decGeistSimple (const D.Nil) geist,
+      [ PI.horizontal $ decGeistSimple (const D.Nil) defaultParamToDoc geist,
         PI.horizontal $ D.text (lambdaArrow (RT.isDestPassing geist)),
         PI.inject $ decodeBlock (RT.leadingComment def, (toDoc $ RT.body def, RT.trailingComment def))
       ]
@@ -539,7 +540,7 @@ decodeTypeDef nameDecoder keyword c def = do
     D.join
       [ D.text keyword,
         D.text " ",
-        decGeistSimple nameDecoder $ RT.typeGeist def,
+        decGeistSimple nameDecoder defaultParamToDoc $ RT.typeGeist def,
         D.text " ",
         decodeBlock (RT.typeLeadingComment def, (typeToDoc $ RT.typeBody def, RT.typeTrailingComment def))
       ]
@@ -634,8 +635,8 @@ defParamToDoc (m, k, x, c1, c2, t) = do
   let x' = prefixVarKind k $ nameToDoc $ N.Bare x
   paramToDoc' (m, x', c1, c2, typeToDoc t)
 
-piIntroParamWithDefaultToDoc :: (RawBinder RawType, RawTerm) -> D.Doc
-piIntroParamWithDefaultToDoc ((m, k, x, c1, c2, t), defaultValue) = do
+defaultParamToDoc :: (RawBinder RawType, RawTerm) -> D.Doc
+defaultParamToDoc ((m, k, x, c1, c2, t), defaultValue) = do
   let x' = prefixVarKind k $ nameToDoc $ N.Bare x
   let baseParam = paramToDoc (m, x', c1, c2, t)
   D.join [baseParam, D.text " := ", toDoc defaultValue]
@@ -681,9 +682,10 @@ isDestPassingPiKind piKind =
     RT.PiDataIntro ->
       False
 
-decGeist :: (a -> D.Doc) -> RT.RawGeist a -> D.Doc
+decGeist :: (a -> D.Doc) -> ((RawBinder RawType, v) -> D.Doc) -> RT.RawGeistF v a -> D.Doc
 decGeist
   nameDecoder
+  defaultParamDecoder
   geist@( RT.RawGeist
             { name = (name, _),
               impParams = (impParams, _),
@@ -703,14 +705,15 @@ decGeist
         [ PI.inject $ nameDecoder name,
           PI.inject $ decodeImpParams impParams,
           PI.inject $ decodeDefParams isConstLike expParams,
-          PI.inject $ decodeDefaultParams defaultParams,
+          PI.inject $ decodeDefaultParams defaultParamDecoder defaultParams,
           codDelim,
           PI.inject $ typeToDoc cod
         ]
 
-decGeistSimple :: (a -> D.Doc) -> RT.RawGeist a -> D.Doc
+decGeistSimple :: (a -> D.Doc) -> ((RawBinder RawType, v) -> D.Doc) -> RT.RawGeistF v a -> D.Doc
 decGeistSimple
   nameDecoder
+  defaultParamDecoder
   geist@( RT.RawGeist
             { name = (name, _),
               impParams = (impParams, _),
@@ -724,10 +727,10 @@ decGeistSimple
         [ PI.inject $ nameDecoder name,
           PI.inject $ decodeImpParams impParams,
           PI.inject $ decodeExpParams isConstLike expParams,
-          PI.inject $ decodeDefaultParams defaultParams
+          PI.inject $ decodeDefaultParams defaultParamDecoder defaultParams
         ]
 
-geistComments :: RT.RawGeist a -> C
+geistComments :: RT.RawGeistF v a -> C
 geistComments geist =
   snd (RT.name geist)
     ++ snd (RT.impParams geist)
@@ -746,16 +749,18 @@ decodeImpVar (m, k, x, c1, c2, t) =
   paramToDoc (m, prefixVarKind k $ nameToDoc $ N.Bare x, c1, c2, t)
 
 decodeDefaultParamBinders :: SE.Series (RawBinder RawType) -> D.Doc
-decodeDefaultParamBinders defaultParamBinders =
-  if SE.isEmpty defaultParamBinders
-    then D.Nil
-    else SE.decode $ fmap piIntroParamToDoc defaultParamBinders
+decodeDefaultParamBinders =
+  decodeDefaultParams piIntroParamToDoc
 
-decodeDefaultParams :: SE.Series (RawBinder RawType, RawTerm) -> D.Doc
-decodeDefaultParams defaultParams =
+nominalDefaultParamToDoc :: (RawBinder RawType, ()) -> D.Doc
+nominalDefaultParamToDoc =
+  piIntroParamToDoc . fst
+
+decodeDefaultParams :: (p -> D.Doc) -> SE.Series p -> D.Doc
+decodeDefaultParams defaultParamDecoder defaultParams =
   if SE.isEmpty defaultParams
     then D.Nil
-    else SE.decode $ fmap piIntroParamWithDefaultToDoc defaultParams
+    else SE.decode $ fmap defaultParamDecoder defaultParams
 
 decodeExpParams :: Bool -> SE.Series (RawBinder RawType) -> D.Doc
 decodeExpParams isConstLike expParams =
