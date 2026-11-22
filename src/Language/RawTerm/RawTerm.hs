@@ -24,7 +24,9 @@ module Language.RawTerm.RawTerm
     RawNominalGeist,
     GeistKeys (..),
     getGeistKeys,
-    RawDef (..),
+    RawDefF (..),
+    RawDef,
+    RawNominalDef,
     RawTypeDef (..),
     RawImpVar,
     VarArg,
@@ -236,15 +238,21 @@ pushCommentToGeist :: C -> RawGeistF v a -> RawGeistF v a
 pushCommentToGeist c geist =
   geist {name = second (c ++) (name geist)}
 
-data RawDef a = RawDef
-  { geist :: RawGeist a,
+data RawDefF v a = RawDef
+  { geist :: RawGeistF v a,
     leadingComment :: C,
     body :: RawTerm,
     trailingComment :: C,
     endLoc :: Loc
   }
 
-instance Functor RawDef where
+type RawDef =
+  RawDefF RawTerm
+
+type RawNominalDef =
+  RawDefF ()
+
+instance Functor (RawDefF v) where
   fmap f def =
     def {geist = fmap f (geist def)}
 

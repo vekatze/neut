@@ -8,6 +8,7 @@ module Language.RawTerm.RawTerm.ToDoc
     decodeConsParamsMaybe,
     decodeImpParams,
     decodeDef,
+    defaultParamToDoc,
     decodeTypeDef,
     decGeist,
     decGeistSimple,
@@ -56,7 +57,7 @@ toDoc term =
     _ :< PiIntro c def -> do
       decodeLambda c def
     _ :< PiIntroFunction c def -> do
-      decodeDef (maybe D.Nil D.text) "function" c def
+      decodeDef (maybe D.Nil D.text) defaultParamToDoc "function" c def
     _ :< PiElim e c1 mImpArgs isDestCall c2 expArgs c3 mDefaultArgs -> do
       PI.arrange
         [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, destMarkToDoc isDestCall],
@@ -197,7 +198,7 @@ toDoc term =
         ]
     _ :< LetRec kind c1 def c2 _ c3 cont _ -> do
       D.join
-        [ decodeDef (nameToDoc . N.Bare) (LDK.keyword kind) c1 def,
+        [ decodeDef (nameToDoc . N.Bare) defaultParamToDoc (LDK.keyword kind) c1 def,
           D.text ";",
           C.decode c2,
           D.line,
@@ -513,13 +514,13 @@ typeToDoc ty =
           PI.inject $ SE.decode' $ fmap decodeTypeIntrospectClause clauseList
         ]
 
-decodeDef :: (a -> D.Doc) -> T.Text -> C -> RawDef a -> D.Doc
-decodeDef nameDecoder keyword c def = do
+decodeDef :: (a -> D.Doc) -> ((RawBinder RawType, v) -> D.Doc) -> T.Text -> C -> RT.RawDefF v a -> D.Doc
+decodeDef nameDecoder defaultParamDecoder keyword c def = do
   attachComment c $
     D.join
       [ D.text keyword,
         D.text " ",
-        decGeist nameDecoder defaultParamToDoc $ RT.geist def,
+        decGeist nameDecoder defaultParamDecoder $ RT.geist def,
         D.text " ",
         decodeBlock (RT.leadingComment def, (toDoc $ RT.body def, RT.trailingComment def))
       ]

@@ -14,6 +14,7 @@ module Kernel.Parse.Internal.RawTerm
     interpretName,
     symbolWithLocatorSuffix,
     parseDef,
+    parseTropeEntryDef,
     parseAliasDef,
     parseGeist,
     parseNominalGeist,
@@ -676,8 +677,22 @@ rawTypeIntrospectiveClause h = do
     else return (((mKey, Nothing), cKey ++ cArrow, body), c)
 
 parseDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawDef a, C)
-parseDef arrowMode h nameParser = do
-  (geist, c1) <- parseGeistWith arrowMode (parseDefaultParams h) h nameParser
+parseDef arrowMode h =
+  parseDefWith arrowMode (parseImplicitParams h) (parseDefaultParams h) h
+
+parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalDef a, C)
+parseTropeEntryDef arrowMode h =
+  parseDefWith arrowMode (return RT.emptyImpParams) (return RT.emptyDefaultParams) h
+
+parseDefWith ::
+  ArrowMode ->
+  Parser (SE.Series (RawBinder RT.RawType), C) ->
+  Parser (SE.Series (RawBinder RT.RawType, v), C) ->
+  Handle ->
+  Parser (a, C) ->
+  Parser (RT.RawDefF v a, C)
+parseDefWith arrowMode impParamsParser defaultParamsParser h nameParser = do
+  (geist, c1) <- parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   return
     ( RT.RawDef
@@ -711,11 +726,11 @@ data ArrowMode
 
 parseGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
 parseGeist h =
-  parseGeistWith ArrowObject (parseDefaultParams h) h
+  parseGeistWith ArrowObject (parseImplicitParams h) (parseDefaultParams h) h
 
 parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
 parseNominalGeist arrowMode h =
-  parseGeistWith arrowMode (parseDefaultParamBinders h) h
+  parseGeistWith arrowMode (parseImplicitParams h) (parseDefaultParamBinders h) h
 
 parseDefaultParamBinders :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
 parseDefaultParamBinders h = do
@@ -724,14 +739,15 @@ parseDefaultParamBinders h = do
 
 parseGeistWith ::
   ArrowMode ->
+  Parser (SE.Series (RawBinder RT.RawType), C) ->
   Parser (SE.Series (RawBinder RT.RawType, v), C) ->
   Handle ->
   Parser (a, C) ->
   Parser (RT.RawGeistF v a, C)
-parseGeistWith arrowMode defaultParamsParser h nameParser = do
+parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
   loc <- getCurrentHint
   name <- nameParser
-  impParams <- parseImplicitParams h
+  impParams <- impParamsParser
   let isConstLike = False
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
   defaultParams <- defaultParamsParser

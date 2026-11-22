@@ -8,7 +8,8 @@ module Language.RawTerm.RawStmt
     RawStmtKindTerm,
     RawStmtKindType,
     RawConsInfo (..),
-    RawTropeEntry (..),
+    RawTropeEntry,
+    RawTropeTarget,
     RawImport (..),
     RawRequire (..),
     RawRequireItem (..),
@@ -58,17 +59,11 @@ data RawConsInfo a = RawConsInfo
     endLoc :: Loc
   }
 
-data RawTropeEntry = RawTropeEntry
-  { tropeEntryLoc :: Hint,
-    tropeEntryTarget :: (N.Name, C),
-    tropeEntryTargetArgs :: (SE.Series RT.RawType, C),
-    tropeEntryExpParams :: RT.Params RT.RawType,
-    tropeEntryCod :: (C, RT.RawType),
-    tropeEntryBody :: RT.RawTerm,
-    tropeEntryEndLoc :: Loc,
-    tropeEntryLeadingComment :: C,
-    tropeEntryTrailingComment :: C
-  }
+type RawTropeTarget =
+  (N.Name, (SE.Series RT.RawType, C))
+
+type RawTropeEntry =
+  RT.RawNominalDef RawTropeTarget
 
 type RawStmtKindTerm a =
   SK.BaseStmtKindTerm a (RawBinder RT.RawType) ()

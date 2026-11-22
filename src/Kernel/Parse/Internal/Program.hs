@@ -299,29 +299,16 @@ parseTropeEntryBlock h = do
 parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
 parseTropeEntry h = do
   c1 <- keyword "template"
+  (def, c) <- parseTropeEntryDef ArrowMeta h $ parseTropeTarget h
+  return (def {RT.geist = RT.pushCommentToGeist c1 $ RT.geist def}, c)
+
+parseTropeTarget :: Handle -> Parser (RawTropeTarget, C)
+parseTropeTarget h = do
   m <- getCurrentHint
-  mTarget <- getCurrentHint
-  (targetText, cTarget) <- symbol
-  target <- interpretName mTarget targetText
+  (targetText, c) <- symbol
+  target <- interpretName m targetText
   targetArgs <- seriesAngle $ rawType h
-  expParams <- seriesParen $ mandatoryBinder h SourceAdmissible
-  lift $ ensureDistinctBinderNames $ SE.extract (fst expParams)
-  (_, cArrow, cod) <- parseDefInfoCod ArrowMeta h
-  (c2, ((body, c3), loc, c)) <- betweenBrace' $ rawExpr h
-  return
-    ( RawTropeEntry
-        { tropeEntryLoc = m,
-          tropeEntryTarget = (target, c1 ++ cTarget),
-          tropeEntryTargetArgs = targetArgs,
-          tropeEntryExpParams = expParams,
-          tropeEntryCod = (cArrow, fst cod),
-          tropeEntryBody = body,
-          tropeEntryEndLoc = loc,
-          tropeEntryLeadingComment = snd cod ++ c2,
-          tropeEntryTrailingComment = c3
-        },
-      c
-    )
+  return ((target, targetArgs), c)
 
 parseNominal :: Handle -> Parser (RawStmt, C)
 parseNominal h = do

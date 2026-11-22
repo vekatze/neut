@@ -223,15 +223,16 @@ discernStmt h stmt = do
       return $ WeakStmtNamespace m dd : children'
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
-discernTropeEntry h helperName RawTropeEntry {..} = do
-  targetName <- resolveTropeEntryTargetName h tropeEntryLoc $ fst tropeEntryTarget
-  targetArgs <- mapM (discernType h) $ SE.extract $ fst tropeEntryTargetArgs
-  (expParams, h') <- discernBinder h (RT.extractParams tropeEntryExpParams) tropeEntryEndLoc
-  cod <- discernType h' $ snd tropeEntryCod
-  body <- discern h' tropeEntryBody
+discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
+  let RT.RawGeist {loc, name = ((target, (rawTargetArgs, _)), _)} = geist
+  targetName <- resolveTropeEntryTargetName h loc target
+  targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
+  (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
+  cod <- discernType h' $ snd $ RT.cod geist
+  body <- discern h' rawBody
   return
     WeakTropeEntry
-      { weakTropeEntryLoc = tropeEntryLoc,
+      { weakTropeEntryLoc = loc,
         weakTropeEntryTarget = targetName,
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,

@@ -315,7 +315,7 @@ decStmt stmt =
                   "constant"
             _ ->
               SK.keyword stmtKind
-      RT.decodeDef (RT.nameToDoc . N.Bare) keyword c (fmap BN.reify def)
+      RT.decodeDef (RT.nameToDoc . N.Bare) RT.defaultParamToDoc keyword c (fmap BN.reify def)
     RawStmtDefineAlias c def -> do
       RT.decodeTypeDef (RT.nameToDoc . N.Bare) "alias" c (fmap BN.reify def)
     RawStmtDefineData c1 _ (dataName, c2) paramsOrNone consInfo _ -> do
@@ -444,36 +444,14 @@ decForeignSignature sig =
 
 decTropeEntry :: C -> RawTropeEntry -> D.Doc
 decTropeEntry c tropeEntry =
-  D.join [C.decode c, RT.decodeDef (decTropeEntryTarget tropeEntry) "template" [] $ tropeEntryToDef tropeEntry]
+  D.join [C.decode c, RT.decodeDef decTropeTarget RT.nominalDefaultParamToDoc "template" [] tropeEntry]
 
-decTropeEntryTarget :: RawTropeEntry -> N.Name -> D.Doc
-decTropeEntryTarget tropeEntry name = do
-  let (targetArgs, c) = tropeEntryTargetArgs tropeEntry
+decTropeTarget :: RawTropeTarget -> D.Doc
+decTropeTarget (name, (targetArgs, c)) =
   PI.arrange
     [ PI.inject $ RT.nameToDoc name,
       PI.inject $ RT.attachComment c $ SE.decodeHorizontallyIfPossible $ fmap RT.typeToDoc targetArgs
     ]
-
-tropeEntryToDef :: RawTropeEntry -> RT.RawDef N.Name
-tropeEntryToDef tropeEntry = do
-  let geist =
-        RT.RawGeist
-          { RT.loc = tropeEntryLoc tropeEntry,
-            RT.name = tropeEntryTarget tropeEntry,
-            RT.isConstLike = False,
-            RT.isDestPassing = False,
-            RT.impParams = RT.emptyImpParams,
-            RT.expParams = tropeEntryExpParams tropeEntry,
-            RT.defaultParams = RT.emptyDefaultParams,
-            RT.cod = tropeEntryCod tropeEntry
-          }
-  RT.RawDef
-    { RT.geist = geist,
-      RT.leadingComment = tropeEntryLeadingComment tropeEntry,
-      RT.body = tropeEntryBody tropeEntry,
-      RT.trailingComment = tropeEntryTrailingComment tropeEntry,
-      RT.endLoc = tropeEntryEndLoc tropeEntry
-    }
 
 decTropeEntryBlock :: SE.Series (RawTropeEntry) -> D.Doc
 decTropeEntryBlock tropeEntryList = do
