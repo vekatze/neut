@@ -42,3 +42,32 @@ define report-default-origin() -> unit {
     )
   });
 }
+
+define _tick(label: &string, v: int) -> int {
+  print(label);
+  v
+}
+
+inline _both(x: int, y: int) -> int {
+  add-int(x, add-int(x, y))
+}
+
+inline _neither(x: int, y: int) -> int {
+  let _ = x;
+  let _ = y;
+  0
+}
+
+define _quoted-both() -> 'int {
+  quote {_both(_tick("[a]", 1), _tick("[b]", 2))}
+}
+
+define _quoted-neither() -> 'int {
+  quote {_neither(_tick("[c]", 1), _tick("[d]", 2))}
+}
+
+define report-quoted-inline() -> unit {
+  let _ = _quoted-both();
+  let _ = _quoted-neither();
+  print("\n");
+}

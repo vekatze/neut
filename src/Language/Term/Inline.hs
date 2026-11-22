@@ -77,8 +77,7 @@ new env location traceEnabled = do
   currentStepRef <- liftIO $ newIORef 0
   macroCallStack <- liftIO $ newIORef []
   localTemplateMap <- liftIO $ newIORef Map.empty
-  let initialStage = 0
-  let currentStage = initialStage
+  let currentStage = 0
   let activeTropeEntryList = []
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
@@ -165,18 +164,6 @@ isTakenFromDefinition (_, source) =
       False
     DefaultValue _ ->
       True
-
-hasNonValueSource :: [(a, ParameterSource)] -> Bool
-hasNonValueSource params =
-  not $ all (\(_, source) -> isValueSource source) params
-
-isValueSource :: ParameterSource -> Bool
-isValueSource source =
-  case source of
-    GivenArgument e ->
-      isNormalValue e
-    DefaultValue e ->
-      TM.isValue e
 
 withTypeValues :: [(Ident, TM.Type)] -> Handle -> Handle
 withTypeValues xts =
@@ -390,13 +377,9 @@ chargeSteps h cost = do
   let Handle {currentStepRef} = h
   modifyIORef' currentStepRef (+ cost)
 
-isActive :: Handle -> Bool
-isActive h =
-  currentStage h >= initialStage h
-
 enterInstanceBody :: Handle -> Handle
 enterInstanceBody h =
-  withoutPending $ h {currentStage = 0, initialStage = 0, traceEnabled = False}
+  withoutPending $ h {currentStage = 0, traceEnabled = False}
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
@@ -465,7 +448,6 @@ inlineNormal h term = do
                 if CC.isNoetic conv' || not canReduce
                   then
                     if not (any isTakenFromDefinition params)
-                      || (hasNonValueSource params && not (isActive h))
                       then registerResidual h residual
                       else do
                         bindParameters h subType defaultFrameCtx params $ \values _ -> do
@@ -483,19 +465,16 @@ inlineNormal h term = do
               instantiate m template
           | otherwise -> do
               let canReduce = canReduceByLamKind lamKind
-              reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params ->
-                if hasNonValueSource params && not (isActive h)
-                  then registerResidual h residual
-                  else do
-                    let paramIds = map (\((_, _, x, _), _) -> x) params
-                    bindParameters h subType Nothing params $ \values letBinders -> do
-                      let hExpansion =
-                            withBinders letBinders $
-                              withNormalized (zip paramIds values) $
-                                withSelfValue lamKind e' $
-                                  withTypeSubst subType $
-                                    withoutPending h
-                      expand hExpansion body
+              reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
+                let paramIds = map (\((_, _, x, _), _) -> x) params
+                bindParameters h subType Nothing params $ \values letBinders -> do
+                  let hExpansion =
+                        withBinders letBinders $
+                          withNormalized (zip paramIds values) $
+                            withSelfValue lamKind e' $
+                              withTypeSubst subType $
+                                withoutPending h
+                  expand hExpansion body
         (mUse :< TM.VarGlobal _ dd)
           | Just template <- lookupTemplate dd ->
               instantiate mUse template
@@ -504,18 +483,15 @@ inlineNormal h term = do
               let canReduce = canInlineDefKind defKind
               reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
                 let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
-                if hasNonValueSource params && not (isActive h)
-                  then registerResidual h residual
-                  else do
-                    remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
-                    let hBody = instantiating remapTrace h
-                    let paramIds = map (\((_, _, x, _), _) -> x) params
-                    tracer $ bindParameters h subType defaultFrameCtx params $ \values letBinders -> do
-                      let hExpansion =
-                            withBinders letBinders $
-                              withNormalized (zip paramIds values) $
-                                withTypeSubst subType hBody
-                      expand hExpansion defBody
+                remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
+                let hBody = instantiating remapTrace h
+                let paramIds = map (\((_, _, x, _), _) -> x) params
+                tracer $ bindParameters h subType defaultFrameCtx params $ \values letBinders -> do
+                  let hExpansion =
+                        withBinders letBinders $
+                          withNormalized (zip paramIds values) $
+                            withTypeSubst subType hBody
+                  expand hExpansion defBody
         (_ :< TM.Prim (PV.Op op))
           | CC.isNormal conv' -> do
               case ConstantFold.evaluatePrimOp m op expArgs' of

@@ -53,6 +53,7 @@ define main() -> unit {
   this::other::report-default-origin();
   print-int-line(this::specialization-first::get-first());
   print-int-line(this::specialization-second::get-second());
+  this::other::report-quoted-inline();
 }
 
 define zen() -> unit {
