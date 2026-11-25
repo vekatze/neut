@@ -21,7 +21,6 @@ module Kernel.Parse.Internal.RawTerm
     parseAliasGeist,
     parseResourceGeist,
     parseConstantDef,
-    parseConstantGeist,
     parseDefInfoCod,
     binderOrType,
     parseImplicitParams,

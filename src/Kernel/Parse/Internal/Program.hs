@@ -321,8 +321,6 @@ parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawNominalGeist BN.BaseNa
 parseNominalEntry h =
   choice
     [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
-      parseNominalItem Inline (parseNominalGeist ArrowObject h baseName),
-      parseNominalItem Constant (parseConstantGeist h baseName),
       parseNominalItem Template (parseNominalGeist ArrowObject h baseName),
       parseNominalItem DefineMeta (parseNominalGeist ArrowMeta h baseName),
       parseNominalItem Data (parseNominalData h),

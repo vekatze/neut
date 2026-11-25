@@ -66,11 +66,6 @@ constant bar<_>: int {
   23
 }
 
-nominal {
-  inline double(x: int) -> int,
-  constant base: int,
-}
-
 alias number {
   int
 }
@@ -79,21 +74,8 @@ define keep(x: number) -> number {
   x
 }
 
-define-meta use-before-definitions() -> 'int {
-  quote {add-int(double(3), base)}
-}
-
-inline double(x: int) -> int {
-  mul-int(x, 2)
-}
-
-constant base: int {
-  42
-}
-
 define main() -> unit {
   let _: int = keep(41);
-  let _ = use-before-definitions::();
   let _ = foo;
   let _ = bar<int>;
   let _ = bar<bool>;

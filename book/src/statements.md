@@ -1097,10 +1097,8 @@ push-back(push-back(push-back(make(3), a), b), c)
 nominal {
   define is-odd(x: int) -> bool,
   define scale(x: int)[factor: int] -> int,
-  inline twice(x: int) -> int,
   template describe<a>(x: a) -> unit,
   define-meta emit(x: 'int) -> 'int,
-  constant answer: int,
   data stream(a: type),
   resource buffer,
   resource-actual bytes,
@@ -1141,10 +1139,8 @@ If a nominal definition isn't followed by a corresponding real definition, the c
 The following kinds of top-level items can be declared in `nominal`:
 
 - `define`
-- `inline`
 - `template`
 - `define-meta`
-- `constant`
 - `data`
 - `resource`
 - `resource-actual`
