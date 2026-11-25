@@ -2527,6 +2527,34 @@ e
 
 If multiple tropes provide matching entries, an inner `invoke` takes precedence over an outer one. Within one `invoke`, later tropes take precedence.
 
+An `invoke` at stage n applies only to templates applied at stage n. For example, an `invoke` outside a `quote` doesn't apply to the body of the `quote`:
+
+```neut
+define make-code() -> 'unit {
+  invoke terse;
+  quote {
+    describe(True) // -> "<value>"
+  }
+}
+```
+
+An application in code that `unquote` places uses the tropes enabled where the code is placed:
+
+```neut
+define-meta with-terse(c: 'unit) -> 'unit {
+  quote {
+    invoke terse;
+    unquote {c}
+  }
+}
+
+define use-with-terse() -> unit {
+  with-terse::(describe(True)) // -> "T"
+}
+```
+
+Here, `describe(True)` is written outside `invoke terse`, but `unquote` places it inside.
+
 `invoke` can only be used at stage 0 or below.
 
 ### Type

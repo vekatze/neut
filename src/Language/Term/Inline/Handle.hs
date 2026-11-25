@@ -10,7 +10,6 @@ module Language.Term.Inline.Handle
     DefKind (..),
     TropeMap,
     Normal (..),
-    TropeDepth,
     Pending (..),
     Instantiation (..),
     PendingTerm (..),
@@ -48,16 +47,13 @@ data Normal = Normal
     isNormalValue :: Bool
   }
 
-type TropeDepth =
-  Int
-
 data Pending a = Pending
   { pendingSerial :: Int,
     pendingEntry :: a
   }
 
 data PendingTerm
-  = Normalized TropeDepth Normal
+  = Normalized Normal
   | RenamedTerm Ident
 
 newtype Instantiation = Instantiation
@@ -136,7 +132,8 @@ data Handle = Handle
     macroCallStack :: IORef [(DD.DefiniteDescription, DefKind, Hint)],
     gensymHandle :: GensymHandle.Handle,
     currentStage :: Int,
-    activeTropeEntryList :: [Stmt.TropeEntry],
+    isBuildingCode :: Bool,
+    activeTropeEntries :: IntMap.IntMap [Stmt.TropeEntry],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),
     nextPendingSerial :: Int,

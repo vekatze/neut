@@ -232,6 +232,40 @@ define invoke-does-not-persist() -> unit {
   expect("[persist] after macro call", describe(True), default-describe-string)
 }
 
+define code-outside-invoke() -> '&string {
+  invoke secondary;
+  quote {describe(True)}
+}
+
+define code-inside-invoke() -> '&string {
+  quote {
+    invoke secondary;
+    describe(True)
+  }
+}
+
+define-meta place-code-built-before<a>(x: 'a) -> '&string {
+  let c = quote {describe(unquote {x})};
+  quote {
+    invoke secondary;
+    unquote {c}
+  }
+}
+
+define-meta place-code-from-caller(c: '&string) -> '&string {
+  quote {
+    invoke secondary;
+    unquote {c}
+  }
+}
+
+define invoke-at-placement() -> unit {
+  expect("[placement] invoke outside quote", magic cast('&string, &string, code-outside-invoke()), default-describe-string);
+  expect("[placement] invoke inside quote", magic cast('&string, &string, code-inside-invoke()), secondary-describe-bool-string);
+  expect("[placement] code built before invoke", place-code-built-before::(True), secondary-describe-bool-string);
+  expect("[placement] code from caller", place-code-from-caller::(describe(True)), secondary-describe-bool-string)
+}
+
 template constructor-name<_: (a: type) -> type>() -> &string {
   default-announce-string
 }
@@ -254,6 +288,7 @@ define main() -> unit {
   meta-invoke-under-secondary();
   define-meta-invoke-plain();
   define-meta-invoke-under-secondary();
+  invoke-at-placement();
   no-invoke-leak-across-inline();
   expect("[]: announce bool", announce(True), default-announce-string);
   expect("[]: describe bool", describe(True), default-describe-string);

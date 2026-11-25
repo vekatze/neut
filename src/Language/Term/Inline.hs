@@ -78,7 +78,8 @@ new env location traceEnabled = do
   macroCallStack <- liftIO $ newIORef []
   localTemplateMap <- liftIO $ newIORef Map.empty
   let currentStage = 0
-  let activeTropeEntryList = []
+  let isBuildingCode = False
+  let activeTropeEntries = IntMap.empty
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
   let nextPendingSerial = 0
@@ -89,9 +90,9 @@ new env location traceEnabled = do
   let localTypeAttrs = IntMap.empty
   return $ Handle {..}
 
-getTropeDepth :: Handle -> TropeDepth
-getTropeDepth h =
-  length $ activeTropeEntryList h
+getActiveTropeEntryList :: Handle -> [Stmt.TropeEntry]
+getActiveTropeEntryList h =
+  IntMap.findWithDefault [] (currentStage h) (activeTropeEntries h)
 
 withoutPending :: Handle -> Handle
 withoutPending h =
@@ -120,9 +121,8 @@ withoutPendingTypes xs h =
   h {pendingTypes = foldr (IntMap.delete . Ident.toInt) (pendingTypes h) xs}
 
 withNormalized :: [(Ident, Normal)] -> Handle -> Handle
-withNormalized xes h = do
-  let tropeDepth = getTropeDepth h
-  withPendingTerms [(Ident.toInt x, Normalized tropeDepth e) | (x, e) <- xes] h
+withNormalized xes =
+  withPendingTerms [(Ident.toInt x, Normalized e) | (x, e) <- xes]
 
 withSelfValue :: LK.LamKindF a -> TM.Term -> Handle -> Handle
 withSelfValue lamKind self h =
@@ -245,11 +245,8 @@ lookupPendingTerm h m x =
     Just (Pending {pendingSerial, pendingEntry}) -> do
       liftIO $ recordPendingUse h pendingSerial
       case pendingEntry of
-        Normalized tropeDepth e
-          | tropeDepth == getTropeDepth h ->
-              return $ Just e
-          | otherwise ->
-              Just <$> inlineNormal (withoutPending h) (normalTerm e)
+        Normalized e ->
+          return $ Just e
         RenamedTerm x' ->
           return $ Just $ asValue $ m :< TM.Var x'
 
@@ -269,7 +266,7 @@ lookupPendingType h m x =
 toTermSubstEntry :: PendingTerm -> Subst.TermEntry
 toTermSubstEntry entry =
   case entry of
-    Normalized _ e ->
+    Normalized e ->
       Subst.TermValue (normalTerm e)
     RenamedTerm x' ->
       Subst.TermRenaming x'
@@ -379,7 +376,12 @@ chargeSteps h cost = do
 
 enterInstanceBody :: Handle -> Handle
 enterInstanceBody h =
-  withoutPending $ h {currentStage = 0, traceEnabled = False}
+  withoutPending $
+    h
+      { currentStage = 0,
+        activeTropeEntries = IntMap.singleton 0 (getActiveTropeEntryList h),
+        traceEnabled = False
+      }
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
@@ -460,9 +462,12 @@ inlineNormal h term = do
                     reduce subType defaultFrameCtx params
       case e' of
         (_ :< TM.PiIntro (AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body)
-          | Just self <- getTemplateSelf lamKind -> do
-              template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
-              instantiate m template
+          | Just self <- getTemplateSelf lamKind ->
+              if isBuildingCode h
+                then registerResidual h residual
+                else do
+                  template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
+                  instantiate m template
           | otherwise -> do
               let canReduce = canReduceByLamKind lamKind
               reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
@@ -477,7 +482,9 @@ inlineNormal h term = do
                   expand hExpansion body
         (mUse :< TM.VarGlobal _ dd)
           | Just template <- lookupTemplate dd ->
-              instantiate mUse template
+              if isBuildingCode h
+                then registerResidual h residual
+                else instantiate mUse template
           | Just defInfo <- Map.lookup dd dmap -> do
               let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
               let canReduce = canInlineDefKind defKind
@@ -539,12 +546,15 @@ inlineNormal h term = do
       e' <- inline' hInner e
       return $ asValue $ m :< TM.CodeIntro codeVariant e'
     m :< TM.CodeElim traceID e -> do
-      let hInner = h {currentStage = currentStage h + 1}
+      let innerStage = currentStage h + 1
+      let hInner = h {currentStage = innerStage, isBuildingCode = isBuildingCode h || innerStage >= 1}
       e' <- inline' hInner e
       case e' of
         _ :< TM.CodeIntro _ e'' -> do
           liftIO $ incrementStep h
-          return $ asNormal e''
+          if isBuildingCode hInner && not (isBuildingCode h)
+            then inlineNormal (withoutPending h) e''
+            else return $ asNormal e''
         _ ->
           registerResidual h $ m :< TM.CodeElim traceID e'
     m :< TM.TauIntro ty -> do
@@ -567,9 +577,14 @@ inlineNormal h term = do
           (mxt', hBody) <- inlineTypeBinder h mxt >>= enterBinder h
           e2' <- inline' hBody e2
           return $ asNormal $ m :< TM.Let mxt' (normalTerm e1') e2'
-    m :< TM.Invoke tropeNames body -> do
-      tropeEntryList <- activateTropes h m tropeNames
-      inlineNormal (h {activeTropeEntryList = tropeEntryList ++ activeTropeEntryList h}) body
+    m :< TM.Invoke tropeNames body
+      | isBuildingCode h -> do
+          body' <- inline' h body
+          registerResidual h $ m :< TM.Invoke tropeNames body'
+      | otherwise -> do
+          tropeEntryList <- activateTropes h m tropeNames
+          let tropeEntryList' = tropeEntryList ++ getActiveTropeEntryList h
+          inlineNormal (h {activeTropeEntries = IntMap.insert (currentStage h) tropeEntryList' (activeTropeEntries h)}) body
     m :< TM.Prim prim -> do
       prim' <- traverse (inlineType' (withoutPending h)) prim
       return $ asValue $ m :< TM.Prim prim'
@@ -1109,7 +1124,7 @@ makeInstanceKey h m impArgs' = do
   instanceVarKeys <- forM callerTypeVars $ \x -> do
     kind <- lookupLocalType h m x
     return (makeClosedTypeKey kind, lookupTypeVarAttrs h x)
-  let instanceTropeKey = nubOrd $ map Stmt.tropeEntryHelperName $ activeTropeEntryList h
+  let instanceTropeKey = nubOrd $ map Stmt.tropeEntryHelperName $ getActiveTropeEntryList h
   return (InstanceKey {..}, callerTypeVars)
 
 lookupLocalType :: Handle -> Hint -> Ident -> App TM.Type
@@ -1126,7 +1141,7 @@ lookupTypeVarAttrs h x =
 
 lookupActiveTropeEntry :: Handle -> DD.DefiniteDescription -> [TM.Type] -> Maybe Stmt.TropeEntry
 lookupActiveTropeEntry h targetName targetArgs =
-  find (isEntryFor targetName targetArgs) (activeTropeEntryList h)
+  find (isEntryFor targetName targetArgs) (getActiveTropeEntryList h)
 
 isEntryFor :: DD.DefiniteDescription -> [TM.Type] -> Stmt.TropeEntry -> Bool
 isEntryFor targetName targetArgs tropeEntry = do
