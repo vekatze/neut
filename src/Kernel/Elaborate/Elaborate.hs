@@ -92,6 +92,7 @@ import Language.Common.HoleID qualified as HID
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsConstLike (IsConstLike)
+import Language.Common.IsDestPassing (IsDestPassing)
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
@@ -173,7 +174,7 @@ analyzeStmtList h stmtList = do
 getDefinedNames :: WeakStmt -> [DD.DefiniteDescription]
 getDefinedNames stmt =
   case stmt of
-    WeakStmtDefineTerm _ _ _ name _ _ _ _ _ ->
+    WeakStmtDefineTerm _ _ _ _ name _ _ _ _ _ ->
       [name]
     WeakStmtDefineType _ _ _ name _ _ _ _ _ ->
       [name]
@@ -207,28 +208,29 @@ reportTrace :: Handle -> Report.TracePhase -> T.Text -> WeakStmt -> IO ()
 reportTrace h phase stage stmt = do
   modulePathMap <- ModulePath.get $ Global.modulePathHandle (globalHandle h)
   case stmt of
-    WeakStmtDefineTerm _ stmtKind _ name _ expParams _ cod body
+    WeakStmtDefineTerm _ isDestPassing stmtKind _ name _ expParams _ cod body
       | Trace.matches (traceConfig h) modulePathMap phase name ->
           Logger.trace (Global.loggerHandle $ globalHandle h) $
-            "[" <> stage <> "]\n" <> toTextDefinition stmtKind name expParams cod body
+            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestPassing name expParams cod body
     _ ->
       return ()
 
 toTextDefinition ::
   SK.StmtKindTerm WT.WeakType ->
+  IsDestPassing ->
   DD.DefiniteDescription ->
   [BinderF WT.WeakType] ->
   WT.WeakType ->
   WT.WeakTerm ->
   T.Text
-toTextDefinition stmtKind name expParams cod body =
+toTextDefinition stmtKind isDestPassing name expParams cod body =
   toTextStmtKind stmtKind
     <> " "
     <> DD.localLocator name
     <> "("
     <> T.intercalate ", " (map toTextBinder expParams)
     <> ") "
-    <> toTextCodArrow stmtKind
+    <> toTextCodArrow isDestPassing
     <> " "
     <> Weak.toTextType cod
     <> " {\n"
@@ -240,10 +242,6 @@ toTextStmtKind stmtKind =
   case stmtKind of
     SK.Define ->
       "define"
-    SK.DestPassing ->
-      "define"
-    SK.DestPassingInline ->
-      "inline"
     SK.Inline ->
       "inline"
     SK.Constant ->
@@ -257,9 +255,9 @@ toTextStmtKind stmtKind =
     SK.DataIntro {} ->
       "define"
 
-toTextCodArrow :: SK.StmtKindTerm WT.WeakType -> T.Text
-toTextCodArrow stmtKind =
-  if SK.isDestPassingStmtKind stmtKind
+toTextCodArrow :: IsDestPassing -> T.Text
+toTextCodArrow isDestPassing =
+  if isDestPassing
     then "->>"
     else "->"
 
@@ -310,7 +308,7 @@ elaborateStmt h stmt = do
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt' h stmt = do
   case stmt of
-    WeakStmtDefineTerm isConstLike stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestPassing stmtKind m x impParams expParams defaultParams codType e -> do
       stmtKind' <- elaborateStmtKindTerm h stmtKind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
@@ -366,9 +364,9 @@ elaborateStmt' h stmt = do
         forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
           reportConstantEvaluationFailure h x bodyHint blocker
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
-        StmtDefine isConstLike stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
+        StmtDefine isConstLike isDestPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefine isConstLike stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
+            StmtDefine isConstLike isDestPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -508,7 +506,7 @@ makeFunctionTerm m impParams expParams defaultParams codType body = do
 ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
-    StmtDefine _ stmtKind _ x _ _ defaultParams _ e ->
+    StmtDefine _ _ stmtKind _ x _ _ defaultParams _ e ->
       unless (SK.isDeferredStmtKind stmtKind) $ do
         let headLabel = toTextStmtKind stmtKind <> " " <> TraceSites.sourceLevelName x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
@@ -531,7 +529,7 @@ ensureEmbeddableStmt h stmt =
 ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
-    StmtDefine _ _ _ x _ _ _ _ e ->
+    StmtDefine _ _ _ _ x _ _ _ _ e ->
       ensureEmbeddable h ("instance " <> TraceSites.sourceLevelName x) e
     _ ->
       return ()
@@ -679,9 +677,9 @@ makeRegistration knownTraceSiteIDs stmt =
 makeTermRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeTermRegistration knownTraceSiteIDs stmt =
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
+    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
       let traceSiteIDs = fromMaybe (TraceSites.traceIDSet e) knownTraceSiteIDs
-      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams expParams (map fst defaultParams) t
       let defKind = stmtKindToDefKind stmtKind defaultParams
       mempty
         { typeEntries = [(f, weakenType piType)],
@@ -761,10 +759,6 @@ elaborateStmtKindTerm h stmtKind =
   case stmtKind of
     SK.Define ->
       return SK.Define
-    SK.DestPassing ->
-      return SK.DestPassing
-    SK.DestPassingInline ->
-      return SK.DestPassingInline
     SK.Inline ->
       return SK.Inline
     SK.Constant ->
@@ -1817,12 +1811,6 @@ chaseHole h m t =
 stmtKindToDefKind :: SK.StmtKindTerm a -> [(binder, b)] -> Maybe InlineHandle.DefKind
 stmtKindToDefKind stmtKind defaultParams =
   case stmtKind of
-    SK.DestPassing ->
-      if null defaultParams
-        then Nothing
-        else Just InlineHandle.NoInline
-    SK.DestPassingInline ->
-      Just InlineHandle.Inline
     SK.Inline ->
       Just InlineHandle.Inline
     SK.Constant ->

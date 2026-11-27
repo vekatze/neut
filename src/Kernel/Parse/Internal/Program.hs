@@ -243,10 +243,7 @@ parseDefine isInNamespace h = do
       if isDestPassing
         then lift $ raiseError m "`main` and `zen` cannot be destination-passing"
         else return (RawStmtDefineTerm c1 (SK.Main ()) def, c)
-    else
-      if isDestPassing
-        then return (RawStmtDefineTerm c1 SK.DestPassing def, c)
-        else return (RawStmtDefineTerm c1 SK.Define def, c)
+    else return (RawStmtDefineTerm c1 SK.Define def, c)
 
 parseMacro :: Bool -> Handle -> Parser (RawStmt, C)
 parseMacro isInNamespace h = do
@@ -273,9 +270,7 @@ parseInline isInNamespace h = do
   let defName = RT.getDefName def
   let m = RT.loc $ RT.geist def
   checkNotMainOrZen isInNamespace defName m "inline"
-  if RT.isDestPassing $ RT.geist def
-    then return (RawStmtDefineTerm c1 SK.DestPassingInline def, c)
-    else return (RawStmtDefineTerm c1 SK.Inline def, c)
+  return (RawStmtDefineTerm c1 SK.Inline def, c)
 
 parseConstant :: Bool -> Handle -> Parser (RawStmt, C)
 parseConstant isInNamespace h = do
@@ -371,14 +366,12 @@ parseNominalEntry h =
         cTag <- keyword "define"
         (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
         loc <- getCurrentLoc
-        let kind = if RT.isDestPassing geist then DestPassing else Define
-        return ((kind, RT.pushCommentToGeist cTag geist, loc), cGeist),
+        return ((Define, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "inline"
         (geist, cGeist) <- parseNominalGeist ArrowObject h baseName
         loc <- getCurrentLoc
-        let kind = if RT.isDestPassing geist then DestPassingInline else Inline
-        return ((kind, RT.pushCommentToGeist cTag geist, loc), cGeist),
+        return ((Inline, RT.pushCommentToGeist cTag geist, loc), cGeist),
       do
         cTag <- keyword "constant"
         (geist, cGeist) <- parseConstantGeist h baseName

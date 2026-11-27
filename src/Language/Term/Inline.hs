@@ -1283,7 +1283,7 @@ instantiateMacroBody h m callTraceID dd defKind instancedName instanceKey caller
   beginInstance h instancedName instanceKey instanceName
   body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline (enterInstanceBody h)
   (impParams, expParams'', codType'', body''') <- generalizeOverTypeVars h m callerTypeVars expParams' codType' body''
-  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) instanceName impParams expParams'' [] codType'' body'''
+  let stmt = Stmt.StmtDefine False False SK.Define (SavedHint m) instanceName impParams expParams'' [] codType'' body'''
   completeInstance h stmt
   return $ applyInstance m callTraceID instanceName callerTypeVars expArgsAll
 

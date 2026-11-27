@@ -108,7 +108,7 @@ registerGeist h tag RT.RawGeist {..} = do
   liftIO $ insertToGeistMap h name' loc isConstLike
   liftIO $ insertToNameMap h name' loc (Just tag) $ do
     if isTermTag tag
-      then nominalTagToGlobalName tag arity isConstLike (isDestPassingTag tag)
+      then nominalTagToGlobalName tag arity isConstLike isDestPassing
       else GN.TopLevelFuncType arity isConstLike False
 
 lookup ::
@@ -157,7 +157,7 @@ ensureDefFreshness h m name mTag isConstLike = do
             return tag
           Nothing ->
             raiseError m $ "`" <> name' <> "` cannot be defined to satisfy a nominal declaration"
-      unless (sameNominalKind nominalTag actualTag) $ do
+      when (nominalTag /= actualTag) $ do
         raiseError m $
           "`"
             <> name'
@@ -259,11 +259,12 @@ getGlobalNamesFromDefTerm stmtKind geist = do
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
+  let isDestPassing = RT.isDestPassing geist
   let m = RT.loc geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   case stmtKindTermToNominalTag stmtKind of
     Just tag -> do
-      let gn = stmtKindTermToGlobalName stmtKind arity isConstLike (isDestPassingTag tag)
+      let gn = stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing
       [(name, (m, Just tag, gn))]
     Nothing ->
       []
@@ -296,12 +297,12 @@ getGlobalNames' stmtList = do
 _getGlobalNames' :: Stmt -> [NameEntry]
 _getGlobalNames' stmt = do
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
       case stmtKindTermToNominalTag stmtKind of
         Just tag -> do
-          let gn = stmtKindTermToGlobalName stmtKind arity isConstLike (isDestPassingTag tag)
+          let gn = stmtKindTermToGlobalName stmtKind arity isConstLike isDestPassing
           [(name, (m, Just tag, gn))]
         Nothing ->
           []
@@ -358,10 +359,6 @@ stmtKindTermToNominalTag stmtKind =
   case stmtKind of
     SK.Define ->
       Just Define
-    SK.DestPassing ->
-      Just DestPassing
-    SK.DestPassingInline ->
-      Just DestPassingInline
     SK.Inline ->
       Just Inline
     SK.Constant ->

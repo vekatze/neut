@@ -131,6 +131,7 @@ discernStmt h stmt = do
       let (_, codType) = RT.cod geist
       let m = RT.loc geist
       let isConstLike = RT.isConstLike geist
+      let isDestPassing = RT.isDestPassing geist
       (impParams', nenv) <- discernTypeBinder h' impParams endLoc
       (expParams', nenv') <- discernBinder nenv expParams endLoc
       (defaultParams', nenv'') <- discernDefaultParams nenv' defaultParams endLoc
@@ -144,7 +145,7 @@ discernStmt h stmt = do
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
-      return [WeakStmtDefineTerm isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
+      return [WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
     PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
       registerTopLevelName h stmt
       let impParams = RT.extractParams $ RT.impParams typeGeist
@@ -268,6 +269,7 @@ discernGeist h endLoc geist = do
       { loc = m,
         name = dd,
         isConstLike = RT.isConstLike geist,
+        isDestPassing = RT.isDestPassing geist,
         impParams = impParams',
         defaultParams = defaultParams',
         expParams = expParams',
@@ -308,10 +310,6 @@ discernStmtKindTerm h stmtKind m =
   case stmtKind of
     SK.Define ->
       return SK.Define
-    SK.DestPassing ->
-      return SK.DestPassing
-    SK.DestPassingInline ->
-      return SK.DestPassingInline
     SK.Inline ->
       return SK.Inline
     SK.Constant ->
@@ -359,10 +357,6 @@ toCandidateKindTerm :: SK.StmtKindTerm a -> CandidateKind
 toCandidateKindTerm stmtKind =
   case stmtKind of
     SK.Define ->
-      Function
-    SK.DestPassing ->
-      Function
-    SK.DestPassingInline ->
       Function
     SK.Inline ->
       Function

@@ -12,6 +12,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Geist qualified as G
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
+import Language.Common.IsDestPassing
 import Language.Common.NominalTag
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind qualified as SK
@@ -27,6 +28,7 @@ type WeakStmtKindType =
 data WeakStmt
   = WeakStmtDefineTerm
       IsConstLike
+      IsDestPassing
       WeakStmtKindTerm
       Hint
       DD.DefiniteDescription

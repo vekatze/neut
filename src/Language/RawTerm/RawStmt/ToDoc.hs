@@ -312,10 +312,6 @@ decStmt stmt =
       case stmtKind of
         SK.Define ->
           RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
-        SK.DestPassing ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "define" c (fmap BN.reify def)
-        SK.DestPassingInline ->
-          RT.decodeDef (RT.nameToDoc . N.Bare) "inline" c (fmap BN.reify def)
         SK.Inline ->
           if RT.isConstLike (RT.geist def)
             then RT.decodeDef (RT.nameToDoc . N.Bare) "constant" c (fmap BN.reify def)
@@ -526,10 +522,6 @@ decNominalGeist (tag, geist, _) = do
   let keyword = nominalTagToText tag
   let geistDoc = case tag of
         Define ->
-          RT.decGeist (D.text . BN.reify) geist
-        DestPassing ->
-          RT.decGeist (D.text . BN.reify) geist
-        DestPassingInline ->
           RT.decGeist (D.text . BN.reify) geist
         Inline ->
           RT.decGeist (D.text . BN.reify) geist

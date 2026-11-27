@@ -1,10 +1,8 @@
 module Language.Common.NominalTag
   ( NominalTag (..),
     nominalTagToText,
-    sameNominalKind,
     isTermTag,
     isExpandedTag,
-    isDestPassingTag,
     getHeadOnlyKind,
   )
 where
@@ -15,8 +13,6 @@ import Language.Common.HeadOnlyKind qualified as HOK
 
 data NominalTag
   = Define
-  | DestPassing
-  | DestPassingInline
   | Inline
   | Constant
   | Macro
@@ -31,10 +27,6 @@ nominalTagToText tag =
   case tag of
     Define ->
       "define"
-    DestPassing ->
-      "define"
-    DestPassingInline ->
-      "inline"
     Inline ->
       "inline"
     Constant ->
@@ -50,18 +42,10 @@ nominalTagToText tag =
     ResourceActual ->
       "resource-actual"
 
-sameNominalKind :: NominalTag -> NominalTag -> Bool
-sameNominalKind tag1 tag2 =
-  nominalTagToText tag1 == nominalTagToText tag2
-
 isTermTag :: NominalTag -> Bool
 isTermTag tag =
   case tag of
     Define ->
-      True
-    DestPassing ->
-      True
-    DestPassingInline ->
       True
     Inline ->
       True
@@ -81,8 +65,6 @@ isTermTag tag =
 isExpandedTag :: NominalTag -> Bool
 isExpandedTag tag =
   case tag of
-    DestPassingInline ->
-      True
     Inline ->
       True
     Constant ->
@@ -94,22 +76,10 @@ isExpandedTag tag =
     _ ->
       False
 
-isDestPassingTag :: NominalTag -> Bool
-isDestPassingTag tag =
-  case tag of
-    DestPassing ->
-      True
-    DestPassingInline ->
-      True
-    _ ->
-      False
-
 getHeadOnlyKind :: NominalTag -> Maybe HOK.HeadOnlyKind
 getHeadOnlyKind tag =
   case tag of
     Inline ->
-      Just HOK.Inline
-    DestPassingInline ->
       Just HOK.Inline
     _ ->
       Nothing

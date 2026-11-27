@@ -9,7 +9,6 @@ module Language.Common.StmtKind
     isDeferredStmtKind,
     isMetaStmtKind,
     isInlineStmtKind,
-    isDestPassingStmtKind,
   )
 where
 
@@ -23,8 +22,6 @@ import Language.Common.Opacity qualified as O
 
 data BaseStmtKindTerm name binder t
   = Define
-  | DestPassing
-  | DestPassingInline
   | Inline
   | Constant
   | Macro
@@ -47,10 +44,6 @@ toOpacityTerm stmtKind =
   case stmtKind of
     Define ->
       O.Opaque
-    DestPassing ->
-      O.Opaque
-    DestPassingInline ->
-      O.Clear
     Inline ->
       O.Clear
     Constant ->
@@ -68,10 +61,6 @@ toLowOpacityTerm :: BaseStmtKindTerm name x t -> O.Opacity
 toLowOpacityTerm stmtKind =
   case stmtKind of
     Define ->
-      O.Opaque
-    DestPassing ->
-      O.Opaque
-    DestPassingInline ->
       O.Opaque
     Inline ->
       O.Opaque
@@ -119,10 +108,6 @@ isInlineStmtKind stmtKind =
   case stmtKind of
     Define ->
       False
-    DestPassing ->
-      False
-    DestPassingInline ->
-      False
     Inline ->
       False -- fixme: should be true
     Constant ->
@@ -133,16 +118,6 @@ isInlineStmtKind stmtKind =
       True
     Main _ ->
       False
-    _ ->
-      False
-
-isDestPassingStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isDestPassingStmtKind stmtKind =
-  case stmtKind of
-    DestPassing ->
-      True
-    DestPassingInline ->
-      True
     _ ->
       False
 

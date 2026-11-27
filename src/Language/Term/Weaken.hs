@@ -35,14 +35,14 @@ import Logger.Hint
 weakenStmt :: Stmt -> WeakStmt
 weakenStmt stmt = do
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
+    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
       let stmtKind' = weakenStmtKindTerm stmtKind
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
       let defaultParams' = map (bimap weakenTypeBinder weaken) defaultParams
       let codType' = weakenType codType
       let e' = weaken e
-      WeakStmtDefineTerm isConstLike stmtKind' m name impParams' expParams' defaultParams' codType' e'
+      WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m name impParams' expParams' defaultParams' codType' e'
     StmtDefineType isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType body -> do
       let stmtKind' = weakenStmtKindType stmtKind
       let impParams' = map weakenTypeBinder impParams
@@ -317,10 +317,6 @@ weakenStmtKindTerm stmtKind =
   case stmtKind of
     Define ->
       Define
-    DestPassing ->
-      DestPassing
-    DestPassingInline ->
-      DestPassingInline
     Inline ->
       Inline
     Constant ->

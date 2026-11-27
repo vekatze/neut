@@ -186,10 +186,6 @@ liftStmtKindTerm _h nsPath stmtKind = do
   case stmtKind of
     SK.Define ->
       SK.Define
-    SK.DestPassing ->
-      SK.DestPassing
-    SK.DestPassingInline ->
-      SK.DestPassingInline
     SK.Inline ->
       SK.Inline
     SK.Constant ->
@@ -316,7 +312,7 @@ rawParamKeyEntries stmt = do
 cachedParamKeyEntries :: Stmt -> [ParamKey.Entry]
 cachedParamKeyEntries stmt = do
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefine isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
           let expKeys = map (\(_, _, x, _) -> toText x) expConsParams

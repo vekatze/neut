@@ -21,6 +21,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
+import Language.Common.IsDestPassing
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind (isDeferredStmtKind)
 import Language.Common.StmtKind qualified as SK
@@ -44,6 +45,7 @@ type TropeEntry = TropeEntryF TM.Type TM.Term
 data StmtF t a
   = StmtDefine
       IsConstLike
+      IsDestPassing
       (SK.StmtKindTerm t)
       SavedHint
       DD.DefiniteDescription
@@ -88,7 +90,7 @@ getStmtName =
 getStmtName' :: Stmt -> Maybe (Hint, DD.DefiniteDescription)
 getStmtName' stmt =
   case stmt of
-    StmtDefine _ _ (SavedHint m) name _ _ _ _ _ ->
+    StmtDefine _ _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
@@ -108,7 +110,7 @@ getStmtName' stmt =
 isMacroStmt :: Stmt -> Bool
 isMacroStmt stmt =
   case stmt of
-    StmtDefine _ stmtKind _ _ _ _ _ _ _ ->
+    StmtDefine _ _ stmtKind _ _ _ _ _ _ _ ->
       isDeferredStmtKind stmtKind
     StmtTrope {} ->
       False

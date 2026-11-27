@@ -63,7 +63,6 @@ import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.ModuleID qualified as MID
-import Language.Common.NominalTag (NominalTag)
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimOp
 import Language.Common.PrimType qualified as PT
@@ -84,7 +83,7 @@ type BoundVarEnv = [BinderF WT.WeakType]
 inferStmt :: Handle -> WeakStmt -> App WeakStmt
 inferStmt h stmt =
   case stmt of
-    WeakStmtDefineTerm isConstLike stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestPassing stmtKind m x impParams expParams defaultParams codType e -> do
       (impParams', h') <- inferImpBinder h impParams
       (expParams', h'') <- inferBinder' h' expParams
       (defaultParams', h''') <- inferImpBinderWithDefaults h'' defaultParams
@@ -99,9 +98,9 @@ inferStmt h stmt =
           checkIsCodeType h''' m codType'
         _ ->
           return ()
-      when (SK.isDestPassingStmtKind stmtKind) $ do
+      when isDestPassing $ do
         require h VK.Sized Destination m codType'
-      liftIO $ insertType h''' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike) impParams' expParams' defaultParamBinders codType'
+      liftIO $ insertType h''' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams' expParams' defaultParamBinders codType'
       stmtKind' <- inferStmtKindTerm h''' stmtKind
       e' <- check (h''' {currentDefinition = Just x}) e codType'
       case getMainUnitType stmtKind of
@@ -111,7 +110,7 @@ inferStmt h stmt =
           liftIO $ Constraint.insert (constraintHandle h''') expected actual
         Nothing ->
           return ()
-      return $ WeakStmtDefineTerm isConstLike stmtKind' m x impParams' expParams' defaultParams' codType' e'
+      return $ WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m x impParams' expParams' defaultParams' codType' e'
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
       (impParams', h') <- inferImpBinder h impParams
       (expParams', h'') <- inferBinder' h' expParams
@@ -138,7 +137,7 @@ inferStmt h stmt =
       return $ WeakStmtVariadic kind m dd
     WeakStmtNominal m geistList -> do
       geistList' <- forM geistList $ \(tag, geist) -> do
-        geist' <- inferGeist h tag geist
+        geist' <- inferGeist h geist
         return (tag, geist')
       return $ WeakStmtNominal m geistList'
     WeakStmtForeign foreignList ->
@@ -184,14 +183,14 @@ inferTropeEntry h tropeEntry = do
         weakTropeEntryBody = body'
       }
 
-inferGeist :: Handle -> NominalTag -> G.Geist WT.WeakType WT.WeakTerm -> App (G.Geist WT.WeakType WT.WeakTerm)
-inferGeist h tag (G.Geist {..}) = do
+inferGeist :: Handle -> G.Geist WT.WeakType WT.WeakTerm -> App (G.Geist WT.WeakType WT.WeakTerm)
+inferGeist h (G.Geist {..}) = do
   (impParams', h') <- inferImpBinder h impParams
   (expParams', h'') <- inferBinder' h' expParams
   (defaultParams', h''') <- inferImpBinderWithDefaults h'' defaultParams
   let defaultParamBinders = map fst defaultParams'
   cod' <- inferType h''' cod
-  let kind = PK.fromNominalTag tag isConstLike
+  let kind = PK.makeFunctionKind isConstLike isDestPassing
   requireSizedForDestination h kind loc cod'
   liftIO $ insertType h''' name $ loc :< WT.Pi kind impParams' expParams' defaultParamBinders cod'
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
@@ -211,10 +210,6 @@ inferStmtKindTerm h stmtKind =
   case stmtKind of
     SK.Define ->
       return SK.Define
-    SK.DestPassing ->
-      return SK.DestPassing
-    SK.DestPassingInline ->
-      return SK.DestPassingInline
     SK.Inline ->
       return SK.Inline
     SK.Constant ->
