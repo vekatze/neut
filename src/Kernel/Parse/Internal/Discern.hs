@@ -1235,16 +1235,11 @@ discernVar h m name =
           raiseInvalidNumericLiteral m numericClass s
         NotNumeric ->
           case Map.lookup s (H.nameEnv h) of
-            Just (mDef, name', layer, stage) ->
-              case (layer == H.currentLayer h, stage == H.currentStage h) of
-                (True, True) -> do
-                  liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
-                  liftIO $ Tag.insertLocalVar (H.tagHandle h) m (H.getSymbolOwner h name') mDef
-                  return $ m :< WT.Var name'
-                (False, _) ->
-                  raiseLayerError m (H.currentLayer h) layer
-                (_, False) ->
-                  raiseStageError m (H.currentStage h) stage
+            Just (mDef, name', layer, stage) -> do
+              ensureCurrentLayerAndStage m h layer stage
+              liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
+              liftIO $ Tag.insertLocalVar (H.tagHandle h) m (H.getSymbolOwner h name') mDef
+              return $ m :< WT.Var name'
             Nothing ->
               discernGlobalVar h m name
     _ ->
@@ -1615,13 +1610,11 @@ discernIdent mUse h x =
   case Map.lookup x (H.nameEnv h) of
     Nothing ->
       raiseError mUse $ "Undefined variable: " <> x
-    Just (mDef, x', _, stage) -> do
-      if stage == H.currentStage h
-        then do
-          ensureNotHeadOnly h mUse $ mUse :< WT.Var x'
-          liftIO $ Unused.deleteVariable (H.unusedHandle h) x'
-          return (mDef, (mUse, x'))
-        else raiseStageError mUse (H.currentStage h) stage
+    Just (mDef, x', layer, stage) -> do
+      ensureCurrentLayerAndStage mUse h layer stage
+      ensureNotHeadOnly h mUse $ mUse :< WT.Var x'
+      liftIO $ Unused.deleteVariable (H.unusedHandle h) x'
+      return (mDef, (mUse, x'))
 
 ensureSourceSlotStage :: H.Handle -> [RawBinder a] -> App ()
 ensureSourceSlotStage h binders =
@@ -2022,6 +2015,13 @@ ensureLayerClosedness mClosure h e = do
           <> " (> "
           <> T.pack (show (H.currentLayer h))
           <> ")"
+
+ensureCurrentLayerAndStage :: Hint -> H.Handle -> Layer -> Stage -> App ()
+ensureCurrentLayerAndStage m h layer stage = do
+  when (layer /= H.currentLayer h) $ do
+    raiseLayerError m (H.currentLayer h) layer
+  when (stage /= H.currentStage h) $ do
+    raiseStageError m (H.currentStage h) stage
 
 raiseLayerError :: Hint -> Layer -> Layer -> App a
 raiseLayerError m expected found = do
