@@ -2377,6 +2377,8 @@ The body of `quote` is not reduced at compile time; it is kept as written and re
 
 ### Note
 
+If `quote` is at layer `n`, then any free variable `x` in its body must satisfy `layer(x) <= n`, as with [anonymous functions](#x1-a1--xn-an---e-).
+
 The body of `quote` is at one stage lower than the outer context:
 
 ```neut

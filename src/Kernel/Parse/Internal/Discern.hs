@@ -565,7 +565,9 @@ discern h term =
       let innerStage = H.currentStage h - CV.getStageOffset codeVariant
       let hInner = h {H.currentStage = innerStage}
       body' <- discern hInner body
-      return $ m :< WT.CodeIntro codeVariant body'
+      let code = m :< WT.CodeIntro codeVariant body'
+      ensureLayerClosedness "code" m h code
+      return code
     m :< RT.CodeElim _ _ (body, _) -> do
       let innerStage = H.currentStage h + 1
       let hInner = h {H.currentStage = innerStage}
@@ -1484,7 +1486,7 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
   body' <- discern h''' body
   let isDestPassing = RT.isDestPassing geist
   let lam = m :< WT.PiIntro (AttrL.normal' name isDestPassing lamID codType') impParams' expParams' defaultParams' body'
-  ensureLayerClosedness m h lam
+  ensureLayerClosedness "function" m h lam
   return lam
 
 discernLet ::
@@ -1592,7 +1594,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
   let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (mx, VK.normal, self, codType'), identity = lamID}
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
-  ensureLayerClosedness m h fix
+  ensureLayerClosedness "function" m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
   hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
@@ -1998,15 +2000,17 @@ findExternalVariable m h e = do
   ls <- mapM (getLayer m h) fvs
   return $ List.find (\(_, l) -> l > H.currentLayer h) $ zip fvs ls
 
-ensureLayerClosedness :: Hint -> H.Handle -> WT.WeakTerm -> App ()
-ensureLayerClosedness mClosure h e = do
+ensureLayerClosedness :: T.Text -> Hint -> H.Handle -> WT.WeakTerm -> App ()
+ensureLayerClosedness subject mClosure h e = do
   mvar <- findExternalVariable mClosure h e
   case mvar of
     Nothing ->
       return ()
     Just (x, l) -> do
       raiseError mClosure $
-        "This function is at the layer "
+        "This "
+          <> subject
+          <> " is at the layer "
           <> T.pack (show (H.currentLayer h))
           <> ", but the free variable `"
           <> Ident.toText x
