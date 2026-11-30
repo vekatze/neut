@@ -37,7 +37,7 @@ import Data.Bifunctor
 import Data.Either (isLeft)
 import Data.List (partition, sortBy)
 import Data.Text qualified as T
-import SyntaxTree.C (C, Comment (..), CommentType (..), toLineComment)
+import SyntaxTree.C (C, isInlineComment, toLineComment)
 
 data Separator
   = Comma
@@ -272,7 +272,7 @@ splitInlineComment :: C -> (C, C)
 splitInlineComment c =
   case c of
     comment : rest
-      | commentType comment == InlineComment ->
+      | isInlineComment comment ->
           ([comment], rest)
     _ ->
       ([], c)

@@ -19,7 +19,8 @@ import App.App
 import App.Error qualified as E
 import Control.Monad
 import Control.Monad.Error.Class (MonadError (throwError))
-import Data.List.NonEmpty
+import Data.List.NonEmpty (fromList, toList)
+import Data.Maybe (maybeToList)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Void
@@ -28,7 +29,6 @@ import Path
 import SyntaxTree.C
 import Text.Megaparsec hiding (runParser)
 import Text.Megaparsec.Char (char)
-import Text.Megaparsec.Char.Lexer qualified as L
 
 type Parser a = ParsecT Void T.Text App a
 
@@ -70,43 +70,40 @@ runParser filePath fileContent mustParseWholeFile parser = do
     Left errorBundle ->
       throwError $ createParseError errorBundle
 
-skipSpace :: Parser ()
-skipSpace =
-  L.space asciiSpaceOrNewLine1 empty empty
-
 skipSpaceWithoutNewline :: Parser ()
 skipSpaceWithoutNewline =
   void $ takeWhileP (Just "space") (== ' ')
 
-comment :: CommentType -> Parser Comment
-comment commentType = do
-  chunk "//"
-  text <- takeWhileP (Just "character") (/= '\n')
-  return $ Comment commentType text
+commentText :: Parser T.Text
+commentText = do
+  void $ chunk "//"
+  takeWhileP (Just "character") (/= '\n')
 
-lineComment :: Parser Comment
+takeSpace :: Parser C
+takeSpace = do
+  spaces <- takeWhileP (Just "space or newline") isAsciiSpaceOrNewLine
+  if T.count "\n" spaces >= 2
+    then return [BlankLine]
+    else return []
+
+lineComment :: Parser C
 lineComment = do
-  skipSpace
-  comment LineComment
+  text <- commentText
+  c <- takeSpace
+  return $ LineComment text : c
 
 {-# INLINE spaceConsumer #-}
 spaceConsumer :: Parser C
 spaceConsumer =
   hidden $ do
     skipSpaceWithoutNewline
-    maybeInlineComment <- optional (comment InlineComment)
-    skipSpace
-    lineComments <- many (lineComment <* skipSpace)
-    case maybeInlineComment of
-      Nothing ->
-        return lineComments
-      Just ic ->
-        return (ic : lineComments)
-
-{-# INLINE asciiSpaceOrNewLine1 #-}
-asciiSpaceOrNewLine1 :: Parser ()
-asciiSpaceOrNewLine1 =
-  void $ takeWhile1P (Just "space or newline") isAsciiSpaceOrNewLine
+    maybeInlineComment <- optional commentText
+    c <- takeSpace
+    lineComments <- many lineComment
+    let comments = map InlineComment (maybeToList maybeInlineComment) ++ c ++ concat lineComments
+    if any (/= BlankLine) comments
+      then return comments
+      else return []
 
 {-# INLINE isAsciiSpaceOrNewLine #-}
 isAsciiSpaceOrNewLine :: Char -> Bool

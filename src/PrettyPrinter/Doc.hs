@@ -85,8 +85,9 @@ data DocLine = DocLine
   }
 
 data Row
-  = OpenRow T.Text
-  | ClosedRow T.Text
+  = CodeRow T.Text (Maybe T.Text)
+  | CommentRow T.Text
+  | BlankRow
 
 type ReversedRows =
   [Row]
@@ -115,10 +116,14 @@ dropLastBlankRow body =
 getRowText :: Row -> T.Text
 getRowText row =
   case row of
-    OpenRow t ->
+    CodeRow code Nothing ->
+      code
+    CodeRow code (Just body) ->
+      T.stripEnd code <> " " <> showComment body
+    CommentRow t ->
       t
-    ClosedRow t ->
-      t
+    BlankRow ->
+      ""
 
 newDocLine :: Int -> DocLine
 newDocLine lineIndent =
@@ -170,31 +175,78 @@ placeLine rows DocLine {lineIndent, commentsBeforeCode, codeTexts, commentsWithi
   let code = T.concat $ reverse codeTexts
   case (codeTexts, commentsBeforeCode) of
     ([], []) ->
-      ClosedRow "" : rows
+      placeBlankRow rows
     ([], comments) ->
       placeTrailing rows comments
     _ -> do
       let aboveIndent = if startsWithCloser code then lineIndent + indent else lineIndent
       let align = map (\(_, com) -> (aboveIndent, com))
       let rows' = placeBelow (placeTrailing rows (align commentsBeforeCode)) (align commentsWithinCode)
-      placeTrailing (OpenRow (T.replicate lineIndent " " <> code) : rows') commentsAfterCode
+      let rows'' = if startsWithClosingBracket code then dropBlankRow rows' else rows'
+      placeTrailing (CodeRow (T.replicate lineIndent " " <> code) Nothing : rows'') commentsAfterCode
 
 placeTrailing :: ReversedRows -> [PlacedComment] -> ReversedRows
 placeTrailing rows comments =
   case (rows, comments) of
-    (OpenRow code : restRows, (_, com) : restComments)
-      | C.commentType com == C.InlineComment ->
-          placeBelow (ClosedRow (T.stripEnd code <> " " <> showComment com) : restRows) restComments
+    (CodeRow code Nothing : restRows, (_, C.InlineComment body) : rest) ->
+      placeBelow (CodeRow code (Just body) : restRows) rest
     _ ->
       placeBelow rows comments
 
 placeBelow :: ReversedRows -> [PlacedComment] -> ReversedRows
 placeBelow =
-  List.foldl' (\rows (i, com) -> ClosedRow (T.replicate i " " <> showComment com) : rows)
+  List.foldl' placeCommentRow
 
-showComment :: C.Comment -> T.Text
-showComment com =
-  "//" <> C.commentText com
+placeCommentRow :: ReversedRows -> PlacedComment -> ReversedRows
+placeCommentRow rows (i, com) =
+  case com of
+    C.InlineComment body ->
+      CommentRow (T.replicate i " " <> showComment body) : rows
+    C.LineComment body ->
+      CommentRow (T.replicate i " " <> showComment body) : rows
+    C.BlankLine ->
+      placeBlankRow rows
+
+placeBlankRow :: ReversedRows -> ReversedRows
+placeBlankRow rows =
+  case rows of
+    [] ->
+      []
+    BlankRow : _ ->
+      rows
+    CodeRow code _ : _
+      | endsWithOpeningBracket code ->
+          rows
+    _ ->
+      BlankRow : rows
+
+dropBlankRow :: ReversedRows -> ReversedRows
+dropBlankRow rows =
+  case rows of
+    BlankRow : rest ->
+      rest
+    _ ->
+      rows
+
+showComment :: T.Text -> T.Text
+showComment body =
+  "//" <> body
+
+endsWithOpeningBracket :: T.Text -> Bool
+endsWithOpeningBracket code =
+  case T.unsnoc (T.stripEnd code) of
+    Just (_, lastChar) ->
+      lastChar `elem` ("([{" :: String)
+    Nothing ->
+      False
+
+startsWithClosingBracket :: T.Text -> Bool
+startsWithClosingBracket code =
+  case T.uncons code of
+    Just (headChar, _) ->
+      headChar `elem` (")]}" :: String)
+    Nothing ->
+      False
 
 startsWithCloser :: T.Text -> Bool
 startsWithCloser code =

@@ -1,23 +1,18 @@
 module SyntaxTree.C
   ( C,
     Comment (..),
-    CommentType (..),
     toLineComment,
+    isInlineComment,
     joinComments,
   )
 where
 
 import Data.Text qualified as T
 
-data CommentType
-  = InlineComment
-  | LineComment
-  deriving (Eq, Show, Ord)
-
-data Comment = Comment
-  { commentType :: CommentType,
-    commentText :: T.Text
-  }
+data Comment
+  = InlineComment T.Text
+  | LineComment T.Text
+  | BlankLine
   deriving (Eq, Show, Ord)
 
 -- list of comments
@@ -25,7 +20,19 @@ type C = [Comment]
 
 toLineComment :: Comment -> Comment
 toLineComment c =
-  c {commentType = LineComment}
+  case c of
+    InlineComment text ->
+      LineComment text
+    _ ->
+      c
+
+isInlineComment :: Comment -> Bool
+isInlineComment c =
+  case c of
+    InlineComment _ ->
+      True
+    _ ->
+      False
 
 joinComments :: C -> C -> C
 joinComments c1 c2 =
