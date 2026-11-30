@@ -44,6 +44,7 @@ import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.Import
+import Kernel.Common.ManageCache qualified as ManageCache
 import Kernel.Common.Module
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.AliasLink qualified as AliasLink
@@ -70,15 +71,6 @@ import SyntaxTree.Series qualified as SE
 import UnliftIO.Async (pooledForConcurrently)
 import UnliftIO.Exception (tryAny)
 
-type CacheTime =
-  Maybe UTCTime
-
-type LLVMTime =
-  Maybe UTCTime
-
-type ObjectTime =
-  Maybe UTCTime
-
 type PublicEdgeMap =
   Map.HashMap MID.ModuleID (S.Set MID.ModuleID)
 
@@ -96,8 +88,7 @@ data Handle = Handle
   }
 
 data Result = Result
-  { resultArtifactTime :: A.ArtifactTime,
-    resultSourceList :: [Source.Source],
+  { resultSourceList :: [Source.Source],
     resultLiveSourceSet :: S.Set (Path Abs File)
   }
 
@@ -163,12 +154,12 @@ unravel' :: Handle -> Target -> Module -> Source.Source -> App Result
 unravel' h t baseModule source = do
   registerShiftMap h
   prefetchSources h t [source]
-  (artifactTime, sourceSeq) <- unravel'' h t source
+  (_, sourceSeq) <- unravel'' h t source
   let sourceList = toList sourceSeq
   forM_ sourceSeq Source.ensureSourceExistence
   reportResolvedSources h sourceList
   liveSourceSet <- checkCapabilities h t baseModule [source]
-  return $ Result artifactTime sourceList liveSourceSet
+  return $ Result sourceList liveSourceSet
 
 reportResolvedSources ::
   Handle ->
@@ -428,13 +419,13 @@ unravel'' h t source = do
       liftIO $ pushToTraceSourceList h source
       children <- getChildren h source
       results <- forM children $ \item -> do
-        (childArtifactTime, childSeq) <- unravelImportItem h t item
-        return (item, childArtifactTime, childSeq)
+        (childArtifactTimeOrNone, childSeq) <- unravelImportItem h t item
+        return (item, childArtifactTimeOrNone, childSeq)
       _ <- liftIO $ popFromTraceSourceList h
       liftIO $ insertToVisitEnv h path VI.Finish
       baseArtifactTime <- getBaseArtifactTime h t source
-      let artifactTimeList = [childTime | (_, childTime, _) <- results]
-      let liveArtifactTimeList = [childTime | (item, childTime, _) <- results, isItemLiveIn (targetEnvironment h) item]
+      let artifactTimeList = [childTime | (_, Just childTime, _) <- results]
+      let liveArtifactTimeList = [childTime | (item, Just childTime, _) <- results, isItemLiveIn (targetEnvironment h) item]
       let seqList = [childSeq | (_, _, childSeq) <- results]
       let artifactTime = getArtifactTime artifactTimeList liveArtifactTimeList baseArtifactTime
       liftIO $ Artifact.insert (Global.artifactHandle (globalHandle h)) (Source.sourceFilePath source) artifactTime
@@ -452,18 +443,14 @@ popFromTraceSourceList :: Handle -> IO ()
 popFromTraceSourceList h =
   modifyIORef' (traceSourceListRef h) (drop 1)
 
-unravelImportItem :: Handle -> Target -> ImportItem -> App (A.ArtifactTime, Seq Source.Source)
+unravelImportItem :: Handle -> Target -> ImportItem -> App (Maybe A.ArtifactTime, Seq Source.Source)
 unravelImportItem h t importItem = do
   case importItem of
-    ImportItem _ source _ ->
-      unravel'' h t source
-    StaticFileKey staticFileList -> do
-      let pathList = map snd staticFileList
-      itemModTime <- forM pathList $ \(m, p) -> do
-        ensureFileExistence p m
-        getModificationTime p
-      let newestArtifactTime = maximum $ map A.inject itemModTime
-      return (newestArtifactTime, Seq.empty)
+    ImportItem _ source _ -> do
+      (artifactTime, sourceSeq) <- unravel'' h t source
+      return (Just artifactTime, sourceSeq)
+    StaticFileKey {} ->
+      return (Nothing, Seq.empty)
 
 unravelFoundational :: Handle -> Target -> Module -> App Result
 unravelFoundational h t baseModule = do
@@ -471,13 +458,11 @@ unravelFoundational h t baseModule = do
   children <- Module.getAllSourceInModule baseModule
   children' <- mapM (STL.shiftToLatest shiftToLatestHandle) children
   prefetchSources h t children'
-  (artifactTimeList, seqList) <- mapAndUnzipM (unravel'' h t) children'
-  baseArtifactTime <- liftIO $ A.inject <$> getCurrentTime
-  let artifactTime = getArtifactTime artifactTimeList artifactTimeList baseArtifactTime
+  seqList <- mapM (fmap snd . unravel'' h t) children'
   let sourceList = toList $ foldl' (><) Seq.empty seqList
   reportResolvedSources h sourceList
   liveSourceSet <- checkCapabilities h t baseModule children'
-  return $ Result artifactTime sourceList liveSourceSet
+  return $ Result sourceList liveSourceSet
 
 getArtifactTime :: [A.ArtifactTime] -> [A.ArtifactTime] -> A.ArtifactTime -> A.ArtifactTime
 getArtifactTime artifactTimeList liveArtifactTimeList artifactTime = do
@@ -516,16 +501,28 @@ prefetchSource h t source = do
 
 getBaseArtifactTime :: Handle -> Target -> Source.Source -> App A.ArtifactTime
 getBaseArtifactTime h t source =
-  rememberByPath (baseArtifactTimeMapRef h) (Source.sourceFilePath source) $
-    readBaseArtifactTime (Global.pathHandle (globalHandle h)) t source
+  rememberByPath (baseArtifactTimeMapRef h) (Source.sourceFilePath source) $ do
+    children <- getChildren h source
+    let staticFilePathList = [path | StaticFileKey staticFileList <- children, (_, path) <- staticFileList]
+    readBaseArtifactTime (globalHandle h) t source staticFilePathList
 
-readBaseArtifactTime :: Path.Handle -> Target -> Source.Source -> App A.ArtifactTime
-readBaseArtifactTime h t source = do
-  cacheTime <- getFreshCacheTime h t source
+readBaseArtifactTime :: Global.Handle -> Target -> Source.Source -> [(Hint, Path Abs File)] -> App A.ArtifactTime
+readBaseArtifactTime gh t source staticFilePathList = do
+  let h = Global.pathHandle gh
+  sourceModTime <- getModificationTime $ Source.sourceFilePath source
+  staticFileModTimeList <- forM staticFilePathList $ \(m, path) -> do
+    ensureFileExistence path m
+    getModificationTime path
+  let inputModTimeList = sourceModTime : staticFileModTimeList
+  liftIO $
+    Artifact.insertInputModTimes (Global.artifactHandle gh) (Source.sourceFilePath source) $
+      map ManageCache.toRecordedModTime inputModTimeList
+  cachePath <- Path.getSourceCachePath h t source
+  cacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
   case t of
     Main {} -> do
-      llvmTime <- getFreshLLVMTime h t source
-      objectTime <- getFreshObjectTime h t source
+      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
+      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime cacheTime
       return A.ArtifactTime {cacheTime, llvmTime, objectTime}
     Peripheral ->
       return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
@@ -547,32 +544,32 @@ getItemTime' mTimeList mTime = do
         then Just time
         else Nothing
 
-getFreshCacheTime :: Path.Handle -> Target -> Source.Source -> App CacheTime
-getFreshCacheTime h t source = do
-  cachePath <- Path.getSourceCachePath h t source
-  liftIO $ getFreshTime source cachePath
-
-getFreshLLVMTime :: Path.Handle -> Target -> Source.Source -> App LLVMTime
-getFreshLLVMTime h t source = do
-  llvmPath <- Path.sourceToOutputPath h t OK.LLVM source
-  liftIO $ getFreshTime source llvmPath
-
-getFreshObjectTime :: Path.Handle -> Target -> Source.Source -> App ObjectTime
-getFreshObjectTime h t source = do
-  objectPath <- Path.sourceToOutputPath h t OK.Object source
-  liftIO $ getFreshTime source objectPath
-
-getFreshTime :: Source.Source -> Path Abs File -> IO (Maybe UTCTime)
-getFreshTime source itemPath = do
-  existsItem <- doesFileExist itemPath
-  if not existsItem
+getFreshCacheTime :: [UTCTime] -> Path Abs File -> IO (Maybe UTCTime)
+getFreshCacheTime inputModTimeList cachePath = do
+  existsCache <- doesFileExist cachePath
+  if not existsCache
     then return Nothing
     else do
-      srcModTime <- getModificationTime $ Source.sourceFilePath source
-      itemModTime <- getModificationTime itemPath
-      if itemModTime > srcModTime
-        then return $ Just itemModTime
+      cacheModTime <- getModificationTime cachePath
+      recordedModTimeList <- ManageCache.readRecordedInputModTimes cachePath
+      if all (cacheModTime >) inputModTimeList && recordedModTimeList == Just (map ManageCache.toRecordedModTime inputModTimeList)
+        then return $ Just cacheModTime
         else return Nothing
+
+getFreshDerivedTime :: Maybe UTCTime -> Path Abs File -> IO (Maybe UTCTime)
+getFreshDerivedTime cacheTime itemPath = do
+  case cacheTime of
+    Nothing ->
+      return Nothing
+    Just cacheModTime -> do
+      existsItem <- doesFileExist itemPath
+      if not existsItem
+        then return Nothing
+        else do
+          itemModTime <- getModificationTime itemPath
+          if itemModTime >= cacheModTime
+            then return $ Just itemModTime
+            else return Nothing
 
 raiseCyclicPath :: Path Abs File -> [Path Abs File] -> App a
 raiseCyclicPath path pathList = do

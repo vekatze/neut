@@ -22,7 +22,8 @@ module Language.Common.DefiniteDescription
     getLambdaDD,
     getMuDD,
     getKnotDD,
-    getLocalMetaDD,
+    getInstanceDD,
+    getLocalTemplateDD,
     imm,
     baseTypes,
     cls,
@@ -152,9 +153,14 @@ getKnotDD :: DefiniteDescription -> Int -> DefiniteDescription
 getKnotDD dd i =
   appendText dd $ "#knot." <> T.pack (show i)
 
-getLocalMetaDD :: Int -> DefiniteDescription
-getLocalMetaDD i =
-  MakeDefiniteDescription $ "#meta." <> T.pack (show i)
+getInstanceDD :: SGL.StrictGlobalLocator -> DefiniteDescription -> Int -> DefiniteDescription
+getInstanceDD owner dd i = do
+  let body = maybe (reify dd) (\(_, _, bodyText) -> bodyText) $ globalParts dd
+  MakeDefiniteDescription $ SGL.reify owner <> doubleColon <> body <> "#inst." <> T.pack (show i)
+
+getLocalTemplateDD :: T.Text -> Int -> DefiniteDescription
+getLocalTemplateDD name i =
+  MakeDefiniteDescription $ name <> "#template." <> T.pack (show i)
 
 unconsDD :: DefiniteDescription -> (MID.ModuleID, T.Text)
 unconsDD dd = do

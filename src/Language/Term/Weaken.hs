@@ -17,6 +17,7 @@ import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefaultArgs qualified as DefaultArgs
+import Language.Common.ExactFloat (doubleToExactFloat)
 import Language.Common.Foreign qualified as F
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.LamKind qualified as LK
@@ -34,14 +35,14 @@ import Logger.Hint
 weakenStmt :: Stmt -> WeakStmt
 weakenStmt stmt = do
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
+    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
       let stmtKind' = weakenStmtKindTerm stmtKind
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
       let defaultParams' = map (bimap weakenTypeBinder weaken) defaultParams
       let codType' = weakenType codType
       let e' = weaken e
-      WeakStmtDefineTerm isConstLike stmtKind' m name impParams' expParams' defaultParams' codType' e'
+      WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m name impParams' expParams' defaultParams' codType' e'
     StmtDefineType isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType body -> do
       let stmtKind' = weakenStmtKindType stmtKind
       let impParams' = map weakenTypeBinder impParams
@@ -50,14 +51,14 @@ weakenStmt stmt = do
       let codType' = weakenType codType
       let body' = weakenType body
       WeakStmtDefineType isConstLike stmtKind' m name impParams' expParams' defaultParams' codType' body'
-    StmtDefineResource (SavedHint m) name resourceID unitType discarder copier resourceSize -> do
+    StmtDefineResource (SavedHint m) isActual name resourceID unitType discarder copier resourceSize -> do
       let discarder' = weaken discarder
       let copier' = weaken copier
       let resourceSize' = weaken resourceSize
       let unitType' = weakenType unitType
-      WeakStmtDefineResource m name resourceID unitType' discarder' copier' resourceSize'
-    StmtTrope (SavedHint m) name defineMetaList -> do
-      WeakStmtTrope m name $ map weakenDefineMeta defineMetaList
+      WeakStmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
+    StmtTrope (SavedHint m) name tropeEntryList -> do
+      WeakStmtTrope m name $ map weakenTropeEntry tropeEntryList
     StmtVariadic kind (SavedHint m) name -> do
       WeakStmtVariadic kind m name
     StmtForeign foreignList ->
@@ -67,17 +68,19 @@ weakenStmt stmt = do
     StmtNamespace (SavedHint m) dd ->
       WeakStmtNamespace m dd
 
-weakenDefineMeta :: DefineMeta -> WeakDefineMeta
-weakenDefineMeta defineMeta = do
-  let SavedHint m = defineMetaLoc defineMeta
-  WeakDefineMeta
-    { weakDefineMetaLoc = m,
-      weakDefineMetaTarget = defineMetaTargetName defineMeta,
-      weakDefineMetaTargetArgs = map weakenType $ defineMetaTargetArgs defineMeta,
-      weakDefineMetaExpParams = map weakenTypeBinder $ defineMetaExpParams defineMeta,
-      weakDefineMetaCod = weakenType $ defineMetaCodType defineMeta,
-      weakDefineMetaBody = weaken $ defineMetaBody defineMeta,
-      weakDefineMetaHelperName = defineMetaHelperName defineMeta
+weakenTropeEntry :: TropeEntry -> WeakTropeEntry
+weakenTropeEntry tropeEntry = do
+  let SavedHint m = tropeEntryLoc tropeEntry
+  WeakTropeEntry
+    { weakTropeEntryLoc = m,
+      weakTropeEntryTarget = tropeEntryTargetName tropeEntry,
+      weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
+      weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,
+      weakTropeEntryDefaultParams = map weakenTypeBinder $ tropeEntryDefaultParams tropeEntry,
+      weakTropeEntryIsDestPassing = tropeEntryIsDestPassing tropeEntry,
+      weakTropeEntryCod = weakenType $ tropeEntryCodType tropeEntry,
+      weakTropeEntryBody = weaken $ tropeEntryBody tropeEntry,
+      weakTropeEntryHelperName = tropeEntryHelperName tropeEntry
     }
 
 weaken :: TM.Term -> WT.WeakTerm
@@ -258,7 +261,7 @@ weakenPrimValue prim =
     PV.Int t _ integer ->
       WPV.Int (weakenType t) integer
     PV.Float t _ float ->
-      WPV.Float (weakenType t) float
+      WPV.Float (weakenType t) (doubleToExactFloat float)
     PV.Op op ->
       WPV.Op op
     PV.NoeticString t text ->
@@ -316,20 +319,14 @@ weakenStmtKindTerm stmtKind =
   case stmtKind of
     Define ->
       Define
-    DestPassing ->
-      DestPassing
-    DestPassingInline ->
-      DestPassingInline
     Inline ->
       Inline
     Constant ->
       Constant
-    ConstantMeta ->
-      ConstantMeta
-    Macro ->
-      Macro
-    MacroInline ->
-      MacroInline
+    Template ->
+      Template
+    DefineMeta ->
+      DefineMeta
     Main t ->
       Main (weakenType t)
     DataIntro dataName dataParams consImpParams expConsParams discriminant -> do
@@ -343,8 +340,6 @@ weakenStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    AliasOpaque ->
-      AliasOpaque
     Data dataName dataParams consInfoList isNominal -> do
       let dataParams' = map weakenTypeBinder dataParams
       let weakenConsInfo consInfo =

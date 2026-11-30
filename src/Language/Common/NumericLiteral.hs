@@ -13,8 +13,9 @@ import Data.Char (digitToInt, isDigit)
 import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Ratio ((%))
+import Data.Ratio qualified as R
 import Data.Text qualified as T
-import GHC.Float (castWord64ToDouble)
+import Language.Common.ExactFloat
 
 data NumericClass
   = BinaryInt
@@ -27,7 +28,7 @@ data NumericClass
 
 data NumericLiteral
   = IntegerLiteral Integer
-  | FloatingLiteral Double
+  | FloatingLiteral ExactFloat
   deriving (Eq, Show)
 
 data NumericParseResult
@@ -82,19 +83,20 @@ classifyNumericLiteral text normalizedText unsignedText
   | otherwise =
       NotNumeric
 
-readSpecialFloatingMaybe :: T.Text -> Maybe Double
+readSpecialFloatingMaybe :: T.Text -> Maybe ExactFloat
 readSpecialFloatingMaybe text = do
   let (suffix, sign) = readMinusSign text
   case suffix of
     "inf" ->
-      return $ fromIntegral sign * (1 / 0)
-    "nan"
-      | sign < 0 ->
-          return $ castWord64ToDouble 0xfff8000000000000
-      | otherwise ->
-          return $ castWord64ToDouble 0x7ff8000000000000
+      return $ Infinity $ integerToSign sign
+    "nan" ->
+      return $ NotANumber $ integerToSign sign
     _ ->
       Nothing
+
+integerToSign :: Integer -> Sign
+integerToSign sign =
+  if sign < 0 then Minus else Plus
 
 parseIntegerLiteral :: NumericClass -> NumeralSystem -> T.Text -> NumericParseResult
 parseIntegerLiteral numericClass numeralSystem text =
@@ -104,7 +106,7 @@ parseIntegerLiteral numericClass numeralSystem text =
     Nothing ->
       InvalidNumericLiteral numericClass
 
-parseFloatingLiteral :: NumericClass -> (T.Text -> Maybe Double) -> T.Text -> NumericParseResult
+parseFloatingLiteral :: NumericClass -> (T.Text -> Maybe ExactFloat) -> T.Text -> NumericParseResult
 parseFloatingLiteral numericClass readValue text =
   case readValue text of
     Just value ->
@@ -127,7 +129,7 @@ readIntMaybe numeralSystem text = do
   guard $ T.null rest
   return $ sign * digitsToInteger (base numeralSystem) digits
 
-readFloatingMaybe :: NumeralSystem -> Char -> Integer -> T.Text -> Maybe Double
+readFloatingMaybe :: NumeralSystem -> Char -> Integer -> T.Text -> Maybe ExactFloat
 readFloatingMaybe numeralSystem exponentMarker exponentBase text = do
   (suffix, sign) <- readSignedSuffix numeralSystem text
   (wholeDigits, rest) <- readRequiredDigitValues numeralSystem suffix
@@ -137,11 +139,37 @@ readFloatingMaybe numeralSystem exponentMarker exponentBase text = do
   guard $ hasFraction || hasExponent
   guard $ T.null exponentRest
   let mantissaValue = wholeValue + fractionValue
-  let exponentScale = exponentToScale exponentBase exponentSign exponentValue
-  let finalValue = mantissaValue * exponentScale
-  let doubleValue = fromIntegral sign * fromRational finalValue
-  guard $ isFiniteDouble doubleValue
-  return doubleValue
+  let signedExponent = exponentSign * exponentValue
+  return $ Finite (integerToSign sign) (scaleMantissa exponentBase signedExponent mantissaValue)
+
+scaleMantissa :: Integer -> Integer -> Rational -> Rational
+scaleMantissa exponentBase signedExponent mantissaValue
+  | mantissaValue == 0 =
+      0
+  | otherwise = do
+      let mantissaLog2 = integerLog2 (R.numerator mantissaValue) - integerLog2 (R.denominator mantissaValue)
+      let baseLog2Floor = integerLog2 exponentBase
+      let baseLog2Ceiling = if 2 ^ baseLog2Floor == exponentBase then baseLog2Floor else baseLog2Floor + 1
+      let (scaleLog2Lower, scaleLog2Upper) =
+            if signedExponent >= 0
+              then (signedExponent * baseLog2Floor, signedExponent * baseLog2Ceiling)
+              else (signedExponent * baseLog2Ceiling, signedExponent * baseLog2Floor)
+      case () of
+        _
+          | mantissaLog2 - 1 + scaleLog2Lower > maxFloatExponent ->
+              2 ^ (maxFloatExponent + 1)
+          | mantissaLog2 + 1 + scaleLog2Upper < minFloatExponent ->
+              0
+          | otherwise ->
+              mantissaValue * exponentToScale exponentBase (signum signedExponent) (abs signedExponent)
+
+maxFloatExponent :: Integer
+maxFloatExponent =
+  1024
+
+minFloatExponent :: Integer
+minFloatExponent =
+  -1076
 
 readMinusSign :: T.Text -> (T.Text, Integer)
 readMinusSign text =
@@ -248,10 +276,6 @@ digitValue numeralSystem c =
 digitToInteger :: Char -> Integer
 digitToInteger c =
   fromIntegral $ digitToInt c
-
-isFiniteDouble :: Double -> Bool
-isFiniteDouble value =
-  not (isInfinite value || isNaN value)
 
 digitsToRational :: Integer -> [Integer] -> Rational
 digitsToRational baseValue digits =

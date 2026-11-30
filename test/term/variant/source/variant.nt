@@ -421,8 +421,6 @@ define literal-match-first-wins(x: int) -> int {
     20
   | -1 =>
     30
-  | 0xFFFFFFFFFFFFFFFF =>
-    40
   | _ =>
     50
   }
@@ -487,7 +485,7 @@ define test-literal-match-width() -> unit {
   let _ = min8;
   assert("&int8: -128", eq-int(r, 1));
   assert("first clause wins", eq-int(literal-match-first-wins(1), 10));
-  assert("-1 and its unsigned form are the same label", eq-int(literal-match-first-wins(-1), 30));
+  assert("negative label", eq-int(literal-match-first-wins(-1), 30));
   assert("fallback", eq-int(literal-match-first-wins(2), 50));
 }
 

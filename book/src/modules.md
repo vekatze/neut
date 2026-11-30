@@ -19,7 +19,7 @@ The string literals in `module.ens` use the same escape sequences as [the string
 - [static-file](#static-file)
 - [preset](#preset)
 - [universal](#universal)
-- [inline-limit](#inline-limit)
+- [reduction-limit](#reduction-limit)
 - [antecedent](#antecedent)
 
 ## `target`
@@ -145,7 +145,7 @@ Adding an element to `build-option` is the same as adding the element to both `c
 
 In `build-option`, you can use environment variables and shell interpolations.
 
-The options are expanded every time the target is built. If the expansion differs from the one of the previous build, the artifacts of the target are discarded and built again.
+The compiler expands these options on each build. If the expansion changes, the compiler rebuilds the target and the dependencies used by the build.
 
 The field `build-option` is optional. The default value of `build-option` is `[]`.
 
@@ -380,12 +380,14 @@ The field `source` defines the path to the directory where source files are stor
 ```ens
 {
   // ..
-  source ".",
+  source "src",
   // ..
 }
 ```
 
 The field `source` is optional. The default value of `source` is `./source/`.
+
+The source directory must not overlap the cache directory or the archive directory.
 
 ## `foreign`
 
@@ -473,7 +475,12 @@ In the field `script`, you can use the following placeholders:
 
 These expand as in `execute`: one or more arguments, each quoted. `{{clang}}` expands to several since it carries the options that select the platform, such as `-target` and the sysroot.
 
-The compiler skips running `script` when all outputs are newer than all inputs. For a directory in `output`, this check includes the files inside it.
+The compiler skips `script` when both conditions are met:
+
+1. Every output is at least as new as every input.
+2. Every input has the same modification time as on the previous run.
+
+If an output is a directory, the first check also applies to the files inside it.
 
 When running the `script`, the compiler sets the current working directory to the module's root directory.
 
@@ -545,7 +552,7 @@ define use-some-file() -> unit {
 
 After specifying a key for a static file in `import`, you can use `static` to embed the file's content into the source file at compile time. `static` is resolved as `text`, `blob`, `&string`, or `&binary` according to the surrounding type context; UTF-8 is required only when it resolves as `text` or `&string`. For the term-level details of `static`, see [Terms](./terms.md#static) and [Primitives](./primitives.md#primitive-types).
 
-The compiler triggers recompilation when necessary by comparing the modification times of static resources and source files. In the code above, for example, the compiler recompiles `foo.nt` if you modify the content of `some-file.txt`.
+The compiler records the modification times of static files imported by each source file. In the example above, `foo.nt` is recompiled if the modification time of `some-file.txt` changes.
 
 The field `static-file` is optional. The default value of `static-file` is `{}`.
 
@@ -643,31 +650,26 @@ For more on capabilities, see [require](./statements.md#require).
 
 The field `universal` is optional. The default value of `universal` is `true`.
 
-## `inline-limit`
+## `reduction-limit`
 
-The field `inline-limit` defines the limit on recursion performed during compilation. It should look like the following:
+The field `reduction-limit` sets a limit on reduction during type checking and compile-time evaluation. It should look like the following:
 
 ```ens
 {
   // ..
-  inline-limit 100000,
+  reduction-limit 100000, // a non-negative integer
   // ..
 }
 ```
 
-During compilation, the compiler performs possibly recursive computation when:
-
-- type-checking, and
-- expanding the definitions of inline functions.
-
-The `inline-limit` specifies a limit here. For type-checking, it bounds the number of steps taken while reducing a type. For inlining, it bounds the number of expansions performed within one definition, where an expansion is the application of an inline function, a meta function, or a type alias, or the reduction of a `match` or an `unquote` at compile time. If the limit is exceeded, the compiler reports an error like the following:
+When the limit is exceeded, the compiler reports an error:
 
 ```text
 /path/to/file.nt:123:45
-Error: Exceeded max recursion depth of N during (..)
+Error: Exceeded the reduction limit of 100000
 ```
 
-The field `inline-limit` is optional. The default value of `inline-limit` is `1000000`.
+The field `reduction-limit` is optional. The default value of `reduction-limit` is `1000000`.
 
 ## `antecedent`
 

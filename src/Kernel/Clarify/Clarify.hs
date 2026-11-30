@@ -85,9 +85,10 @@ import Language.Comp.Switcher qualified as Switcher
 import Language.Term.Chain (nubFreeVariables)
 import Language.Term.Chain qualified as TM
 import Language.Term.DataInfo qualified as DataInfo
+import Language.Term.FreeVars (freeVars)
 import Language.Term.FromPrimNum
 import Language.Term.PrimValue qualified as PV
-import Language.Term.Stmt (Stmt, StmtF (..), isMacroStmt)
+import Language.Term.Stmt (Stmt, StmtF (..), isEmittedStmt)
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
 import Language.Term.TraceID (noTrace)
@@ -186,7 +187,7 @@ newAuxReduceHandle gensymHandle defMap = do
 
 clarify :: Handle -> [Stmt] -> App ([C.CompStmt], [C.CompStmt], C.DefMap)
 clarify h stmtList = do
-  let filteredStmtList = filter (not . isMacroStmt) stmtList
+  let filteredStmtList = filter isEmittedStmt stmtList
   (stmtList', auxEnv) <- do
     stmtList' <- mapM (clarifyStmt h) filteredStmtList
     auxEnv <- liftIO $ AuxEnv.toCompStmtList <$> AuxEnv.get (auxEnvHandle h)
@@ -393,7 +394,7 @@ makeBaseAuxEnv sigmaHandle = do
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
   case stmt of
-    StmtDefine _ stmtKind _ f impParams expParams defaultParams codType e -> do
+    StmtDefine _ isDestPassing stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues
@@ -407,7 +408,7 @@ clarifyStmt h stmt =
       let opacity = SK.toLowOpacityTerm stmtKind
       e' <- clarifyTerm h context' e
       (destParam, e'') <-
-        if SK.isDestPassingStmtKind stmtKind
+        if isDestPassing
           then do
             codType' <- clarifyType h context' codType
             liftIO $ toDestPassing h codType' e'
@@ -430,7 +431,7 @@ clarifyStmt h stmt =
           let context' = extendContext xts context
           body' <- clarifyStmtDefineTypeBody h context' xts'' body
           return $ C.Def f (SK.toLowOpacityType stmtKind) (map fst xts'') body'
-    StmtDefineResource (SavedHint m) dd resourceID _ discarder copier resourceSize -> do
+    StmtDefineResource (SavedHint m) _ dd resourceID _ discarder copier resourceSize -> do
       let liftedName = DD.makeResourceName dd resourceID
       let context = newContext liftedName
       switch <- liftIO $ Gensym.createVar (gensymHandle h) "switch"
@@ -724,7 +725,7 @@ clarifyTerm h context term =
       let (xs, es, _) = unzip3 xets
       let mxts = map (\x -> (m, VK.normal, x, m :< TM.Tau)) xs
       es' <- mapM (clarifyTerm h context) es
-      (tree', _) <- clarifyDecisionTree h (extendContext mxts context) isNoetic IntMap.empty tree
+      (tree', _) <- clarifyDecisionTree h (extendContext mxts context) isNoetic IntMap.empty IntMap.empty tree
       return $ Utility.bindLetWithReducibility False (zip xs es') tree'
     _ :< TM.BoxIntro _ letSeq e -> do
       embody h context letSeq e
@@ -895,6 +896,8 @@ type Size =
   Int
 
 type TypeArgsMap = IntMap.IntMap ([(Ident, TM.Type)], Size)
+
+type InlineFieldMap = IntMap.IntMap CL.Chunks
 
 fieldStoragesOfConsInfo ::
   Handle ->
@@ -1115,8 +1118,8 @@ clarifyDataTypeDef h name dataParams consInfoList = do
     Just OD.Unary -> do
       case consInfoList of
         [DI.ConsInfo {DI.consParams = [(_, _, _, t)]}] -> do
-          t' <- clarifyType h (extendContext dataParams context) t
-          return $ C.Def name O.Clear (map fst xts) t'
+          clarifyType h (extendContext dataParams context) t
+            >>= clarifyStmtDefineBody' h name xts
         _ ->
           raiseCritical' $ DataInfo.brokenUnaryMessage name
     _ -> do
@@ -1165,23 +1168,27 @@ clarifyDecisionTree ::
   Context ->
   N.IsNoetic ->
   TypeArgsMap ->
+  InlineFieldMap ->
   DT.DecisionTree TM.Type TM.Term ->
   App (C.Comp, [BinderF TM.Type])
-clarifyDecisionTree h context isNoetic typeArgsMap tree =
+clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
   case tree of
     DT.Leaf consumedCursorList letSeq cont@(m :< _) -> do
       let chain = TM.chainOfDecisionTree (typeEnv context) m tree
-      cont' <- clarifyTerm h context $ TM.fromLetSeq letSeq cont
+      let leaf = TM.fromLetSeq letSeq cont
+      cont' <- clarifyTerm h context leaf
       if isNoetic
         then return (cont', chain)
         else do
-          (cont'', dataChain) <- tidyCursorList h context typeArgsMap consumedCursorList cont'
-          return (cont'', dataChain ++ chain)
+          (cont'', dataChain) <- tidyCursorList h context typeArgsMap inlineFieldMap consumedCursorList cont'
+          let usedInlineFields = mapMaybe (\x -> (x,) <$> IntMap.lookup (Ident.toInt x) inlineFieldMap) $ S.toList $ freeVars leaf
+          cont''' <- liftIO $ foldM (\e (x, chunks) -> Sigma.materializeInlineField (sigmaHandle h) x chunks e) cont'' usedInlineFields
+          return (cont''', dataChain ++ chain)
     DT.Unreachable -> do
       return (C.Unreachable, [])
     DT.Switch (cursor, cursorType@(m :< _)) (fallbackClause, clauseList) -> do
-      (fallbackClause', fallbackChain) <- clarifyDecisionTree h context isNoetic typeArgsMap fallbackClause
-      tmp <- mapM (clarifyCase h context isNoetic typeArgsMap cursor cursorType) clauseList
+      (fallbackClause', fallbackChain) <- clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap fallbackClause
+      tmp <- mapM (clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType) clauseList
       let (enumCaseList, clauseList', clauseChainList) = unzip3 tmp
       let chain =
             filter (\(_, _, x, _) -> x /= cursor) $ nubFreeVariables $ fallbackChain ++ concat clauseChainList
@@ -1280,8 +1287,8 @@ specializeUnaryDataType h m dataName dataArgs = do
   dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
   DataInfo.specializeUnary (substHandle h) m dataName dataInfo dataArgs
 
-tidyCursorList :: Handle -> Context -> TypeArgsMap -> [Ident] -> C.Comp -> App (C.Comp, [BinderF TM.Type])
-tidyCursorList h context typeArgsMap consumedCursorList cont =
+tidyCursorList :: Handle -> Context -> TypeArgsMap -> InlineFieldMap -> [Ident] -> C.Comp -> App (C.Comp, [BinderF TM.Type])
+tidyCursorList h context typeArgsMap inlineFieldMap consumedCursorList cont =
   case consumedCursorList of
     [] ->
       return (cont, [])
@@ -1292,9 +1299,12 @@ tidyCursorList h context typeArgsMap consumedCursorList cont =
         Just (typeArgs, cursorSize) -> do
           let (typeArgVars, typeArgTypes) = unzip typeArgs
           typeArgTypes' <- mapM (clarifyType h context) typeArgTypes
-          (cont', chain) <- tidyCursorList h context typeArgsMap rest cont
-          tmp <- liftIO $ Linearize.linearizeUser (linearizeHandle h) (zip typeArgVars typeArgTypes') $ do
-            C.Free (C.VarLocal cursor) (Just cursorSize) cont'
+          (cont', chain) <- tidyCursorList h context typeArgsMap inlineFieldMap rest cont
+          let freeCursor =
+                if IntMap.member (Ident.toInt cursor) inlineFieldMap
+                  then cont'
+                  else C.Free (C.VarLocal cursor) (Just cursorSize) cont'
+          tmp <- liftIO $ Linearize.linearizeUser (linearizeHandle h) (zip typeArgVars typeArgTypes') freeCursor
           let newChain = zipWith (\x t@(m :< _) -> (m, VK.normal, x, t)) typeArgVars typeArgTypes
           return (tmp, newChain ++ chain)
 
@@ -1303,14 +1313,15 @@ clarifyCase ::
   Context ->
   N.IsNoetic ->
   TypeArgsMap ->
+  InlineFieldMap ->
   Ident ->
   TM.Type ->
   DT.Case TM.Type TM.Term ->
   App (EC.EnumCase, C.Comp, [BinderF TM.Type])
-clarifyCase h context isNoetic typeArgsMap cursor cursorType decisionCase = do
+clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType decisionCase = do
   case decisionCase of
     DT.LiteralCase _ l cont -> do
-      (body', contChain) <- clarifyDecisionTree h context isNoetic typeArgsMap cont
+      (body', contChain) <- clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap cont
       case l of
         L.Int i ->
           return (EC.Int i, body', contChain)
@@ -1327,17 +1338,26 @@ clarifyCase h context isNoetic typeArgsMap cursor cursorType decisionCase = do
       let consBinders' = map (\(m, k, x, _) -> (m, k, x, m :< TM.Tau)) consBinders
       let prefixChain = TM.chainOfCaseWithoutCont (typeEnv context) decisionCase
       let contContext = extendContext (consImpBinders ++ consBinders') context
-      (body', contChain) <- clarifyDecisionTree h contContext isNoetic typeArgsMap' cont
       let consArgVars = map getBinderIdent consBinders
       let argVars = typeArgVars ++ consArgVars
-      let contChain' = filter (\(_, _, x, _) -> x `notElem` argVars) contChain
-      let chain = prefixChain ++ contChain'
+      let clarifyCont inlineFieldMap' = do
+            (body', contChain) <- clarifyDecisionTree h contContext isNoetic typeArgsMap' inlineFieldMap' cont
+            let contChain' = filter (\(_, _, x, _) -> x `notElem` argVars) contChain
+            return (body', prefixChain ++ contChain')
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) consDD
       case od of
         Just OD.Enum -> do
+          (body', chain) <- clarifyCont inlineFieldMap
           return (EC.Int (D.reify disc), body', chain)
         Just OD.Unary
-          | [(_, _, consBinder, _)] <- consBinders ->
+          | [(_, _, consBinder, _)] <- consBinders -> do
+              let inlineFieldMap' =
+                    case IntMap.lookup (Ident.toInt cursor) inlineFieldMap of
+                      Just chunks ->
+                        IntMap.insert (Ident.toInt consBinder) chunks inlineFieldMap
+                      Nothing ->
+                        inlineFieldMap
+              (body', chain) <- clarifyCont inlineFieldMap'
               return
                 ( EC.Int 0,
                   C.UpElim True consBinder (C.UpIntro (C.VarLocal cursor)) body',
@@ -1351,10 +1371,11 @@ clarifyCase h context isNoetic typeArgsMap cursor cursorType decisionCase = do
           when (length (DI.consParams layoutConsInfo) /= length consBinders) $
             raiseCritical mCons "Found a constructor layout arity mismatch"
           let fieldStorageList = DI.consParamLayouts layoutConsInfo
-          let consBinderIdents = map getBinderIdent consBinders
           let shape = DI.cellShape (dataSize h) dataInfo
           let layout = DI.consLayout shape layoutConsInfo
-          let fieldEntries = zip consBinderIdents fieldStorageList
+          let fieldEntries = zip consArgVars fieldStorageList
+          let inlineFields = [(Ident.toInt x, chunks) | (x, CL.StoredFlat chunks) <- fieldEntries]
+          (body', chain) <- clarifyCont $ IntMap.union (IntMap.fromList inlineFields) inlineFieldMap
           let cursorVar = C.VarLocal cursor
           headerVars <-
             case DI.shapeHeader shape of
@@ -1364,26 +1385,14 @@ clarifyCase h context isNoetic typeArgsMap cursor cursorType decisionCase = do
                 discriminantVar <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "discriminant"
                 return [discriminantVar]
           let prefixVars = headerVars ++ typeArgVars
-          if isNoetic
-            then do
-              let firstFieldStart = length prefixVars
-              bindFields <-
-                liftIO $
-                  Sigma.bindFieldsInPlace (sigmaHandle h) cursorVar layout firstFieldStart fieldEntries body'
-              return
-                ( EC.Int (D.reify disc),
-                  C.SigmaElim False 0 layout prefixVars cursorVar bindFields,
-                  chain
-                )
-            else do
-              fieldSlotList <- liftIO $ Sigma.makeFieldSlotVars (gensymHandle h) fieldEntries
-              let fieldSlotVars = concatMap Sigma.fieldSlotVars fieldSlotList
-              let bodyWithFields = Sigma.bindFieldValues fieldSlotList body'
-              return
-                ( EC.Int (D.reify disc),
-                  C.SigmaElim False 0 layout (prefixVars ++ fieldSlotVars) cursorVar bodyWithFields,
-                  chain
-                )
+          bindFields <-
+            liftIO $
+              Sigma.bindFieldsInPlace (sigmaHandle h) cursorVar layout (length prefixVars) fieldEntries body'
+          return
+            ( EC.Int (D.reify disc),
+              C.SigmaElim False 0 layout prefixVars cursorVar bindFields,
+              chain
+            )
 
 alignFreeVariable :: Handle -> Context -> [BinderF TM.Type] -> C.Comp -> App C.Comp
 alignFreeVariable h context fvs e = do

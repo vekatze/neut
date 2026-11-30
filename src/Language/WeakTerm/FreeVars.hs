@@ -105,7 +105,7 @@ freeVarsType ty =
     _ :< WT.TyApp t args -> do
       S.unions $ freeVarsType t : map freeVarsType args
     _ :< WT.Pi _ impParams expParams defaultParams t ->
-      freeVarsTypeBinders (impParams ++ expParams ++ defaultParams) (freeVarsType t)
+      freeVarsTypeBinders impParams $ S.unions $ map freeVarsType $ t : map getBinderType (expParams ++ defaultParams)
     _ :< WT.Data _ _ es ->
       S.unions $ map freeVarsType es
     _ :< WT.Box t ->

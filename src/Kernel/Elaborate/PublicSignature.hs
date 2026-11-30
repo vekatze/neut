@@ -1,7 +1,7 @@
 module Kernel.Elaborate.PublicSignature
   ( checkGeist,
     checkStmt,
-    checkDefineMeta,
+    checkTropeEntry,
   )
 where
 
@@ -29,7 +29,7 @@ import Logger.Hint
 checkStmt :: Global.Handle -> Module.Module -> Stmt.Stmt -> App ()
 checkStmt globalHandle baseModule stmt =
   case stmt of
-    Stmt.StmtDefine _ _ _ name impParams expParams defaultParams codType _ -> do
+    Stmt.StmtDefine _ _ _ _ name impParams expParams defaultParams codType _ -> do
       let binderList = impParams ++ expParams ++ map fst defaultParams
       checkSignatureTypeList globalHandle baseModule name $ collectBinderTypes binderList ++ [codType]
     Stmt.StmtDefineType _ stmtKind _ name impParams expParams defaultParams codType body -> do
@@ -49,27 +49,24 @@ checkStmt globalHandle baseModule stmt =
     Stmt.StmtNamespace {} ->
       return ()
 
-checkGeist :: Global.Handle -> Module.Module -> G.Geist TM.Type TM.Term -> App ()
+checkGeist :: Global.Handle -> Module.Module -> G.Geist TM.Type -> App ()
 checkGeist globalHandle baseModule geist = do
-  let defaultParamBinders = map fst $ G.defaultParams geist
   checkSignatureTypeList globalHandle baseModule (G.name geist) $
-    collectBinderTypes (G.impParams geist ++ G.expParams geist ++ defaultParamBinders)
+    collectBinderTypes (G.impParams geist ++ G.expParams geist ++ G.defaultParams geist)
       ++ [G.cod geist]
 
-checkDefineMeta :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.DefineMeta -> App ()
-checkDefineMeta globalHandle baseModule name defineMeta =
+checkTropeEntry :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.TropeEntry -> App ()
+checkTropeEntry globalHandle baseModule name tropeEntry =
   checkSignatureTypeList globalHandle baseModule name $
-    Stmt.defineMetaTargetArgs defineMeta
-      ++ collectBinderTypes (Stmt.defineMetaExpParams defineMeta)
-      ++ [Stmt.defineMetaCodType defineMeta]
+    Stmt.tropeEntryTargetArgs tropeEntry
+      ++ collectBinderTypes (Stmt.tropeEntryExpParams tropeEntry ++ Stmt.tropeEntryDefaultParams tropeEntry)
+      ++ [Stmt.tropeEntryCodType tropeEntry]
 
 collectTypeBody :: SK.StmtKindType TM.Type -> TM.Type -> [TM.Type]
 collectTypeBody stmtKind body =
   case stmtKind of
     SK.Alias ->
       [body]
-    SK.AliasOpaque ->
-      []
     SK.Data {} ->
       []
 

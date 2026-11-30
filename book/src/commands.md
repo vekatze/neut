@@ -187,7 +187,7 @@ cache/build/arm64-darwin/compiler-0.8.0/
 cache/build/wasm32-wasip1/compiler-0.8.0/
 ```
 
-`neut` clean also removes unused dependencies from the current module’s cache. Here, a dependency is treated as used if it is reachable from the current module by following dependency declarations.
+`neut clean` also removes unused dependencies from the current module's cache. Here, a dependency is treated as used if it is reachable from the current module by following dependency declarations.
 
 ## `neut archive`
 
@@ -195,7 +195,9 @@ cache/build/wasm32-wasip1/compiler-0.8.0/
 
 ### Notes on Versions
 
-If specified, `NAME` must be a dot-separated sequence of non-negative integers. For example, the following are valid versions:
+If specified, `NAME` must be a dot-separated sequence of non-negative integers. Each component is written without leading zeros, and at least one component must be non-zero.
+
+For example, the following are valid versions:
 
 - `1.0`
 - `0.1.0`
@@ -204,7 +206,11 @@ If specified, `NAME` must be a dot-separated sequence of non-negative integers. 
 
 If you omit `NAME`, `neut archive` automatically selects the next version number by incrementing the newest existing archive. If no archive exists yet, it starts from `0.1.0`.
 
-`neut archive NAME` searches the archive directory for all compatible older versions. For example, suppose the archive directory contains the following files:
+`neut archive NAME` searches the archive directory for all compatible versions older than `NAME`.
+
+Two versions are compatible if they have the same number of leading zero components and the same first non-zero component. The remaining components are compared lexicographically to determine which version is older.
+
+For example, suppose the archive directory contains the following files:
 
 - `1.0.tar.zst`
 - `1.1.tar.zst`
@@ -212,8 +218,6 @@ If you omit `NAME`, `neut archive` automatically selects the next version number
 - `2.1.tar.zst`
 
 In this case, the command `neut archive 2.2` searches the `archive` directory and finds `2.0` and `2.1` as the older compatible versions of `2.2`.
-
-Here, two versions are considered compatible only if they have the same number of leading zeros and the same first non-zero component; the remaining components are compared lexicographically. Thus, `2.2` is compatible with `2.0` and `2.1`, whereas `1.0` and `0.1.0` are not compatible.
 
 This command then does the following:
 

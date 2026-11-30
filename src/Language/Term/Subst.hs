@@ -484,9 +484,9 @@ substTy h env ty =
       return $ build change $ m :< TM.TyApp (valueOr t t') (values args args')
     m :< TM.Pi piKind impParams expParams defaultParams t -> do
       (impParams', env1) <- substTypeBinders h env impParams
-      (expParams', env2) <- substTermBinders h env1 expParams
-      (defaultParams', env3) <- substTermBinders h env2 defaultParams
-      t' <- substTy h env3 t
+      (expParams', _) <- substTermBinders h env1 expParams
+      (defaultParams', _) <- substTermBinders h env1 defaultParams
+      t' <- substTy h env1 t
       let change = release env $ changes impParams' <> changes expParams' <> changes defaultParams' <> changeOf t'
       return $ build change $ m :< TM.Pi piKind (values impParams impParams') (values expParams expParams') (values defaultParams defaultParams') (valueOr t t')
     m :< TM.Data attr name es -> do

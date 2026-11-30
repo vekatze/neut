@@ -5,7 +5,7 @@ import {
   core::string.eq {eq-suffix},
 }
 
-inline-meta emit-origin-inner() -> 'unit {
+define-meta emit-origin-inner() -> 'unit {
   let filename: text = magic get-origin-file-name();
   let line = magic get-origin-line();
   let column = magic get-origin-column();
@@ -27,7 +27,7 @@ define big-list-length() -> int {
   n
 }
 
-inline-meta _with-default(f: (bool) -> int, x: 'int)[d: int := f(True)] -> 'int {
+define-meta _with-default(f: (bool) -> int, x: 'int)[d: int := f(True)] -> 'int {
   quote {add-int(unquote {x}, unquote {promote {d}})}
 }
 
@@ -41,4 +41,33 @@ define report-default-origin() -> unit {
       quote {1000},
     )
   });
+}
+
+define _tick(label: &string, v: int) -> int {
+  print(label);
+  v
+}
+
+inline _both(x: int, y: int) -> int {
+  add-int(x, add-int(x, y))
+}
+
+inline _neither(x: int, y: int) -> int {
+  let _ = x;
+  let _ = y;
+  0
+}
+
+define _quoted-both() -> 'int {
+  quote {_both(_tick("[a]", 1), _tick("[b]", 2))}
+}
+
+define _quoted-neither() -> 'int {
+  quote {_neither(_tick("[c]", 1), _tick("[d]", 2))}
+}
+
+define report-quoted-inline() -> unit {
+  let _ = _quoted-both();
+  let _ = _quoted-neither();
+  print("\n");
 }

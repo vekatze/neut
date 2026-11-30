@@ -14,20 +14,20 @@ module Kernel.Parse.Internal.RawTerm
     interpretName,
     symbolWithLocatorSuffix,
     parseDef,
+    parseTropeEntryDef,
     parseAliasDef,
     parseGeist,
     parseNominalGeist,
     parseAliasGeist,
     parseResourceGeist,
     parseConstantDef,
-    parseConstantGeist,
     parseDefInfoCod,
     binderOrType,
     parseImplicitParams,
     parseDefaultParams,
     keyword,
     baseName,
-    ensureParamLinearity,
+    ensureDistinctBinderNames,
   )
 where
 
@@ -315,7 +315,7 @@ rawTermPiElimCont h m name c prefix = do
     Nothing ->
       case impArgs prefix of
         Just impArgs' ->
-          return (m :< RT.PiElimImplicit name (prefixComment prefix) impArgs', [])
+          return (m :< RT.PiElimImplicit name c impArgs', prefixComment prefix)
         Nothing ->
           return (e, c)
 
@@ -362,7 +362,7 @@ rawTermPiElimArgs h (ArgPrefix {destMark, impArgs, prefixComment}) = do
   mDefaultArgs <- optional $ seriesBracket $ rawTermKeyValuePair h
   case mDefaultArgs of
     Nothing ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Nothing), [])
+      return ((impArgs, prefixComment, isJust destMark, expArgs, [], Nothing), c2)
     Just (defaultArgs, c3) ->
       return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Just defaultArgs), c3)
 
@@ -377,6 +377,7 @@ rawTypePi h = do
   impParams <- parseImplicitParams h
   expParams <- seriesParen $ binderOrType h SourceAdmissible
   defaultParams <- parseDefaultTypeParams h
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract (fst expParams) ++ SE.extract (fst defaultParams)
   (isDestPassing, cArrow) <- parseCodArrow ArrowObject
   let piKind = if isDestPassing then RT.PiDestPass else RT.PiNormal
   (cod, c) <- rawType h
@@ -389,7 +390,7 @@ rawTermLambda h = do
   impParams <- parseImplicitParams h
   expParams@(expSeries, _) <- seriesParen $ preBinder h SourceAdmissible
   defaultParams <- parseDefaultParams h
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   cod <- liftIO $ RT.createTypeHole (gensymHandle h) m
   (isDestPassing, cArrow) <- parseLambdaArrow
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
@@ -438,7 +439,7 @@ rawTermKeyValuePair h = do
         (value, c) <- rawTerm h
         return ((m, key, c1, c2, value), c),
       do
-        return ((m, key, c1, [], m :< RT.Var (Bare key)), [])
+        return ((m, key, [], [], m :< RT.Var (Bare key)), c1)
     ]
 
 rawTermMarkedKeyValuePair :: Handle -> Parser (RT.KeyValueArg RT.RawTerm, C)
@@ -468,7 +469,7 @@ markedKeyValueCont h m key c1 isSourceArg = do
     Just _ ->
       parseValue
     Nothing ->
-      choice [parseValue, return (base, [])]
+      choice [parseValue, return (base {RT.kvKeyComment = []}, c1)]
 
 prevValueBinder :: Handle -> Parser RT.PrevValue
 prevValueBinder h = do
@@ -553,10 +554,7 @@ parseOnClause h = do
 
 rawTermLetRec :: Handle -> LDK.LocalDefKind -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermLetRec h kind m c0 = do
-  let arrowMode = case kind of
-        LDK.DefineMeta -> ArrowMeta
-        LDK.InlineMeta -> ArrowMeta
-        _ -> ArrowObject
+  let arrowMode = if LDK.isMeta kind then ArrowMeta else ArrowObject
   (defInfo, c1) <- parseDef arrowMode h $ do
     (name, c) <- baseName
     name' <- liftIO $ adjustHoleVar h name
@@ -678,8 +676,22 @@ rawTypeIntrospectiveClause h = do
     else return (((mKey, Nothing), cKey ++ cArrow, body), c)
 
 parseDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawDef a, C)
-parseDef arrowMode h nameParser = do
-  (geist, c1) <- parseGeistWith arrowMode ParseDefaultParams h nameParser
+parseDef arrowMode h =
+  parseDefWith arrowMode (parseImplicitParams h) (parseDefaultParams h) h
+
+parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalDef a, C)
+parseTropeEntryDef arrowMode h =
+  parseDefWith arrowMode (return RT.emptyImpParams) (parseDefaultParamBinders h) h
+
+parseDefWith ::
+  ArrowMode ->
+  Parser (SE.Series (RawBinder RT.RawType), C) ->
+  Parser (SE.Series (RawBinder RT.RawType, v), C) ->
+  Handle ->
+  Parser (a, C) ->
+  Parser (RT.RawDefF v a, C)
+parseDefWith arrowMode impParamsParser defaultParamsParser h nameParser = do
+  (geist, c1) <- parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   return
     ( RT.RawDef
@@ -707,37 +719,42 @@ parseAliasDef h nameParser = do
       c
     )
 
-data DefaultParamsMode
-  = ParseDefaultParams
-  | NoDefaultParams
-
 data ArrowMode
   = ArrowMeta
   | ArrowObject
 
 parseGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeist =
-  parseGeistWith ArrowObject ParseDefaultParams
+parseGeist h =
+  parseGeistWith ArrowObject (parseImplicitParams h) (parseDefaultParams h) h
 
-parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseNominalGeist arrowMode =
-  parseGeistWith arrowMode NoDefaultParams
+parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
+parseNominalGeist arrowMode h =
+  parseGeistWith arrowMode (parseImplicitParams h) (parseDefaultParamBinders h) h
 
-parseGeistWith :: ArrowMode -> DefaultParamsMode -> Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeistWith arrowMode mode h nameParser = do
+parseDefaultParamBinders :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
+parseDefaultParamBinders h = do
+  (binders, c) <- parseDefaultTypeParams h
+  return (fmap (,()) binders, c)
+
+parseGeistWith ::
+  ArrowMode ->
+  Parser (SE.Series (RawBinder RT.RawType), C) ->
+  Parser (SE.Series (RawBinder RT.RawType, v), C) ->
+  Handle ->
+  Parser (a, C) ->
+  Parser (RT.RawGeistF v a, C)
+parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
   loc <- getCurrentHint
   name <- nameParser
-  impParams <- parseImplicitParams h
+  impParams <- impParamsParser
   let isConstLike = False
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
-  defaultParams <- case mode of
-    ParseDefaultParams -> parseDefaultParams h
-    NoDefaultParams -> return RT.emptyDefaultParams
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  defaultParams <- defaultParamsParser
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
   return (RT.RawGeist {loc, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
-parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
@@ -749,7 +766,7 @@ parseAliasGeist h nameParser = do
           return (False, expDomParamList),
         return (True, (SE.emptySeries (Just SE.Paren) SE.Comma, []))
       ]
-  lift $ ensureParamLinearity S.empty $ map (\(mx, _, x, _, _, _) -> (mx, x)) $ SE.extract expSeries
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries
   m <- getCurrentHint
   let cod = m :< RT.Tau
   let isDestPassing = False
@@ -767,7 +784,7 @@ parseAliasGeist h nameParser = do
       []
     )
 
-parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseResourceGeist nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
@@ -803,11 +820,12 @@ parseConstantDef h nameParser = do
       c
     )
 
-parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
+parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseConstantGeist h nameParser = do
   loc <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
+  lift $ ensureDistinctBinderNames $ SE.extract (fst impParams)
   let isConstLike = True
   c2 <- delimiter ":"
   (cod, c) <- rawType h
@@ -875,7 +893,7 @@ parseImplicitParam h = do
         return ((m, k', x, c, c1, a), c2),
       do
         hole <- liftIO $ RT.createTypeHole (gensymHandle h) m
-        return ((m, k', x, c, [], hole), [])
+        return ((m, k', x, [], [], hole), c)
     ]
 
 typeAttrMarks :: Parser ([VK.TypeAttr], C)
@@ -902,8 +920,12 @@ unsafeTypeAttrMark =
     c <- keyword (VK.reifyUnsafeAttr attr)
     return (attr, c)
 
-ensureParamLinearity :: S.Set RawIdent -> [(Hint, RawIdent)] -> App ()
-ensureParamLinearity foundVarSet vs =
+ensureDistinctBinderNames :: [RawBinder a] -> App ()
+ensureDistinctBinderNames binders =
+  ensureDistinctNames S.empty $ map (\(m, _, x, _, _, _) -> (m, x)) binders
+
+ensureDistinctNames :: S.Set RawIdent -> [(Hint, RawIdent)] -> App ()
+ensureDistinctNames foundVarSet vs =
   case vs of
     [] ->
       return ()
@@ -911,7 +933,7 @@ ensureParamLinearity foundVarSet vs =
       | S.member name foundVarSet ->
           raiseError m $ "Found a non-linear occurrence of `" <> name <> "`."
       | otherwise ->
-          ensureParamLinearity (S.insert name foundVarSet) rest
+          ensureDistinctNames (S.insert name foundVarSet) rest
 
 parseDefInfoCod :: ArrowMode -> Handle -> Parser (Bool, C, (RT.RawType, C))
 parseDefInfoCod arrowMode h = do
@@ -1125,7 +1147,7 @@ rawTermMagicInspectType h m c = do
   rawTermMagicBase "inspect-type" $ do
     typeExpr <- rawType h
     c3 <- optional $ delimiter ","
-    return $ \_ c2 -> m :< RT.Magic c (RT.InspectType (c2, typeExpr) c3)
+    return $ \c1 c2 -> m :< RT.Magic c (RT.InspectType c1 (c2, typeExpr) c3)
 
 rawTermMagicEqType :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagicEqType h m c = do
@@ -1134,7 +1156,7 @@ rawTermMagicEqType h m c = do
     c3 <- delimiter ","
     typeExpr2 <- rawType h
     c4 <- optional $ delimiter ","
-    return $ \_ c2 -> m :< RT.Magic c (RT.EqType (c2, typeExpr1) (c3, typeExpr2) c4)
+    return $ \c1 c2 -> m :< RT.Magic c (RT.EqType c1 (c2, typeExpr1) (c3, typeExpr2) c4)
 
 rawTermMagicShowType :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagicShowType h m c = do
@@ -1321,7 +1343,7 @@ rawTermPatternKeyValuePair h = do
         ((mTo, to), c) <- rawTermPattern h
         return ((from, (mTo, cSource ++ c1 ++ c2, (to, isSourceArg))), c),
       do
-        return ((from, (mFrom, cSource ++ c1, (RP.Var VK.normal (Bare from), isSourceArg))), []) -- record rhyming
+        return ((from, (mFrom, cSource, (RP.Var VK.normal (Bare from), isSourceArg))), c1) -- record rhyming
     ]
 
 rawTermIf :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
@@ -1534,7 +1556,7 @@ preAscription h ((m, k, x), c1) = do
 preAscription' :: Handle -> ((Hint, VK.VarKind, T.Text), C) -> Parser (RawBinder RT.RawType, C)
 preAscription' h ((m, k, x), c) = do
   hole <- liftIO $ RT.createTypeHole (gensymHandle h) m
-  return ((m, k, x, c, [], hole), [])
+  return ((m, k, x, [], [], hole), c)
 
 binderOrType :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 binderOrType h admission = do

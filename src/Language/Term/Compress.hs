@@ -198,20 +198,14 @@ compressStmtKindTerm stmtKind =
   case stmtKind of
     Define ->
       Define
-    DestPassing ->
-      DestPassing
-    DestPassingInline ->
-      DestPassingInline
     Inline ->
       Inline
     Constant ->
       Constant
-    ConstantMeta ->
-      ConstantMeta
-    Macro ->
-      Macro
-    MacroInline ->
-      MacroInline
+    Template ->
+      Template
+    DefineMeta ->
+      DefineMeta
     Main t ->
       Main (compressType t)
     DataIntro name dataParams consImpParams consParams disc ->
@@ -222,8 +216,6 @@ compressStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    AliasOpaque ->
-      AliasOpaque
     Data name params consInfoList isNominal ->
       Data name (map compressBinder params) (map (second compressConsInfo) consInfoList) isNominal
 

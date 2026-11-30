@@ -3,7 +3,7 @@ import {
   core::int.io {print-int-line},
 }
 
-inline-meta _count<a>(xs: list(a)) -> int {
+define-meta _count<a>(xs: list(a)) -> int {
   match xs {
   | Nil =>
     0
@@ -12,11 +12,11 @@ inline-meta _count<a>(xs: list(a)) -> int {
   }
 }
 
-inline-meta _count-free<a>(c: 'a) -> int {
+define-meta _count-free<a>(c: 'a) -> int {
   _count(magic free-variables(c))
 }
 
-inline-meta _count-int-variables(xs: list(code-variable)) -> int {
+define-meta _count-int-variables(xs: list(code-variable)) -> int {
   match xs {
   | Nil =>
     0
@@ -73,7 +73,7 @@ define _with-int-variables(t: type, x: int, y: int) -> int {
   unquote {promote {_count-int-variables(magic free-variables(quote {add-int(_use-type(t, x), y)}))}}
 }
 
-inline-meta _is-int-variable(x: code-variable) -> int {
+define-meta _is-int-variable(x: code-variable) -> int {
   match x {
   | Code-Variable<a>(_, _) =>
     if magic eq-type(a, int) {
@@ -84,7 +84,7 @@ inline-meta _is-int-variable(x: code-variable) -> int {
   }
 }
 
-inline-meta _first-is-int(xs: list(code-variable)) -> int {
+define-meta _first-is-int(xs: list(code-variable)) -> int {
   match xs {
   | Nil =>
     0
@@ -93,7 +93,7 @@ inline-meta _first-is-int(xs: list(code-variable)) -> int {
   }
 }
 
-inline-meta _second-is-int(xs: list(code-variable)) -> int {
+define-meta _second-is-int(xs: list(code-variable)) -> int {
   match xs {
   | Cons(_, rest) =>
     _first-is-int(rest)

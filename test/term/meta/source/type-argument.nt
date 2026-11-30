@@ -1,24 +1,22 @@
 import {
   core::int.io {print-int-line},
+  core::list {length},
+  core::type-value {Algebraic, Opaque},
 }
 
-alias _wrapped(a) {
-  list(a)
-}
-
-inline-meta _is-list-of-int() -> 'int {
-  inline-meta probe<f: (type) -> type>() -> 'int {
+define-meta _is-list-of-int() -> 'int {
+  define-meta probe<f: (type) -> type>() -> 'int {
     if magic eq-type(f(int), list(int)) {
       quote {1}
     } else {
       quote {0}
     }
   };
-  probe<_wrapped>()
+  probe<list>()
 }
 
-inline-meta _local-meta-keys() -> 'int {
-  inline-meta sum(a: 'int, b: 'int) -> 'int {
+define-meta _local-meta-keys() -> 'int {
+  define-meta sum(a: 'int, b: 'int) -> 'int {
     quote {add-int(unquote {a}, unquote {b})}
   };
   define-meta one() -> 'int {
@@ -27,7 +25,104 @@ inline-meta _local-meta-keys() -> 'int {
   sum{b := one(), a := sum{a := one(), b := one()}}
 }
 
+template _duplicate<a>(!x: a) -> pair(a, a) {
+  Pair(x, x)
+}
+
+template _describe<a>() -> int {
+  unquote {
+    match magic inspect-type(a) {
+    | Opaque =>
+      quote {100}
+    | _ =>
+      quote {1}
+    }
+  }
+}
+
+template _count-down<a>(n: int) -> int {
+  if eq-int(n, 0) {
+    _describe<list(a)>()
+  } else {
+    _count-down<a>(sub-int(n, 1))
+  }
+}
+
+define _duplicate-generic<a>(x: a) -> pair(a, a) {
+  _duplicate(x)
+}
+
+define _describe-generic<a>(x: a) -> int {
+  let _ = x;
+  add-int(_describe<a>(), _count-down<a>(3))
+}
+
+define _describe-unpacked(t: type) -> int {
+  unpack-type b = t;
+  _describe<b>()
+}
+
+define _describe-default<a>(x: a)[tag: int := _describe<a>()] -> int {
+  let _ = x;
+  tag
+}
+
+inline _describe-default-inline<a>(x: a)[tag: int := _describe<a>()] -> int {
+  let _ = x;
+  tag
+}
+
+define-meta _describe-default-meta<a>(x: 'a)[tag: 'int := quote {_describe<a>()}] -> 'int {
+  quote {
+    let _ = unquote {x};
+    unquote {tag}
+  }
+}
+
+template _list-depth<a>() -> int {
+  unquote {
+    match magic inspect-type(a) {
+    | Algebraic(_, Cons(t, _), _) =>
+      unpack-type t = t;
+      quote {add-int(1, _list-depth<t>())}
+    | _ =>
+      quote {0}
+    }
+  }
+}
+
+trope _deep-bool {
+  template _list-depth<bool>() -> int {
+    100
+  }
+}
+
+template _origin-line<_>() -> int {
+  unquote {
+    let line = magic get-origin-line();
+    promote {line}
+  }
+}
+
 define report() -> unit {
   print-int-line(_is-list-of-int::());
   print-int-line(_local-meta-keys::());
+  let zs: list(int) = List::[1, 2, 3];
+  let Pair(xs, ys) = _duplicate-generic(zs);
+  let n on xs = length(xs);
+  let k on ys = length(ys);
+  let _ = xs;
+  let _ = ys;
+  print-int-line(add-int(n, k));
+  print-int-line(_describe-generic(True));
+  print-int-line(_describe-unpacked(pack-type {int}));
+  print-int-line(_describe-default(True));
+  print-int-line(_describe-default-inline(True));
+  print-int-line(_describe-default-meta::(True));
+  print-int-line(_list-depth<list(bool)>());
+  print-int-line({
+    invoke _deep-bool;
+    _list-depth<list(bool)>()
+  });
+  print-int-line(_origin-line<int>());
 }

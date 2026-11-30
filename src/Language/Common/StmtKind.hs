@@ -4,40 +4,37 @@ module Language.Common.StmtKind
     StmtKindTerm,
     StmtKindType,
     toOpacityTerm,
-    toOpacityType,
     toLowOpacityTerm,
     toLowOpacityType,
-    isMacroStmtKind,
-    isMetaOnlyStmtKind,
-    isInlineStmtKind,
-    isDestPassingStmtKind,
-    isOpaqueTypeStmtKind,
+    isDeferredStmtKind,
+    isEmittedStmtKind,
+    isMetaStmtKind,
+    keyword,
+    toNominalTag,
   )
 where
 
 import Binary.Derive (deriveBinary)
+import Data.Text qualified as T
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.IsNominal (IsNominal)
+import Language.Common.NominalTag qualified as NT
 import Language.Common.Opacity qualified as O
 
 data BaseStmtKindTerm name binder t
   = Define
-  | DestPassing
-  | DestPassingInline
   | Inline
   | Constant
-  | ConstantMeta
-  | Macro
-  | MacroInline
+  | Template
+  | DefineMeta
   | Main t
   | DataIntro name [binder] [binder] [binder] D.Discriminant
 
 data BaseStmtKindType binder
   = Alias
-  | AliasOpaque
   | Data DD.DefiniteDescription [binder] [DI.StmtConsInfo binder] IsNominal
 
 type StmtKindTerm a =
@@ -51,33 +48,17 @@ toOpacityTerm stmtKind =
   case stmtKind of
     Define ->
       O.Opaque
-    DestPassing ->
-      O.Opaque
-    DestPassingInline ->
-      O.Clear
     Inline ->
       O.Clear
     Constant ->
       O.Clear
-    ConstantMeta ->
+    Template ->
       O.Clear
-    Macro ->
-      O.Clear
-    MacroInline ->
+    DefineMeta ->
       O.Clear
     Main _ ->
       O.Opaque
     DataIntro {} ->
-      O.Clear
-
-toOpacityType :: BaseStmtKindType x -> O.Opacity
-toOpacityType stmtKind =
-  case stmtKind of
-    Alias ->
-      O.Clear
-    AliasOpaque ->
-      O.Opaque
-    Data {} ->
       O.Clear
 
 toLowOpacityTerm :: BaseStmtKindTerm name x t -> O.Opacity
@@ -85,19 +66,13 @@ toLowOpacityTerm stmtKind =
   case stmtKind of
     Define ->
       O.Opaque
-    DestPassing ->
-      O.Opaque
-    DestPassingInline ->
-      O.Opaque
     Inline ->
       O.Opaque
     Constant ->
       O.Opaque
-    ConstantMeta ->
+    Template ->
       O.Opaque
-    Macro ->
-      O.Opaque
-    MacroInline ->
+    DefineMeta ->
       O.Opaque
     Main _ ->
       O.Opaque
@@ -109,73 +84,65 @@ toLowOpacityType stmtKind =
   case stmtKind of
     Alias ->
       O.Clear
-    AliasOpaque ->
-      O.Opaque
     Data {} ->
       O.Opaque
 
-isMacroStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isMacroStmtKind stmtKind =
+isDeferredStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isDeferredStmtKind stmtKind =
   case stmtKind of
-    ConstantMeta ->
+    Template ->
       True
-    Macro ->
-      True
-    MacroInline ->
+    DefineMeta ->
       True
     _ ->
       False
 
-isMetaOnlyStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isMetaOnlyStmtKind stmtKind =
-  case stmtKind of
-    Macro ->
-      True
-    MacroInline ->
-      True
-    _ ->
-      False
-
-isInlineStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isInlineStmtKind stmtKind =
+isEmittedStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isEmittedStmtKind stmtKind =
   case stmtKind of
     Define ->
-      False
-    DestPassing ->
-      False
-    DestPassingInline ->
-      False
+      True
     Inline ->
-      False -- fixme: should be true
+      False
     Constant ->
       False
-    ConstantMeta ->
-      True
-    Macro ->
-      True
-    MacroInline ->
-      True
+    Template ->
+      False
+    DefineMeta ->
+      False
     Main _ ->
-      False
-    _ ->
-      False
-
-isDestPassingStmtKind :: BaseStmtKindTerm name binder t -> Bool
-isDestPassingStmtKind stmtKind =
-  case stmtKind of
-    DestPassing ->
       True
-    DestPassingInline ->
+    DataIntro {} ->
+      True
+
+isMetaStmtKind :: BaseStmtKindTerm name binder t -> Bool
+isMetaStmtKind stmtKind =
+  case stmtKind of
+    DefineMeta ->
       True
     _ ->
       False
 
-isOpaqueTypeStmtKind :: BaseStmtKindType binder -> Bool
-isOpaqueTypeStmtKind stmtKind =
+toNominalTag :: BaseStmtKindTerm name binder t -> Maybe NT.NominalTag
+toNominalTag stmtKind =
   case stmtKind of
-    AliasOpaque ->
-      True
-    _ ->
-      False
+    Define ->
+      Just NT.Define
+    Inline ->
+      Just NT.Inline
+    Constant ->
+      Just NT.Constant
+    Template ->
+      Just NT.Template
+    DefineMeta ->
+      Just NT.DefineMeta
+    Main _ ->
+      Just NT.Define
+    DataIntro {} ->
+      Nothing
+
+keyword :: BaseStmtKindTerm name binder t -> T.Text
+keyword =
+  maybe "define" NT.nominalTagToText . toNominalTag
 
 deriveBinary [''BaseStmtKindTerm, ''BaseStmtKindType]

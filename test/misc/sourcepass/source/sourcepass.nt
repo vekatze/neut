@@ -205,6 +205,33 @@ define drop-then-read-boxed-label() -> int {
   boxed-label-length(Boxed(Named(*from-text("a"), *from-text("")), ~Named(*from-text(""), *from-text("bbbb"))))
 }
 
+data shape-pair {
+| ShapePair(+shape, +shape)
+}
+
+data tag {
+| Tag(int, int)
+| NoTag
+}
+
+define measure(s: shape) -> int {
+  match s {
+  | Circle(r) =>
+    r
+  | Rect(w, h) =>
+    mul-int(w, h)
+  }
+}
+
+define match-shape-pair(x: shape-pair, t: tag) -> int {
+  match x, t {
+  | ShapePair(+Circle(1), +s), Tag(0, 7) =>
+    measure(s)
+  | _, _ =>
+    -1
+  }
+}
+
 define main() -> unit {
   print("use-area\n");
   print-int-line(use-area());
@@ -245,5 +272,9 @@ define main() -> unit {
   print("first-of\n");
   print-int-line(first-of(~Rect(2, 7), shape-area, shape-area));
   print("drop-then-read-boxed-label\n");
-  print-int-line(drop-then-read-boxed-label())
+  print-int-line(drop-then-read-boxed-label());
+  print("match-shape-pair\n");
+  print-int-line(match-shape-pair(ShapePair(~Circle(1), ~Rect(2, 3)), Tag(0, 7)));
+  print-int-line(match-shape-pair(ShapePair(~Circle(2), ~Rect(2, 3)), Tag(1, 7)));
+  print-int-line(match-shape-pair(ShapePair(~Circle(1), ~Rect(2, 3)), NoTag))
 }

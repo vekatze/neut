@@ -96,12 +96,10 @@ frameKindText frameKind =
       "define"
     TermTrace.InlineFrame ->
       "inline"
-    TermTrace.MacroFrame ->
+    TermTrace.TemplateFrame ->
+      "template"
+    TermTrace.DefineMetaFrame ->
       "define-meta"
-    TermTrace.MacroInlineFrame ->
-      "inline-meta"
-    TermTrace.ConstantMetaFrame ->
-      "constant-meta"
     TermTrace.DataIntroFrame ->
       "data-intro"
     TermTrace.DefaultValueFrame ->

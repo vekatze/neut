@@ -16,7 +16,9 @@ import Kernel.Common.Target
 import Language.Common.BaseName qualified as BN
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ModuleID qualified as MID
+import Language.Common.SourceLocator qualified as SL
 import Logger.Hint
+import Path
 
 newtype Handle = Handle
   { envHandle :: Env.Handle
@@ -52,16 +54,16 @@ raiseMissingEntryPoint m entryPointName = do
 checkIfEntryPointIsNecessary :: MainTarget -> Source -> Bool
 checkIfEntryPointIsNecessary target source = do
   case target of
-    Named {} -> do
-      isMainFile source
+    Named _ summary -> do
+      isEntryPointOf summary source
     Zen path _ -> do
       sourceFilePath source == path
 
-isMainFile :: Source -> Bool
-isMainFile source = do
+isEntryPointOf :: TargetSummary -> Source -> Bool
+isEntryPointOf summary source = do
   case moduleID $ sourceModule source of
     MID.Main -> do
-      let sourcePathList = getTargetPathList $ sourceModule source
-      sourceFilePath source `elem` sourcePathList
+      let entryPointPath = getSourceDir (sourceModule source) </> SL.reify (entryPoint summary)
+      sourceFilePath source == entryPointPath
     _ ->
       False

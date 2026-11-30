@@ -35,8 +35,8 @@ data Registration = Registration
     definitionEntries :: [(DD.DefiniteDescription, InlineHandle.DefInfo)],
     typeDefEntries :: [(DD.DefiniteDescription, TypeDef.TypeDefInfo)],
     dataInfoEntries :: [(DD.DefiniteDescription, DI.DataInfo (BinderF TM.Type))],
-    resourceEntries :: [(DD.DefiniteDescription, Resource.ResourceLayout)],
-    tropeEntries :: [(DD.DefiniteDescription, [Stmt.DefineMeta])],
+    resourceEntries :: [(DD.DefiniteDescription, Resource.ResourceInfo)],
+    tropeEntries :: [(DD.DefiniteDescription, [Stmt.TropeEntry])],
     weakTypeDefEntries :: [(DD.DefiniteDescription, WeakTypeDef.TypeDef)],
     weakDataInfoEntries :: [(DD.DefiniteDescription, DI.DataInfo (BinderF WT.WeakType))],
     foreignEntries :: [(DN.DeclarationName, F.ForeignSignature WT.WeakType)]

@@ -68,6 +68,10 @@ foreignRelDir :: Path Rel Dir
 foreignRelDir =
   $(mkRelDir "foreign")
 
+foreignInputRelFile :: Path Rel File
+foreignInputRelFile =
+  $(mkRelFile "foreign-input")
+
 allocatorRelDir :: Path Rel Dir
 allocatorRelDir =
   $(mkRelDir "allocator")
@@ -80,8 +84,8 @@ zenRelDir :: Path Rel Dir
 zenRelDir =
   $(mkRelDir "zen")
 
-defaultInlineLimit :: Int
-defaultInlineLimit =
+defaultReductionLimit :: Int
+defaultReductionLimit =
   1000000
 
 core :: T.Text

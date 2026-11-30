@@ -1,10 +1,12 @@
 module SyntaxTree.Series.ToDoc
   ( decode,
     decode',
+    decodeInHead,
     decodeHorizontallyIfPossible,
   )
 where
 
+import Data.Bifunctor (first)
 import Data.Text qualified as T
 import PrettyPrinter.Doc qualified as D
 import PrettyPrinter.Piece qualified as PI
@@ -13,8 +15,32 @@ import SyntaxTree.C.ToDoc qualified as C
 import SyntaxTree.Series
 
 decode :: Series D.Doc -> D.Doc
-decode = do
-  _decode False
+decode series =
+  if isPartOfHead series
+    then decodeInHead series
+    else _decode False series
+
+decodeInHead :: Series D.Doc -> D.Doc
+decodeInHead =
+  withoutBreakingByComments (_decode False)
+
+isPartOfHead :: Series a -> Bool
+isPartOfHead series =
+  case container series of
+    Nothing ->
+      True
+    Just Angle ->
+      True
+    Just Brace ->
+      False
+    Just _ ->
+      null (elems series)
+
+withoutBreakingByComments :: (Series D.Doc -> D.Doc) -> Series D.Doc -> D.Doc
+withoutBreakingByComments decoder series =
+  if hasOptionalSeparator series
+    then decoder series
+    else D.join [C.decodeHoisted (comments series), decoder (removeComments series)]
 
 _decode :: Bool -> Series D.Doc -> D.Doc
 _decode forceVertical series = do
@@ -24,7 +50,7 @@ _decode forceVertical series = do
     (Nothing, True) ->
       D.Nil
     (Nothing, _) -> do
-      let isVertical = forceVertical || hasOptionalSeparator series || hasComment series
+      let isVertical = forceVertical || hasOptionalSeparator series
       let arranger = if isVertical then PI.arrangeVertical else PI.arrange
       let intercalate =
             case sep of
@@ -104,9 +130,9 @@ commaSeq' elems isVertical trailingComment = do
         then
           [ PI.inject d,
             PI.inject $ D.text separator,
-            PI.inject $ C.asSuffix trailingComment
+            PI.inject $ C.decode trailingComment
           ]
-        else [PI.appendCommaIfVertical d, PI.inject $ C.asSuffix trailingComment]
+        else [PI.appendCommaIfVertical d, PI.inject $ C.decode trailingComment]
     d : rest -> do
       [PI.inject d, PI.delimiterLeftAligned $ D.text separator] ++ commaSeq' rest isVertical trailingComment
 
@@ -116,10 +142,10 @@ barSeq elems isVertical trailingComment = do
     [] ->
       if null trailingComment
         then [PI.inject D.Nil]
-        else [PI.inject $ D.join [D.text (T.replicate D.indent " "), C.decode trailingComment]]
+        else [PI.inject $ D.nest D.indent $ C.decode trailingComment]
     (c, d) : rest -> do
       let prefix = if isVertical then PI.inject $ D.text (getSeparator Bar <> " ") else PI.inject D.Nil
-      let headElem = [PI.inject $ C.asPrefix' c, prefix, PI.inject (D.nest D.indent d)]
+      let headElem = [PI.inject $ C.decode c, prefix, PI.inject (D.nest D.indent d)]
       let rest' = barSeq' rest trailingComment
       headElem ++ rest'
 
@@ -128,40 +154,43 @@ barSeq' elems trailingComment = do
   let separator = getSeparator Bar
   case elems of
     [] ->
-      [PI.inject $ D.nest D.indent $ C.asSuffix trailingComment]
+      [PI.inject $ D.nest D.indent $ C.decode trailingComment]
     (c, d) : rest -> do
-      [ PI.inject $ C.asClauseHeader c,
+      [ PI.inject $ decodeClauseHeader c,
         PI.delimiterBar $ D.text separator,
         PI.inject $ D.nest D.indent d
         ]
         ++ barSeq' rest trailingComment
+
+decodeClauseHeader :: C -> D.Doc
+decodeClauseHeader c =
+  if null c
+    then D.Nil
+    else D.nest D.indent $ D.join [D.line, C.decode c]
 
 decodePrefix :: Series a -> D.Doc
 decodePrefix series =
   case prefix series of
     Nothing ->
       D.Nil
-    Just (p, c) -> do
-      let p' = D.text p
-      if null c
-        then p'
-        else
-          D.join
-            [ p',
-              D.line,
-              C.decode c,
-              D.line
-            ]
+    Just (p, c) ->
+      D.join [C.decodeHoisted c, D.text p]
 
 decodeHorizontallyIfPossible :: Series D.Doc -> D.Doc
-decodeHorizontallyIfPossible series = do
+decodeHorizontallyIfPossible series =
+  if isPartOfHead series
+    then withoutBreakingByComments decodeHorizontallyIfPossible' series
+    else decodeHorizontallyIfPossible' series
+
+decodeHorizontallyIfPossible' :: Series D.Doc -> D.Doc
+decodeHorizontallyIfPossible' series = do
   case separator series of
     Comma
       | Just k <- container series,
         isHorizontalSeries series -> do
           let prefix' = decodePrefix series
           let (open, close) = getContainerPair k
-          let elems' = map snd $ elems series
+          let elems' = map (uncurry attachComment . first (map toLineComment)) $ elems series
           PI.arrange
             [ PI.inject prefix',
               PI.inject $ D.text open,
@@ -169,32 +198,19 @@ decodeHorizontallyIfPossible series = do
               PI.inject $ D.text close
             ]
     _ ->
-      decode series
+      _decode False series
 
 isHorizontalSeries :: Series D.Doc -> Bool
 isHorizontalSeries series = do
-  null (trailingComment series) && isHorizontalSeries' (elems series) && not (hasOptionalSeparator series)
+  null (trailingComment series)
+    && all (\(c, d) -> null c || D.isMulti [d]) (elems series)
+    && isHorizontalSeries' (map snd $ elems series)
+    && not (hasOptionalSeparator series)
 
 -- [single, ..., single, multi, .., multi] <=> True
-isHorizontalSeries' :: [(C, D.Doc)] -> Bool
-isHorizontalSeries' elems =
-  case elems of
-    [] ->
-      True
-    (c, d) : rest -> do
-      let isMulti = not (null c) || D.isMulti [d]
-      if isMulti
-        then isHorizontalSeries'' rest
-        else isHorizontalSeries' rest
-
-isHorizontalSeries'' :: [(C, D.Doc)] -> Bool
-isHorizontalSeries'' elems =
-  case elems of
-    [] ->
-      True
-    (c, d) : rest -> do
-      let isMulti = not (null c) || D.isMulti [d]
-      isMulti && isHorizontalSeries'' rest
+isHorizontalSeries' :: [D.Doc] -> Bool
+isHorizontalSeries' docs =
+  all (\d -> D.isMulti [d]) $ dropWhile (\d -> not (D.isMulti [d])) docs
 
 commaSeqHorizontal :: [D.Doc] -> [PI.Piece]
 commaSeqHorizontal elems =
@@ -208,4 +224,4 @@ commaSeqHorizontal elems =
 
 attachComment :: C -> D.Doc -> D.Doc
 attachComment c doc =
-  D.join [C.asPrefix c, doc]
+  D.join [C.decode c, doc]

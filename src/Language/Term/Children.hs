@@ -1,11 +1,14 @@
 module Language.Term.Children
   ( termChildren,
     decisionTreeTerms,
+    globalNames,
   )
 where
 
+import Control.Comonad.Cofree
 import Data.Foldable (toList)
 import Language.Common.DecisionTree qualified as DT
+import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Term qualified as TM
 
 termChildren :: TM.TermF TM.Term -> [TM.Term]
@@ -47,6 +50,14 @@ termChildren node = do
       []
     TM.Magic _ magic ->
       toList magic
+
+globalNames :: TM.Term -> [DD.DefiniteDescription]
+globalNames (_ :< node) =
+  case node of
+    TM.VarGlobal _ dd ->
+      [dd]
+    _ ->
+      concatMap globalNames $ termChildren node
 
 decisionTreeTerms :: DT.DecisionTree t TM.Term -> [TM.Term]
 decisionTreeTerms tree = do

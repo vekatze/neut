@@ -455,6 +455,31 @@ define print-pair-int-int(x: pair(int, int)) -> unit {
   print-int-line(right)
 }
 
+data triple-int {
+| Triple-Int(int, int, int)
+}
+
+constant expanded-in-constant: int {
+  inline make-triple(x: int) ->> triple-int {
+    Triple-Int(x, x, x)
+  };
+  let Triple-Int(a, _, _) = make-triple@(42);
+  a
+}
+
+constant counted-in-constant: int {
+  inline count(n: int) ->> triple-int {
+    if eq-int(n, 0) {
+      Triple-Int(0, 0, 0)
+    } else {
+      let Triple-Int(a, b, c) = count@(sub-int(n, 1));
+      Triple-Int(add-int(a, 1), b, c)
+    }
+  };
+  let Triple-Int(a, _, _) = count@(3);
+  a
+}
+
 define main() -> unit {
   let !xs123 = Cons(1, Cons(2, Cons(3, Nil)));
   let !xs1234 = Cons(1, Cons(2, Cons(3, Cons(4, Nil))));
@@ -534,5 +559,8 @@ define main() -> unit {
   print("read-words-after-dps-in-branch\n");
   print-int-line(use-read-words-after-dps-in-branch(2));
   print-int-line(use-read-words-after-dps-in-branch(0));
-  print-int-line(use-read-words-after-dps-in-branch(1000))
+  print-int-line(use-read-words-after-dps-in-branch(1000));
+  print("term-level-inline-dps-in-constant\n");
+  print-int-line(expanded-in-constant);
+  print-int-line(counted-in-constant)
 }

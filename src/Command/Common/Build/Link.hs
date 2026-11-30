@@ -13,7 +13,6 @@ import Data.Maybe
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Kernel.Common.Allocator (Allocator (Mimalloc), allocatorLinkOption, mimallocArchive)
-import Kernel.Common.Artifact qualified as A
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.Path qualified as Path
@@ -51,12 +50,11 @@ link ::
   MainTarget ->
   Bool ->
   Bool ->
-  A.ArtifactTime ->
   [(Module, Foreign)] ->
   [T.Text] ->
   [Source.Source] ->
   App ()
-link h target shouldSkipLink didPerformForeignCompilation artifactTime moduleForeignList transitiveLinkOption sourceList = do
+link h target shouldSkipLink didPerformForeignCompilation moduleForeignList transitiveLinkOption sourceList = do
   if shouldSkipLink
     then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (--skip-link was specified)"
     else do
@@ -65,11 +63,20 @@ link h target shouldSkipLink didPerformForeignCompilation artifactTime moduleFor
       linkResponseFilePath <- Path.getLinkResponseFilePath (pathHandle h) target
       previousLinkResponse <- readLinkResponse linkResponseFilePath
       executablePath <- Path.getExecutableOutputPath (pathHandle h) target
-      isExecutableAvailable <- doesFileExist executablePath
-      let freshExecutableAvailable = isJust (A.objectTime artifactTime) && isExecutableAvailable
+      freshExecutableAvailable <- isNewerThanAll executablePath objects
       if not didPerformForeignCompilation && freshExecutableAvailable && previousLinkResponse == Just linkResponse
         then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (the executable is fresh)"
         else link' h target linkResponseFilePath linkResponse (length objects)
+
+isNewerThanAll :: Path Abs File -> [Path Abs File] -> App Bool
+isNewerThanAll executablePath objects = do
+  isExecutableAvailable <- doesFileExist executablePath
+  if not isExecutableAvailable
+    then return False
+    else do
+      executableTime <- getModificationTime executablePath
+      objectTimeList <- mapM getModificationTime objects
+      return $ all (<= executableTime) objectTimeList
 
 getObjectList :: Handle -> MainTarget -> [(Module, Foreign)] -> [Source.Source] -> App [Path Abs File]
 getObjectList h target moduleForeignList sourceList = do

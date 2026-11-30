@@ -18,11 +18,46 @@ define depth(n: int) ->> ?int {
   }
 }
 
+data chain {
+| Last
+| Link(int, chain)
+}
+
+data inline-chain {
+| InlineLast
+| InlineLink(+chain, inline-chain)
+}
+
+define build-chain(n: int, acc: chain) -> chain {
+  if eq-int(n, 0) {
+    acc
+  } else {
+    build-chain(sub-int(n, 1), Link(n, acc))
+  }
+}
+
+define build-inline-chain(n: int, acc: inline-chain) -> inline-chain {
+  if eq-int(n, 0) {
+    acc
+  } else {
+    build-inline-chain(sub-int(n, 1), InlineLink(~Link(n, Last), acc))
+  }
+}
+
+define discard-long-chains(n: int) -> int {
+  let xs = build-chain(n, Last);
+  let _ = xs;
+  let ys = build-inline-chain(n, InlineLast);
+  let _ = ys;
+  n
+}
+
 define main() -> unit {
   match depth@(6000) {
   | Right(k) =>
     print-int-line(k)
   | Left(_) =>
     print-int-line(-1)
-  }
+  };
+  print-int-line(discard-long-chains(3000000))
 }

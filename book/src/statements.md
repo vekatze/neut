@@ -7,15 +7,14 @@
 - [namespace](#namespace)
 - [define](#define)
 - [inline](#inline)
-- [define-meta](#define-meta)
+- [template](#template)
 - [trope](#trope)
-- [inline-meta](#inline-meta)
+- [define-meta](#define-meta)
 - [constant](#constant)
-- [constant-meta](#constant-meta)
 - [data](#data)
 - [alias](#alias)
-- [alias-opaque](#alias-opaque)
 - [resource](#resource)
+- [resource-actual](#resource-actual)
 - [rule-right](#rule-right)
 - [rule-left](#rule-left)
 - [nominal](#nominal)
@@ -301,6 +300,8 @@ define use-func-with-implicit-arg() -> int {
 }
 ```
 
+The implicit, ordinary, and default parameters of a function must have distinct names.
+
 A function with the same name can't be defined in the same file.
 
 Statements are order-sensitive as in F#. Thus, the following code results in an error:
@@ -439,76 +440,104 @@ define use-inline-foo() -> int {
 
 As with `define`, you can also place a default-parameter list in `[]` between the ordinary parameter list and the arrow.
 
-## `define-meta`
-
-`define-meta` defines a top-level meta function. It should look like the following:
+An `inline` function must be applied to its arguments:
 
 ```neut
-define-meta make-pair<a, b>(x: 'a, y: 'b) -> 'pair(a, b) {
-  quote {
-    let x = unquote {x};
-    let y = unquote {y};
-    Pair(x, y)
+define apply(f: (int, int) -> int) -> int {
+  f(1, 2)
+}
+
+define sample-1() -> int {
+  // OK: `foo` is applied to `1` and `2`
+  foo(1, 2)
+}
+
+define sample-2() -> int {
+  // OK: `exact foo` expands to `(a, b) => {foo(a, b)}`
+  apply(exact foo)
+}
+
+define sample-3() -> int {
+  let f = foo; // Error
+  apply(foo)   // Error
+}
+```
+
+## `template`
+
+`template` defines a function that is specialized at compile time. It should look like the following:
+
+```neut
+template type-name<a>() -> text {
+  unquote {
+    promote {magic show-type(a)}
   }
 }
-```
 
-`define-meta` starts at stage 1. When evaluating a call to `define-meta`, the compiler first specializes the definition to its implicit arguments and memoizes the result. This memoization is performed on a per-file basis. This allows `define-meta` to generate recursive code.
-
-Unlike `define`, `define-meta` can't have default parameters, since a call is memoized by its implicit arguments alone. Wrap it in an `inline-meta` when a default is needed.
-
-Every explicit parameter of `define-meta` must have a type of the form `'a`:
-
-```neut
-// valid
-define-meta eq-data<a>(x: 'a, y: 'a) -> 'bool {
-  ..
-}
-
-// invalid
-define-meta bad<a>(x: int) -> 'int {
-  ..
+define int-type-name() -> text {
+  type-name<int64>()
 }
 ```
+
+`template` starts at stage 0.
+
+When evaluating a call to `template`, the compiler first specializes the definition to its implicit arguments and memoizes the result, called an instance. The specialized body is reduced as the body of a `define`.
+
+The memo key consists of:
+
+- the implicit arguments,
+- the kinds of the type variables in the implicit arguments,
+- the attributes of the type variables in the implicit arguments, and
+- the enabled trope entries, in order.
+
+Within a top-level statement, applications share an instance if they have the same memo key. Here, the type variables in the implicit arguments are compared up to renaming.
+
+A template supports default parameters and calling conventions in the same way as `define`.
+
+As with `inline`, a template name can only be used as the head of an application. You can use [`exact`](./terms.md#exact-e) to wrap a template in a function value.
 
 ## `trope`
 
-`trope` defines custom specializations of top-level `define-meta` functions. It should look like the following:
+`trope` defines custom instances of top-level templates. It should look like the following:
 
 ```neut
+template describe<a>(_: a) -> unit {
+  print("<value>")
+}
+
 trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit {
-    quote {print("<bool>")}
+  template describe<bool>(_: bool) -> unit {
+    print("<bool>")
   }
 
-  define-meta describe<int>(x: 'int) -> 'unit {
-    quote {print("<int>")}
+  template describe<int>(_: int) -> unit {
+    print("<int>")
   }
 }
 ```
 
-Each entry must target a top-level `define-meta` function, and its implicit arguments must be written explicitly. The target function must not have default parameters. The body of each entry starts at stage 1, as with ordinary `define-meta`.
+Write the template's implicit arguments in `<...>`. Each entry uses the signature of the template specialized to those arguments.
 
-When a `trope` is enabled, its entries are available as pre-registered memoized specializations.
+Write default parameters without their values, as in `[width: int]`.
 
-Entries in a `trope` are ordered. If multiple entries match the same meta function and implicit arguments, the later entry is used.
+Within [`invoke`](./terms.md#invoke), the compiler uses an entry when the template and its implicit arguments match. If several entries in the same trope match, the last one is used.
 
-## `inline-meta`
+## `define-meta`
 
-`inline-meta` defines an inline meta function. It should look like the following:
+`define-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
-inline-meta duplicate(x: 'int) -> 'pair(int, int) {
+define-meta duplicate(x: 'int) -> 'pair(int, int) {
   quote {
     let y = unquote {x};
     Pair(y, y)
   }
 }
+
+define use-duplicate() -> pair(int, int) {
+  duplicate::(10)
+}
 ```
-
-`inline-meta` is the same as `inline` except that the body starts at stage 1, not 0.
-
-It also supports the same default-parameter syntax as `define` and `inline`.
 
 ## `constant`
 
@@ -537,57 +566,6 @@ The compiler tries to reduce the body of a `constant` into a value at compile ti
 constant bar: int {
   print("hello");
   123
-}
-```
-
-## `constant-meta`
-
-`constant-meta` defines a top-level meta constant. It should look like the following:
-
-```neut
-constant-meta foo: 'int {
-  quote {10}
-}
-
-constant-meta bar<a>: 'int {
-  quote {20}
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo);
-  print-int-line(bar<int>)
-}
-```
-
-`constant-meta` is the following syntax sugar:
-
-```neut
-constant-meta foo: 'int {
-  quote {10}
-}
-
-constant-meta bar<a>: 'int {
-  quote {20}
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo);
-  print-int-line(bar<int>)
-}
-
-↓
-
-inline-meta foo(): 'int {
-  quote {10}
-}
-
-inline-meta bar<a>(): 'int {
-  quote {20}
-}
-
-define use-meta-constants() -> unit {
-  print-int-line(foo::());
-  print-int-line(bar::<int>())
 }
 ```
 
@@ -685,6 +663,8 @@ In this pattern, `t` names `bool` and `a` names the hidden type of `value`. The 
 
 Constructor type variables can carry attributes, as in `| Held<actual a>(value: a)`.
 
+Within a constructor declaration, the data type parameters, constructor type variables, and fields must have distinct names.
+
 For an ADT to be [actual](./terms.md#lift), every constructor type variable must be declared `actual`.
 
 ### Memory Representation
@@ -772,6 +752,16 @@ Since `point` has a single constructor, the internal representation of `Point(10
 ```
 
 rather than the `(0, 10, 20)` we would get if a discriminant were stored.
+
+If the constructor has only one field, the compiler uses the representation of the field itself. For example, consider the following code:
+
+```neut
+data identifier {
+| Ident(int)
+}
+```
+
+Here, `handle` has the same representation as `int`.
 
 #### Storing Fields Inline
 
@@ -869,23 +859,19 @@ define use-my-type(xs: &mylist(int), y: my-type) -> my-type {
 }
 ```
 
-## `alias-opaque`
-
-`alias-opaque` defines an opaque type alias. It should look like the following:
+An alias must be applied to all of its parameters. For example, consider the following code:
 
 ```neut
-alias-opaque vector(_: type) {
-  _vector-internal
+data wrap(f: (type) -> type) {
+| Wrap(f(int))
 }
 
-alias-opaque my-type {
-  either(int, bool)
+define use-wrap(_: wrap(list)) -> unit {
+  Unit
 }
 ```
 
-`alias-opaque` can be used when you want to expose a type constructor while hiding its actual body.
-
-The compiler doesn't unfold the body, even in the file that defines it. A type defined by `alias-opaque` therefore isn't [actual](./terms.md#lift), even when its body is.
+The code above typechecks, but replacing `list` with `mylist` results in an error since `mylist` is an alias.
 
 ## `resource`
 
@@ -947,7 +933,13 @@ A value of type `boxed-int` prints `"discarded!\n"` when the value is discarded.
 
 `resource` can be used to define low-level types like arrays.
 
-You can find an example usage of `resource` in the `binary.nt` in the [core library](https://github.com/vekatze/neut-core/blob/main/source/binary.nt).
+A type defined by `resource` isn't [actual](./terms.md#lift).
+
+## `resource-actual`
+
+`resource-actual` is the same as `resource` except that a type defined by this statement is treated as [actual](./terms.md#lift).
+
+See [`binary.nt`](https://github.com/vekatze/neut-core/blob/main/source/binary.nt) in the core library for an example.
 
 ## `rule-right`
 
@@ -1104,18 +1096,16 @@ push-back(push-back(push-back(make(3), a), b), c)
 ```neut
 nominal {
   define is-odd(x: int) -> bool,
-  inline twice(x: int) -> int,
-  constant answer: int,
+  define scale(x: int)[factor: int] -> int,
+  template describe<a>(x: a) -> unit,
   define-meta emit(x: 'int) -> 'int,
-  constant-meta limit: 'int,
-  alias number,
-  alias-opaque handle(a),
   data stream(a: type),
   resource buffer,
+  resource-actual bytes,
 }
 ```
 
-An entry is written like the header of the corresponding statement, without its body. A `data` entry declares only the type; its constructors become available at the real definition.
+An entry is written like the header of the corresponding statement, without its body. Write default parameters without their values, as in `[factor: int]`.
 
 Nominal definitions can be used to achieve mutual recursion:
 
@@ -1149,17 +1139,11 @@ If a nominal definition isn't followed by a corresponding real definition, the c
 The following kinds of top-level items can be declared in `nominal`:
 
 - `define`
-- `inline`
-- `constant`
+- `template`
 - `define-meta`
-- `inline-meta`
-- `constant-meta`
-- `alias`
-- `alias-opaque`
 - `data`
 - `resource`
-
-Default parameters can't be used in `nominal`.
+- `resource-actual`
 
 ## `foreign`
 
@@ -1308,13 +1292,15 @@ int64_t my_app_add_const(int64_t x);
 int64_t y = my_app_add_const(7); // 107
 ```
 
-Each entry names a function defined in the same file, optionally followed by `as` and its external name. Without `as`, the name of the function is used.
+Each entry names a `define` in the current file, optionally followed by `as` and an external name. Without `as`, the name of the function is used.
 
 Every external name in `expose` must satisfy the following:
 
-- The name is unique within the target, including its dependencies
-- The name isn't the entry point of the target (`main`, or `__main_argc_argv` on wasm32)
+- The name is unique among `expose` entries in the target and its dependencies
 - The name doesn't start with `llvm.`
+- The name isn't the target's entry point (`main`, or `__main_argc_argv` on wasm32)
+- The name isn't used by an allocator function
+- The name isn't declared by `foreign` in the target or its dependencies
 
 The compiler emits a wrapper with the C calling convention for each entry. On native targets, the external name becomes a public symbol. On wasm targets, it also becomes a wasm export.
 
@@ -1323,3 +1309,5 @@ An exposed function must have a signature that a [foreign](#foreign) entry can d
 - the type is of the form `(x1: a1, ..., xn: an) -> b`
 - every input type compiles to one of `int32`, `int64`, `float32`, `float64`, or `pointer`
 - the output type compiles to one of `int32`, `int64`, `float32`, `float64`, `pointer`, or `void`
+
+An exposed function cannot have implicit or default parameters, or use source-passing or destination-passing style.

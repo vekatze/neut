@@ -23,7 +23,7 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Gensym.Handle qualified as Gensym
-import Kernel.Common.Const (defaultInlineLimit)
+import Kernel.Common.Const (defaultReductionLimit)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Data qualified as Data
@@ -35,8 +35,9 @@ import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Type qualified as Type
+import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
-import Kernel.Common.Module (Module (moduleInlineLimit))
+import Kernel.Common.Module (Module (moduleReductionLimit))
 import Kernel.Common.Source
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
@@ -53,6 +54,7 @@ import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.Term.Inline qualified as Inline
 import Language.Term.Inline.Env qualified as InlineEnv
@@ -90,13 +92,14 @@ data Handle = Handle
     weakTypeHandle :: WeakType.Handle,
     optDataHandle :: OptimizableData.Handle,
     currentSource :: Source,
+    currentGlobalLocator :: SGL.StrictGlobalLocator,
     cacheTimeStamp :: UTCTime,
-    inlineLimit :: Int,
+    reductionLimit :: Int,
     currentStep :: Int,
     varEnv :: BoundVarEnv,
     typeAliases :: IntMap.IntMap WT.WeakType,
-    specializationTable :: IORef InlineHandle.SpecializationTable,
-    pendingSpecializationDefs :: IORef [Stmt.Stmt],
+    instanceTable :: IORef InlineHandle.InstanceTable,
+    pendingInstanceDefs :: IORef [Stmt.Stmt],
     attributedTypeVars :: IORef (IntMap.IntMap (S.Set VK.TypeAttr)),
     typeObligations :: IORef [TypeObligation],
     embeddingDefs :: IORef (S.Set DD.DefiniteDescription),
@@ -111,6 +114,7 @@ data ObligationSite
   | Destination
   | Instantiation
   | LiftTarget
+  | PromoteTarget
   | InlineField
 
 data TypeObligation
@@ -122,26 +126,27 @@ new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..
   localLogsHandle <- LocalLogs.new
   let substHandle = Subst.new gensymHandle
   let termSubstHandle = TmSubst.new gensymHandle
-  let inlineLimit = fromMaybe defaultInlineLimit $ moduleInlineLimit (sourceModule currentSource)
+  let reductionLimit = fromMaybe defaultReductionLimit $ moduleReductionLimit (sourceModule currentSource)
   constraintHandle <- Constraint.new
   holeHandle <- Hole.new
   weakTypeHandle <- WeakType.new
   let varEnv = []
   let typeAliases = IntMap.empty
   let currentStep = 0
-  specializationTable <- newIORef mempty
-  pendingSpecializationDefs <- newIORef []
+  instanceTable <- newIORef mempty
+  pendingInstanceDefs <- newIORef []
   attributedTypeVars <- newIORef IntMap.empty
   typeObligations <- newIORef []
   embeddingDefs <- newIORef S.empty
   let currentDefinition = Nothing
+  let currentGlobalLocator = Locator.getCurrentGlobalLocator locatorHandle
   return $ Handle {..}
 
 ensureUnfoldingBudget :: Handle -> Hint -> Int -> App ()
 ensureUnfoldingBudget h m budget =
   when (budget <= 0) $
     raiseError m $
-      "Exceeded max recursion depth of " <> T.pack (show (inlineLimit h)) <> " while reducing a type"
+      "Exceeded the reduction limit of " <> T.pack (show (reductionLimit h))
 
 fillType :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillType h sub t = do
@@ -154,6 +159,7 @@ inline h m =
 inlineEnv :: Handle -> IO InlineEnv.Env
 inlineEnv h = do
   dmap <- Definition.get' (defHandle h)
+  declaredExpandedSet <- Definition.getDeclaredExpandedSet (defHandle h)
   typeDefMap <- TypeDef.get' (typeDefHandle h)
   tropeMap <- Trope.get (tropeHandle h)
   let mainModule = Env.getMainModule (envHandle h)
@@ -161,14 +167,16 @@ inlineEnv h = do
     InlineEnv.Env
       { InlineEnv.gensymHandle = gensymHandle h,
         InlineEnv.dmap = dmap,
+        InlineEnv.declaredExpandedSet = declaredExpandedSet,
         InlineEnv.typeDefMap = typeDefMap,
         InlineEnv.tropeMap = tropeMap,
         InlineEnv.tagHandle = tagHandle h,
         InlineEnv.dataHandle = dataHandle h,
         InlineEnv.optDataHandle = optDataHandle h,
-        InlineEnv.inlineLimit = inlineLimit h,
-        InlineEnv.specializationTable = specializationTable h,
-        InlineEnv.pendingSpecializationDefs = pendingSpecializationDefs h,
+        InlineEnv.reductionLimit = reductionLimit h,
+        InlineEnv.instanceTable = instanceTable h,
+        InlineEnv.pendingInstanceDefs = pendingInstanceDefs h,
+        InlineEnv.instanceOwner = currentGlobalLocator h,
         InlineEnv.mainModule = mainModule,
         InlineEnv.modulePathMap = modulePathMap h,
         InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h)
@@ -178,8 +186,7 @@ inlineDefinition :: Handle -> Hint -> Bool -> [BinderF TM.Type] -> TM.Term -> Ap
 inlineDefinition h m traceEnabled params e = do
   env <- liftIO $ inlineEnv h
   inlineHandle <- liftIO $ Inline.new env m traceEnabled
-  let localTypeEnv = TM.insTypeEnv params (InlineHandle.localTypeEnv inlineHandle)
-  Inline.inline (inlineHandle {InlineHandle.localTypeEnv}) e
+  Inline.inline (Inline.withBinders params inlineHandle) e
 
 inlineBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type)
 inlineBinder h (m, k, x, t) = do

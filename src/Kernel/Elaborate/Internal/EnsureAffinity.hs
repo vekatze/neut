@@ -172,7 +172,7 @@ analyze h term = do
           (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
           cs3 <- concat <$> mapM (analyze h'') ds
           cs4 <- analyzeType h'' codType
-          let piKind = if isDestPassing then PK.DestPass False else PK.normal
+          let piKind = PK.makeFunctionKind False isDestPassing
           let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
           liftIO $ insertRelevantVar x h''
           cs5 <- analyze (extendHandle (mx, VK.normal, x, piType) h'') e
@@ -340,9 +340,9 @@ analyzeType h ty =
       css <- mapM (analyzeType h) args
       return $ cs0 ++ concat css
     _ :< TM.Pi _ impParams expParams defaultParams t -> do
-      (cs1, h') <- analyzeTypeBinder h (impParams ++ expParams ++ defaultParams)
-      cs2 <- analyzeType h' t
-      return $ cs1 ++ cs2
+      (cs1, h') <- analyzeTypeBinder h impParams
+      css <- mapM (analyzeType h') $ map getBinderType (expParams ++ defaultParams) ++ [t]
+      return $ cs1 ++ concat css
     _ :< TM.Data _ _ es -> do
       css <- mapM (analyzeType $ deactivateExpCheck h) es
       return $ concat css

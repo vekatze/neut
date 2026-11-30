@@ -26,14 +26,16 @@ module SyntaxTree.Series
     appendLeftBiased,
     catMaybes,
     compressEither,
+    comments,
     hasComment,
+    removeComments,
     SyntaxTree.Series.filter,
   )
 where
 
 import Data.Bifunctor
+import Data.Either (isLeft)
 import Data.List (partition, sortBy)
-import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import SyntaxTree.C (C, Comment (..), CommentType (..), toLineComment)
 
@@ -328,13 +330,17 @@ appendLeftBiased series1 series2 = do
     }
 
 catMaybes :: Series (Maybe a) -> Series a
-catMaybes series = do
-  series {elems = mapMaybe distributeMaybe $ elems series}
+catMaybes =
+  compressEither . fmap (maybe (Left []) Right)
 
 compressEither :: Series (Either C a) -> Series a
 compressEither series = do
-  let (trail, elems') = compressEither' [] $ elems series
-  series {elems = elems', trailingComment = trail ++ trailingComment series}
+  let (cs, xs) = unzip $ elems series
+  let followsDropped = False : map isLeft xs
+  let detach isDetached c = if isDetached then map toLineComment c else c
+  let commentList = zipWith detach followsDropped $ cs ++ [trailingComment series]
+  let (trail, elems') = compressEither' [] $ zip commentList xs
+  series {elems = elems', trailingComment = trail ++ concat (drop (length xs) commentList)}
 
 compressEither' :: C -> [(C, Either C a)] -> (C, [(C, a)])
 compressEither' c xs =
@@ -344,28 +350,23 @@ compressEither' c xs =
     (c1, y) : rest ->
       case y of
         Left c2 ->
-          compressEither' (c ++ c1 ++ c2) rest
+          compressEither' (c ++ c1 ++ map toLineComment c2) rest
         Right e -> do
           let (trail, rest') = compressEither' [] rest
           (trail, (c ++ c1, e) : rest')
 
 filter :: (a -> Bool) -> Series a -> Series a
-filter p series = do
-  series {elems = Prelude.filter (\(_, a) -> p a) $ elems series}
-
-distributeMaybe :: (a, Maybe b) -> Maybe (a, b)
-distributeMaybe (a, mb) =
-  case mb of
-    Just b ->
-      Just (a, b)
-    Nothing ->
-      Nothing
+filter p =
+  compressEither . fmap (\a -> if p a then Right a else Left [])
 
 comments :: Series a -> C
-comments series = do
-  let c = concatMap fst $ elems series
-  trailingComment series ++ c
+comments series =
+  concatMap fst (elems series) ++ trailingComment series
 
 hasComment :: Series a -> Bool
 hasComment series = do
   not $ null $ comments series
+
+removeComments :: Series a -> Series a
+removeComments series =
+  series {elems = map (\(_, x) -> ([], x)) $ elems series, trailingComment = []}

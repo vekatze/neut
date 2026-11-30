@@ -1,6 +1,7 @@
 module Command.Archive.PackageVersion.PackageVersion
   ( PackageVersion,
     reflect,
+    readComponents,
     reify,
     isValidNewVersion,
     getAntecedents,
@@ -30,11 +31,14 @@ type MinorVersion =
 
 reflect :: T.Text -> Maybe PackageVersion
 reflect releaseName = do
-  let componentTextList = T.splitOn verSep releaseName
-  componentList <- mapM readDecimal componentTextList
+  componentList <- readComponents releaseName
   let (zeroList, versionList) = span (== 0) componentList
   (majorVersion, minorVersionList) <- List.uncons versionList
   return (length zeroList, (majorVersion, minorVersionList))
+
+readComponents :: T.Text -> Maybe [Integer]
+readComponents releaseName =
+  mapM readDecimal $ T.splitOn verSep releaseName
 
 reify :: PackageVersion -> T.Text
 reify version = do

@@ -1,29 +1,26 @@
 module Language.Common.NominalTag
   ( NominalTag (..),
     nominalTagToText,
-    sameNominalKind,
     isTermTag,
-    isMacroTag,
-    isDestPassingTag,
+    isExpandedTag,
+    getHeadOnlyKind,
+    isTemplateTag,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
+import Language.Common.HeadOnlyKind qualified as HOK
 
 data NominalTag
   = Define
-  | DestPassing
-  | DestPassingInline
   | Inline
   | Constant
-  | ConstantMeta
-  | Macro
-  | MacroInline
-  | Alias
-  | AliasOpaque
+  | Template
+  | DefineMeta
   | Data
   | Resource
+  | ResourceActual
   deriving (Eq, Ord, Show)
 
 nominalTagToText :: NominalTag -> T.Text
@@ -31,79 +28,69 @@ nominalTagToText tag =
   case tag of
     Define ->
       "define"
-    DestPassing ->
-      "define"
-    DestPassingInline ->
-      "inline"
     Inline ->
       "inline"
     Constant ->
       "constant"
-    ConstantMeta ->
-      "constant-meta"
-    Macro ->
+    Template ->
+      "template"
+    DefineMeta ->
       "define-meta"
-    MacroInline ->
-      "inline-meta"
-    Alias ->
-      "alias"
-    AliasOpaque ->
-      "alias-opaque"
     Data ->
       "data"
     Resource ->
       "resource"
-
-sameNominalKind :: NominalTag -> NominalTag -> Bool
-sameNominalKind tag1 tag2 =
-  nominalTagToText tag1 == nominalTagToText tag2
+    ResourceActual ->
+      "resource-actual"
 
 isTermTag :: NominalTag -> Bool
 isTermTag tag =
   case tag of
     Define ->
       True
-    DestPassing ->
-      True
-    DestPassingInline ->
-      True
     Inline ->
       True
     Constant ->
       True
-    ConstantMeta ->
+    Template ->
       True
-    Macro ->
+    DefineMeta ->
       True
-    MacroInline ->
-      True
-    Alias ->
-      False
-    AliasOpaque ->
-      False
     Data ->
       False
     Resource ->
       False
-
-isMacroTag :: NominalTag -> Bool
-isMacroTag tag =
-  case tag of
-    Macro ->
-      True
-    MacroInline ->
-      True
-    ConstantMeta ->
+    ResourceActual ->
       False
+
+isExpandedTag :: NominalTag -> Bool
+isExpandedTag tag =
+  case tag of
+    Inline ->
+      True
+    Constant ->
+      True
+    Template ->
+      True
+    DefineMeta ->
+      True
     _ ->
       False
 
-isDestPassingTag :: NominalTag -> Bool
-isDestPassingTag tag =
+getHeadOnlyKind :: NominalTag -> Maybe HOK.HeadOnlyKind
+getHeadOnlyKind tag =
   case tag of
-    DestPassing ->
-      True
-    DestPassingInline ->
+    Inline ->
+      Just HOK.Inline
+    Template ->
+      Just HOK.Template
+    _ ->
+      Nothing
+
+isTemplateTag :: NominalTag -> Bool
+isTemplateTag tag =
+  case tag of
+    Template ->
       True
     _ ->
       False

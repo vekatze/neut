@@ -26,35 +26,37 @@ constant default-probe-string: &string {
   "probe-default"
 }
 
-define-meta announce<a>(_: 'a) -> '&string {
-  quote {default-announce-string}
+template announce<a>(_: a) -> &string {
+  default-announce-string
 }
 
-define-meta describe<a>(_: 'a) -> '&string {
-  quote {default-describe-string}
+template describe<a>(_: a) -> &string {
+  default-describe-string
 }
 
-define-meta stamp<a>() -> '&string {
-  let _ = magic show-type(a);
-  quote {default-stamp-string}
+template stamp<a>() -> &string {
+  unquote {
+    let _ = magic show-type(a);
+    quote {default-stamp-string}
+  }
 }
 
-define-meta combine<a, b>(_: 'a, _: 'b) -> '&string {
-  quote {default-combine-string}
+template combine<a, b>(_: a, _: b) -> &string {
+  default-combine-string
 }
 
-define-meta chain<a>(_: 'a) -> '&string {
-  quote {default-chain-string}
+template chain<a>(_: a) -> &string {
+  default-chain-string
 }
 
-define-meta cascade<a>(_: 'a) -> '&string {
-  quote {default-cascade-string}
+template cascade<a>(_: a) -> &string {
+  default-cascade-string
 }
 
-define-meta probe<a>(_: 'a) -> '&string {
-  quote {default-probe-string}
+template probe<a>(_: a) -> &string {
+  default-probe-string
 }
 
-define-meta relay<a>(x: 'a) -> '&string {
+template relay<a>(x: a) -> &string {
   describe(x)
 }

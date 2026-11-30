@@ -66,6 +66,19 @@ define yo(x: top(int)) -> unit {
   Unit
 }
 
+data twice(f: (type) -> type) {
+| Twice(f(f(int)))
+}
+
+data ignore(_: (type) -> type) {
+| Ignore(int)
+}
+
+define discard-applied-to-list<h: ((type) -> type) -> type>(x: h(list)) -> unit {
+  let _ = x;
+  Unit
+}
+
 nominal {
   data bar,
 }
@@ -89,5 +102,7 @@ define buz(c: &config) -> &string {
 }
 
 define main() -> unit {
+  discard-applied-to-list<twice>(Twice(Cons(Cons(1, Nil), Nil)));
+  discard-applied-to-list<ignore>(Ignore(1));
   Unit
 }

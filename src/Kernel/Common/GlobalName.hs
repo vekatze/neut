@@ -3,8 +3,6 @@ module Kernel.Common.GlobalName
     getIsConstLike,
     isNullary,
     disableConstLikeFlag,
-    isMetaConstant,
-    toMetaFunction,
   )
 where
 
@@ -22,7 +20,7 @@ import Logger.Hint
 
 data GlobalName
   = TopLevelFuncTerm Arity IsConstLike IsDestPassing
-  | TopLevelMetaTerm Arity IsConstLike
+  | TopLevelMetaTerm Arity
   | TopLevelFuncType Arity IsConstLike Bool
   | PrimType PT.PrimType
   | PrimOp PrimOp
@@ -36,8 +34,6 @@ getIsConstLike :: GlobalName -> IsConstLike
 getIsConstLike gn =
   case gn of
     TopLevelFuncTerm _ isConstLike _ ->
-      isConstLike
-    TopLevelMetaTerm _ isConstLike ->
       isConstLike
     TopLevelFuncType _ isConstLike _ ->
       isConstLike
@@ -55,7 +51,7 @@ isNullary gn =
   case gn of
     TopLevelFuncTerm arity _ _ ->
       arity == fromInt 0
-    TopLevelMetaTerm arity _ ->
+    TopLevelMetaTerm arity ->
       arity == fromInt 0
     TopLevelFuncType arity _ _ ->
       arity == fromInt 0
@@ -79,8 +75,6 @@ disableConstLikeFlag gn =
   case gn of
     TopLevelFuncTerm arity _ isDestPassing ->
       TopLevelFuncTerm arity False isDestPassing
-    TopLevelMetaTerm arity _ ->
-      TopLevelMetaTerm arity False
     TopLevelFuncType arity _ isMacro ->
       TopLevelFuncType arity False isMacro
     Data arity consInfo _ ->
@@ -89,21 +83,5 @@ disableConstLikeFlag gn =
       DataIntro dataArity consImpParamNames consArity discriminant False sourceFlags
     Trope ->
       Trope
-    _ ->
-      gn
-
-isMetaConstant :: GlobalName -> Bool
-isMetaConstant gn =
-  case gn of
-    TopLevelMetaTerm _ True ->
-      True
-    _ ->
-      False
-
-toMetaFunction :: GlobalName -> GlobalName
-toMetaFunction gn =
-  case gn of
-    TopLevelMetaTerm arity True ->
-      TopLevelMetaTerm arity False
     _ ->
       gn

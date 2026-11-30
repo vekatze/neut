@@ -1,0 +1,7 @@
+import {
+  this::specialization {tag},
+}
+
+define get-second() -> int {
+  tag(add-int(1, 0))
+}

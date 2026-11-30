@@ -16,7 +16,7 @@ where
 import App.App (App)
 import App.Run (raiseError)
 import Control.Comonad.Cofree
-import Control.Monad (forM, when)
+import Control.Monad (forM)
 import Control.Monad.IO.Class
 import Data.IORef (readIORef)
 import Data.IntMap qualified as IntMap
@@ -58,10 +58,12 @@ import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
 import Language.Term.Inline.Handle
+import Language.Term.NormalizeNames (normalizeNames)
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
 import Language.Term.TraceID (noTrace)
+import Language.Term.TraceSites qualified as TraceSites
 import Language.Term.Weaken (weakenType)
 import Language.WeakTerm.ToText (toTextType)
 import Logger.Hint (Hint (..), showFilePosRelative)
@@ -132,6 +134,8 @@ evaluateInspectType h m moduleID typeExpr = do
       returnTypeValueIntValue m moduleID TypeValue.Pointer
     _ :< TM.PrimType PT.Rune ->
       returnTypeValueIntValue m moduleID TypeValue.Rune
+    _ :< TM.Void ->
+      returnTypeValueIntValue m moduleID TypeValue.Void
     _ :< TM.Resource name _ -> do
       let binarySGL = SGL.new moduleID SL.binaryLocator
       let binaryDD = DD.newByGlobalLocator binarySGL BN.binary
@@ -142,12 +146,8 @@ evaluateInspectType h m moduleID typeExpr = do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
     _ :< TM.TVarGlobal _ _ -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ :< TM.TyApp (_ :< TM.TVarGlobal _ _) _ -> do
+    _ :< TM.TyApp {} -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ -> do
-      reportMacroError h m $
-        "inspect-type: unable to determine type value for this type expression. Got: "
-          <> toTextType (weakenType typeExpr)
 
 evaluateEqType :: Hint -> MID.ModuleID -> TM.Type -> TM.Type -> App TM.Term
 evaluateEqType m moduleID typeExpr1 typeExpr2 = do
@@ -452,7 +452,7 @@ constructIntTerm m value = do
 
 evaluateShowType :: Hint -> TM.Type -> App TM.Term
 evaluateShowType m typeExpr = do
-  let typeText = toTextType $ weakenType typeExpr
+  let typeText = toTextType $ weakenType $ normalizeNames typeExpr
   return $ m :< TM.Prim (PV.Text typeText)
 
 evaluateTextCons :: Handle -> Hint -> TM.Term -> TM.Term -> App TM.Term
@@ -647,45 +647,39 @@ evaluateCompileError h m msg = do
 
 evaluateGetOriginFileName :: Handle -> Hint -> App TM.Term
 evaluateGetOriginFileName h m = do
-  origin <- getOriginHint h m "get-origin-file-name"
+  origin <- liftIO $ getOriginHint h m
   return $ m :< TM.Prim (PV.Text (T.pack $ metaFileName origin))
 
 evaluateGetOriginLine :: Handle -> Hint -> App TM.Term
 evaluateGetOriginLine h m = do
-  origin <- getOriginHint h m "get-origin-line"
+  origin <- liftIO $ getOriginHint h m
   let (line, _) = metaLocation origin
   return $ constructIntTerm m line
 
 evaluateGetOriginColumn :: Handle -> Hint -> App TM.Term
 evaluateGetOriginColumn h m = do
-  origin <- getOriginHint h m "get-origin-column"
+  origin <- liftIO $ getOriginHint h m
   let (_, column) = metaLocation origin
   return $ constructIntTerm m column
 
-getOriginHint :: Handle -> Hint -> T.Text -> App Hint
-getOriginHint h m magicName = do
-  when (insideDefineMeta h) $ do
-    reportDefineMetaError h m $ magicName <> " cannot be used while evaluating define-meta"
-  stack <- liftIO $ getMacroCallStack h
-  case reverse stack of
+getOriginHint :: Handle -> Hint -> IO Hint
+getOriginHint h m = do
+  stack <- getMacroCallStack h
+  case reverse (takeWhile (not . isInstanceFrame) stack) of
     (_, _, origin) : _ ->
       return origin
     [] ->
       return m
 
+isInstanceFrame :: (DD.DefiniteDescription, DefKind, Hint) -> Bool
+isInstanceFrame (_, defKind, _) =
+  defKind == Template
+
 reportMacroError :: Handle -> Hint -> T.Text -> App a
-reportMacroError =
-  reportMacroError' False
-
-reportDefineMetaError :: Handle -> Hint -> T.Text -> App a
-reportDefineMetaError =
-  reportMacroError' True
-
-reportMacroError' :: Bool -> Handle -> Hint -> T.Text -> App a
-reportMacroError' highlightDefineMeta h m message = do
+reportMacroError h m message = do
   ms <- liftIO $ getMacroCallStack h
   let moduleDir = T.pack $ toFilePath $ Module.getModuleRootDir $ Module.extractModule (mainModule h)
-  let trace = formatMacroTrace highlightDefineMeta moduleDir ms
+  let trace = formatMacroTrace moduleDir ms
   let hints = map (\(_, _, hint) -> hint) ms
   let hintStack = NE.reverse $ m :| hints
   raiseError (NE.head hintStack) $ message <> "\n\n" <> trace
@@ -695,23 +689,17 @@ getMacroCallStack h = do
   let Handle {macroCallStack} = h
   readIORef macroCallStack
 
-formatMacroTrace :: Bool -> T.Text -> [(DD.DefiniteDescription, DefKind, Hint)] -> T.Text
-formatMacroTrace highlightDefineMeta moduleDir stack =
+formatMacroTrace :: T.Text -> [(DD.DefiniteDescription, DefKind, Hint)] -> T.Text
+formatMacroTrace moduleDir stack =
   case reverse stack of
     [] ->
       ""
     frame : rest -> do
-      let firstLine = "    " <> formatMacroFrame highlightDefineMeta moduleDir frame
-      let restLines = map (\frame' -> "  → " <> formatMacroFrame highlightDefineMeta moduleDir frame') rest
+      let firstLine = "    " <> formatMacroFrame moduleDir frame
+      let restLines = map (\frame' -> "  → " <> formatMacroFrame moduleDir frame') rest
       let allLines = firstLine : restLines
       "Trace:\n" <> T.intercalate "\n" allLines
 
-formatMacroFrame :: Bool -> T.Text -> (DD.DefiniteDescription, DefKind, Hint) -> T.Text
-formatMacroFrame highlightDefineMeta moduleDir (dd, defKind, m) = do
-  let base = DD.localLocator dd <> " (" <> showFilePosRelative moduleDir m <> ")"
-  case defKind of
-    Macro
-      | highlightDefineMeta ->
-          base <> " [define-meta]"
-    _ ->
-      base
+formatMacroFrame :: T.Text -> (DD.DefiniteDescription, DefKind, Hint) -> T.Text
+formatMacroFrame moduleDir (dd, _, m) =
+  TraceSites.sourceLevelName dd <> " (" <> showFilePosRelative moduleDir m <> ")"

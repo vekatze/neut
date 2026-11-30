@@ -2,6 +2,7 @@ module Language.Term.Inline
   ( new,
     inline,
     inlineType,
+    withBinders,
   )
 where
 
@@ -11,14 +12,19 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.IO.Class
 import Data.Bitraversable (bimapM)
+import Data.Containers.ListUtils (nubOrd)
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
-import Data.Maybe (fromMaybe, isJust)
+import Data.List (find)
+import Data.Map.Strict qualified as OrdMap
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
+import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Arity qualified as Arity
@@ -35,16 +41,20 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
+import Language.Common.IsDestPassing (IsDestPassing)
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.Opacity qualified as O
+import Language.Common.PiKind qualified as PK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
+import Language.Term.Children (globalNames)
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
+import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
 import Language.Term.Inline.ConstantFold qualified as ConstantFold
 import Language.Term.Inline.Env qualified as Env
 import Language.Term.Inline.Handle
@@ -56,20 +66,20 @@ import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceID
 import Language.Term.TraceSites qualified as TraceSites
+import Language.Term.TypeKey (makeClosedTypeKey, makeTypeKeys)
 import Logger.Hint
 
 new :: Env.Env -> Hint -> Bool -> IO Handle
 new env location traceEnabled = do
   let Env.Env {..} = env
   let substHandle = Subst.new gensymHandle
+  let definitions = Definitions {dmap, declaredExpandedSet}
   currentStepRef <- liftIO $ newIORef 0
   macroCallStack <- liftIO $ newIORef []
-  localMetaDefMap <- liftIO $ newIORef Map.empty
-  let initialStage = 0
-  let currentStage = initialStage
-  let insideDefineMeta = False
-  let localMetaMemo = []
-  let activeDefineMetaList = []
+  localTemplateMap <- liftIO $ newIORef Map.empty
+  let currentStage = 0
+  let isBuildingCode = False
+  let activeTropeEntries = IntMap.empty
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
   let nextPendingSerial = 0
@@ -77,11 +87,12 @@ new env location traceEnabled = do
   usedPendingSerialRef <- liftIO $ newIORef maxBound
   emittedBinders <- liftIO $ newIORef IntSet.empty
   let localTypeEnv = IntMap.empty
+  let localTypeAttrs = IntMap.empty
   return $ Handle {..}
 
-getTropeDepth :: Handle -> TropeDepth
-getTropeDepth h =
-  length $ activeDefineMetaList h
+getActiveTropeEntryList :: Handle -> [Stmt.TropeEntry]
+getActiveTropeEntryList h =
+  IntMap.findWithDefault [] (currentStage h) (activeTropeEntries h)
 
 withoutPending :: Handle -> Handle
 withoutPending h =
@@ -110,9 +121,8 @@ withoutPendingTypes xs h =
   h {pendingTypes = foldr (IntMap.delete . Ident.toInt) (pendingTypes h) xs}
 
 withNormalized :: [(Ident, Normal)] -> Handle -> Handle
-withNormalized xes h = do
-  let tropeDepth = getTropeDepth h
-  withPendingTerms [(Ident.toInt x, Normalized tropeDepth e) | (x, e) <- xes] h
+withNormalized xes =
+  withPendingTerms [(Ident.toInt x, Normalized e) | (x, e) <- xes]
 
 withSelfValue :: LK.LamKindF a -> TM.Term -> Handle -> Handle
 withSelfValue lamKind self h =
@@ -125,6 +135,19 @@ withSelfValue lamKind self h =
 data ParameterSource
   = GivenArgument Normal
   | DefaultValue TM.Term
+
+makeParameters ::
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  [TM.Type] ->
+  [Normal] ->
+  [Maybe TM.Term] ->
+  (Subst.TypeSubst, [(BinderF TM.Type, ParameterSource)])
+makeParameters impParams expParams defaultParams impArgs expArgs defaultArgs = do
+  let subType = Subst.makeTypeSubst (map getBinderIdent impParams) impArgs
+  let givenParams = zip expParams (map GivenArgument expArgs)
+  (subType, givenParams ++ zipWith toDefaultParameter defaultParams defaultArgs)
 
 toDefaultParameter :: (BinderF TM.Type, TM.Term) -> Maybe TM.Term -> (BinderF TM.Type, ParameterSource)
 toDefaultParameter (binder, defaultValue) override =
@@ -142,26 +165,6 @@ isTakenFromDefinition (_, source) =
     DefaultValue _ ->
       True
 
-hasNonValueSource :: [(a, ParameterSource)] -> Bool
-hasNonValueSource params =
-  not $ all (\(_, source) -> isValueSource source) params
-
-isValueSource :: ParameterSource -> Bool
-isValueSource source =
-  case source of
-    GivenArgument e ->
-      isNormalValue e
-    DefaultValue e ->
-      TM.isValue e
-
-getGivenTerm :: (a, ParameterSource) -> Maybe TM.Term
-getGivenTerm (_, source) =
-  case source of
-    GivenArgument e ->
-      Just $ normalTerm e
-    DefaultValue _ ->
-      Nothing
-
 withTypeValues :: [(Ident, TM.Type)] -> Handle -> Handle
 withTypeValues xts =
   withPendingTypes [(Ident.toInt x, Subst.TypeValue t) | (x, t) <- xts]
@@ -170,23 +173,27 @@ withTypeSubst :: Subst.TypeSubst -> Handle -> Handle
 withTypeSubst sub =
   withPendingTypes (IntMap.toList sub)
 
-enterBinder :: Handle -> Ident -> App (Ident, Handle)
-enterBinder h x = do
+enterBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)
+enterBinder h (m, k, x, t) = do
   renaming <- liftIO $ getBinderRenaming h x
   case renaming of
     Just x' ->
-      return (x', withPendingTerms [(Ident.toInt x, RenamedTerm x')] h)
+      return $ recordBinder (m, k, x', t) $ withPendingTerms [(Ident.toInt x, RenamedTerm x')] h
     Nothing ->
-      return (x, withoutPendingTerms [x] h)
+      return $ recordBinder (m, k, x, t) $ withoutPendingTerms [x] h
 
-enterTypeBinder :: Handle -> Ident -> App (Ident, Handle)
-enterTypeBinder h x = do
+enterTypeBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)
+enterTypeBinder h (m, k, x, t) = do
   renaming <- liftIO $ getBinderRenaming h x
   case renaming of
     Just x' ->
-      return (x', withPendingTypes [(Ident.toInt x, Subst.TypeRenaming x')] h)
+      return $ recordBinder (m, k, x', t) $ withPendingTypes [(Ident.toInt x, Subst.TypeRenaming x')] h
     Nothing ->
-      return (x, withoutPendingTypes [x] h)
+      return $ recordBinder (m, k, x, t) $ withoutPendingTypes [x] h
+
+recordBinder :: BinderF TM.Type -> Handle -> (BinderF TM.Type, Handle)
+recordBinder binder h =
+  (binder, withBinders [binder] h)
 
 getBinderRenaming :: Handle -> Ident -> IO (Maybe Ident)
 getBinderRenaming h x = do
@@ -200,15 +207,15 @@ getBinderRenaming h x = do
       modifyIORef' (emittedBinders h) (IntSet.insert (Ident.toInt x))
       return Nothing
 
-enterBinders :: Handle -> [Ident] -> App ([Ident], Handle)
-enterBinders h xs =
-  case xs of
+enterBinders :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
+enterBinders h binders =
+  case binders of
     [] ->
       return ([], h)
-    x : rest -> do
-      (x', h') <- enterBinder h x
+    binder : rest -> do
+      (binder', h') <- enterBinder h binder
       (rest', h'') <- enterBinders h' rest
-      return (x' : rest', h'')
+      return (binder' : rest', h'')
 
 withPendingTerms :: [(Int, PendingTerm)] -> Handle -> Handle
 withPendingTerms entries h = do
@@ -238,11 +245,8 @@ lookupPendingTerm h m x =
     Just (Pending {pendingSerial, pendingEntry}) -> do
       liftIO $ recordPendingUse h pendingSerial
       case pendingEntry of
-        Normalized tropeDepth e
-          | tropeDepth == getTropeDepth h ->
-              return $ Just e
-          | otherwise ->
-              Just <$> inlineNormal (withoutPending h) (normalTerm e)
+        Normalized e ->
+          return $ Just e
         RenamedTerm x' ->
           return $ Just $ asValue $ m :< TM.Var x'
 
@@ -262,7 +266,7 @@ lookupPendingType h m x =
 toTermSubstEntry :: PendingTerm -> Subst.TermEntry
 toTermSubstEntry entry =
   case entry of
-    Normalized _ e ->
+    Normalized e ->
       Subst.TermValue (normalTerm e)
     RenamedTerm x' ->
       Subst.TermRenaming x'
@@ -362,24 +366,29 @@ inlineType h t = do
   inlineType' h t
 
 incrementStep :: Handle -> IO ()
-incrementStep h = do
+incrementStep h =
+  chargeSteps h 1
+
+chargeSteps :: Handle -> Int -> IO ()
+chargeSteps h cost = do
   let Handle {currentStepRef} = h
-  modifyIORef' currentStepRef (+ 1)
+  modifyIORef' currentStepRef (+ cost)
 
-isActive :: Handle -> Bool
-isActive h =
-  currentStage h >= initialStage h
-
-enterOpaqueDefineMetaBody :: Handle -> Handle
-enterOpaqueDefineMetaBody h =
-  withoutPending $ h {currentStage = 1, initialStage = 1, insideDefineMeta = True, traceEnabled = False}
+enterInstanceBody :: Handle -> Handle
+enterInstanceBody h =
+  withoutPending $
+    h
+      { currentStage = 0,
+        activeTropeEntries = IntMap.singleton 0 (getActiveTropeEntryList h),
+        traceEnabled = False
+      }
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
-  let Handle {inlineLimit, currentStepRef, location} = h
+  let Handle {reductionLimit, currentStepRef, location} = h
   currentStep <- liftIO $ readIORef currentStepRef
-  when (inlineLimit < currentStep) $ do
-    raiseError location $ "Exceeded max recursion depth of " <> T.pack (show inlineLimit)
+  when (reductionLimit < currentStep) $ do
+    raiseError location $ "Exceeded the reduction limit of " <> T.pack (show reductionLimit)
 
 inline' :: Handle -> TM.Term -> App TM.Term
 inline' h e =
@@ -394,22 +403,24 @@ inlineNormal h term = do
       fromMaybe (asValue rawTerm) <$> lookupPendingTerm h m x
     _ :< TM.VarGlobal {} ->
       return $ asValue rawTerm
-    m :< TM.PiIntro attr@(AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
-      ((lamKind', impParams', expParams', defaultParams', e'), isAltered) <- trackAlteration h $ do
-        (impParams', hImp) <- inlineTypeParams h impParams
-        (expParams', hExp) <- inlineTermBinders hImp expParams
-        (defaultParams', hDefault) <- inlineLetSeq hExp defaultParams
-        (lamKindSelf, hSelf) <- enterSelf hDefault lamKind
-        let hBody = withBinders (impParams' ++ expParams' ++ map fst defaultParams') hSelf
-        e' <- if currentStage h >= 1 then liftIO (applyPending hBody e) else inline' hBody e
-        lamKind' <- traverse (inlineType' hDefault) lamKindSelf
-        return (lamKind', impParams', expParams', defaultParams', e')
-      identity <-
-        if isAltered
-          then liftIO $ Gensym.newCount (gensymHandle h)
-          else return $ AttrL.identity attr
-      let attr' = AttrL.Attr {lamKind = lamKind', identity}
-      return $ asValue $ m :< TM.PiIntro attr' impParams' expParams' defaultParams' e'
+    m :< TM.PiIntro attr@(AttrL.Attr {lamKind}) impParams expParams defaultParams e
+      | Just _ <- getTemplateSelf lamKind ->
+          asValue <$> liftIO (applyPending h rawTerm)
+      | otherwise -> do
+          ((lamKind', impParams', expParams', defaultParams', e'), isAltered) <- trackAlteration h $ do
+            (impParams', hImp) <- inlineTypeParams h impParams
+            (expParams', hExp) <- inlineTermBinders hImp expParams
+            (defaultParams', hDefault) <- inlineLetSeq hExp defaultParams
+            lamKindInlined <- traverse (inlineType' hDefault) lamKind
+            (lamKind', hBody) <- enterSelf hDefault impParams' expParams' defaultParams' lamKindInlined
+            e' <- if currentStage h >= 1 then liftIO (applyPending hBody e) else inline' hBody e
+            return (lamKind', impParams', expParams', defaultParams', e')
+          identity <-
+            if isAltered
+              then liftIO $ Gensym.newCount (gensymHandle h)
+              else return $ AttrL.identity attr
+          let attr' = AttrL.Attr {lamKind = lamKind', identity}
+          return $ asValue $ m :< TM.PiIntro attr' impParams' expParams' defaultParams' e'
     m :< TM.PiElim callTraceID conv e impArgs expArgs defaultArgs -> do
       conv' <- CC.traverseTypes (inlineType' h) conv
       e' <- inline' h e
@@ -417,93 +428,77 @@ inlineNormal h term = do
       expArgsNormal <- mapM (inlineNormal h) expArgs
       let expArgs' = map normalTerm expArgsNormal
       defaultArgs' <- mapM (traverse (inline' h)) defaultArgs
-      let Handle {dmap} = h
-      localDefMap <- liftIO $ readIORef (localMetaDefMap h)
+      let Handle {definitions = Definitions {dmap, declaredExpandedSet}} = h
+      localTemplates <- liftIO $ readIORef (localTemplateMap h)
       let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
+      let instantiate mUse = instantiateTemplate h m mUse callTraceID conv' impArgs' expArgsNormal defaultArgs'
+      let lookupTemplate dd = do
+            case Map.lookup dd dmap of
+              Just defInfo
+                | defKind defInfo == Template ->
+                    Just $ templateFromDefInfo dd defInfo
+              _ ->
+                Map.lookup dd localTemplates
       let reduceApplication mDefaultCallee impParams expParams defaultParams canReduce reduce =
             if length impParams /= length impArgs'
               || length expParams /= length expArgs'
               || length defaultParams /= length defaultArgs'
               then registerResidual h residual
               else do
-                let subType = Subst.makeTypeSubst (map getBinderIdent impParams) impArgs'
+                let (subType, params) = makeParameters impParams expParams defaultParams impArgs' expArgsNormal defaultArgs'
                 let defaultFrameCtx = (\dd -> (dd, m, callTraceID)) <$> mDefaultCallee
-                let givenParams = zip expParams (map GivenArgument expArgsNormal)
-                let defaultParams' = zipWith toDefaultParameter defaultParams defaultArgs'
-                let params = givenParams ++ defaultParams'
                 if CC.isNoetic conv' || not canReduce
                   then
-                    if not (any isTakenFromDefinition defaultParams')
-                      || (hasNonValueSource params && not (isActive h))
+                    if not (any isTakenFromDefinition params)
                       then registerResidual h residual
                       else do
                         bindParameters h subType defaultFrameCtx params $ \values _ -> do
                           let (expValues, defaultValues) = splitAt (length expArgs') (map normalTerm values)
                           registerResidual h $
                             m :< TM.PiElim callTraceID conv' e' impArgs' expValues (map Just defaultValues)
-                  else reduce subType defaultFrameCtx params
-      case e' of
-        (_ :< TM.PiIntro attr@(AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body) -> do
-          let canReduce = isLocalDefineMeta lamKind || canReduceByLamKind lamKind
-          reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params ->
-            if isLocalDefineMeta lamKind
-              then do
-                case mapM getGivenTerm params of
-                  Just args -> do
-                    (g, defInfo) <- registerLocalMeta h m identity attr impParams expParams defaultParams body
-                    let DefInfo {defBody, codType} = defInfo
-                    asNormal <$> specializeLocalMeta h m g subType impArgs' (map fst params) defBody codType args
-                  Nothing ->
-                    registerResidual h residual
-              else do
-                if hasNonValueSource params && not (isActive h)
-                  then registerResidual h residual
                   else do
-                    let paramIds = map (\((_, _, x, _), _) -> x) params
-                    bindParameters h subType Nothing params $ \values letBinders -> do
-                      let hExpansion =
-                            withBinders letBinders $
-                              withNormalized (zip paramIds values) $
-                                withSelfValue lamKind e' $
-                                  withTypeSubst subType $
-                                    withoutPending h
-                      expand hExpansion body
+                    liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
+                    detectPossibleInfiniteLoop h
+                    reduce subType defaultFrameCtx params
+      case e' of
+        (_ :< TM.PiIntro (AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body)
+          | Just self <- getTemplateSelf lamKind ->
+              if isBuildingCode h
+                then registerResidual h residual
+                else do
+                  template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
+                  instantiate m template
+          | otherwise -> do
+              let canReduce = canReduceByLamKind lamKind
+              reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
+                let paramIds = map (\((_, _, x, _), _) -> x) params
+                bindParameters h subType Nothing params $ \values letBinders -> do
+                  let hExpansion =
+                        withBinders letBinders $
+                          withNormalized (zip paramIds values) $
+                            withSelfValue lamKind e' $
+                              withTypeSubst subType $
+                                withoutPending h
+                  expand hExpansion body
         (mUse :< TM.VarGlobal _ dd)
+          | Just template <- lookupTemplate dd ->
+              if isBuildingCode h
+                then registerResidual h residual
+                else instantiate mUse template
           | Just defInfo <- Map.lookup dd dmap -> do
-              let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType, defKind, traceSiteIDs} = defInfo
+              let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
               let canReduce = canInlineDefKind defKind
-              reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params ->
-                case defKind of
-                  Macro -> do
-                    case mapM getGivenTerm params of
-                      Just args -> do
-                        Normal {normalTerm = _ :< tracedCall} <- registerResidual h residual
-                        let specializedCallTraceID = TraceSites.traceIDOf tracedCall
-                        asNormal <$> specializeMacro h m mUse specializedCallTraceID dd defKind subType impArgs' (map fst params) defBody codType args
-                      Nothing ->
-                        registerResidual h residual
-                  _ -> do
-                    let tracer = if isMacroDef defKind then withMacroHint h dd defKind m else id
-                    if hasNonValueSource params && not (isActive h)
-                      then registerResidual h residual
-                      else do
-                        remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
-                        let hBody = instantiating remapTrace h
-                        let paramIds = map (\((_, _, x, _), _) -> x) params
-                        tracer $ bindParameters h subType defaultFrameCtx params $ \values letBinders -> do
-                          let hExpansion =
-                                withBinders letBinders $
-                                  withNormalized (zip paramIds values) $
-                                    withTypeSubst subType hBody
-                          expand hExpansion defBody
-          | Just defInfo <- Map.lookup dd localDefMap -> do
-              let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType} = defInfo
-              reduceApplication Nothing defImpParams defExpParams defDefaultParams True $ \subType _ params ->
-                case mapM getGivenTerm params of
-                  Just args ->
-                    asNormal <$> specializeLocalMeta h m dd subType impArgs' (map fst params) defBody codType args
-                  Nothing ->
-                    registerResidual h residual
+              reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
+                let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
+                remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
+                let hBody = instantiating remapTrace h
+                let paramIds = map (\((_, _, x, _), _) -> x) params
+                tracer $ bindParameters h subType defaultFrameCtx params $ \values letBinders -> do
+                  let hExpansion =
+                        withBinders letBinders $
+                          withNormalized (zip paramIds values) $
+                            withTypeSubst subType hBody
+                  expand hExpansion defBody
         (_ :< TM.Prim (PV.Op op))
           | CC.isNormal conv' -> do
               case ConstantFold.evaluatePrimOp m op expArgs' of
@@ -511,6 +506,10 @@ inlineNormal h term = do
                   return $ asNormal result
                 Nothing ->
                   registerResidual h residual
+        (mUse :< TM.VarGlobal _ dd)
+          | HS.member dd declaredExpandedSet ->
+              raiseError mUse $
+                "`" <> ModulePath.renderDD (modulePathMap h) dd <> "` cannot be evaluated before its definition"
         _ ->
           registerResidual h residual
     m :< TM.DataIntro attr consName dataArgs consImpArgs consArgs -> do
@@ -526,7 +525,7 @@ inlineNormal h term = do
       reduceDataElim h m traceID isNoetic (zip3 os es' ts') decisionTree
     m :< TM.BoxIntro traceID letSeq e -> do
       (letSeq', hLet) <- inlineLetSeq h letSeq
-      e' <- inline' (withBinders (map fst letSeq') hLet) e
+      e' <- inline' hLet e
       registerResidual h $ m :< TM.BoxIntro traceID letSeq' e'
     m :< TM.BoxIntroLift t e -> do
       t' <- inlineType' h t
@@ -536,26 +535,26 @@ inlineNormal h term = do
       e' <- inline' h e
       return $ asValue $ m :< TM.EmbedIntro e'
     m :< TM.BoxElim traceID castSeq mxt e1 uncastSeq e2 -> do
-      (castSeq', hCastSeq) <- inlineLetSeq h castSeq
-      let hCast = withBinders (map fst castSeq') hCastSeq
-      ((mx, k, x, t), e1') <- bimapM (inlineTypeBinder hCast) (inline' hCast) (mxt, e1)
-      (x', hMxt) <- enterBinder hCast x
-      let mxt' = (mx, k, x', t)
-      let hCont = withBinders [mxt'] hMxt
+      (castSeq', hCast) <- inlineLetSeq h castSeq
+      (mxtInlined, e1') <- bimapM (inlineTypeBinder hCast) (inline' hCast) (mxt, e1)
+      (mxt', hCont) <- enterBinder hCast mxtInlined
       (uncastSeq', hUncast) <- inlineLetSeq hCont uncastSeq
-      e2' <- inline' (withBinders (map fst uncastSeq') hUncast) e2
+      e2' <- inline' hUncast e2
       registerResidual h $ m :< TM.BoxElim traceID castSeq' mxt' e1' uncastSeq' e2'
     m :< TM.CodeIntro codeVariant e -> do
       let hInner = h {currentStage = currentStage h - CV.getStageOffset codeVariant}
       e' <- inline' hInner e
       return $ asValue $ m :< TM.CodeIntro codeVariant e'
     m :< TM.CodeElim traceID e -> do
-      let hInner = h {currentStage = currentStage h + 1}
+      let innerStage = currentStage h + 1
+      let hInner = h {currentStage = innerStage, isBuildingCode = isBuildingCode h || innerStage >= 1}
       e' <- inline' hInner e
       case e' of
         _ :< TM.CodeIntro _ e'' -> do
           liftIO $ incrementStep h
-          return $ asNormal e''
+          if isBuildingCode hInner && not (isBuildingCode h)
+            then inlineNormal (withoutPending h) e''
+            else return $ asNormal e''
         _ ->
           registerResidual h $ m :< TM.CodeElim traceID e'
     m :< TM.TauIntro ty -> do
@@ -567,7 +566,7 @@ inlineNormal h term = do
         _ :< TM.TauIntro ty -> do
           expand (withTypeValues [(x, ty)] h) e2
         _ -> do
-          (x', h') <- enterTypeBinder h x
+          ((_, _, x', _), h') <- enterTypeBinder h (mx, k, x, mx :< TM.Tau)
           e2' <- inline' h' e2
           registerResidual h $ m :< TM.TauElim traceID (mx, k, x') e1' e2'
     m :< TM.Let mxt@(_, _, x, _) e1 e2 -> do
@@ -575,14 +574,17 @@ inlineNormal h term = do
       if isNormalValue e1'
         then expand (withNormalized [(x, e1')] h) e2
         else do
-          (mx, k, _, t) <- inlineTypeBinder h mxt
-          (x', hBody) <- enterBinder h x
-          let mxt' = (mx, k, x', t)
-          e2' <- inline' (withBinders [mxt'] hBody) e2
+          (mxt', hBody) <- inlineTypeBinder h mxt >>= enterBinder h
+          e2' <- inline' hBody e2
           return $ asNormal $ m :< TM.Let mxt' (normalTerm e1') e2'
-    m :< TM.Invoke tropeNames body -> do
-      defineMetaList <- activateTropes h m tropeNames
-      inlineNormal (h {activeDefineMetaList = defineMetaList ++ activeDefineMetaList h}) body
+    m :< TM.Invoke tropeNames body
+      | isBuildingCode h -> do
+          body' <- inline' h body
+          registerResidual h $ m :< TM.Invoke tropeNames body'
+      | otherwise -> do
+          tropeEntryList <- activateTropes h m tropeNames
+          let tropeEntryList' = tropeEntryList ++ getActiveTropeEntryList h
+          inlineNormal (h {activeTropeEntries = IntMap.insert (currentStage h) tropeEntryList' (activeTropeEntries h)}) body
     m :< TM.Prim prim -> do
       prim' <- traverse (inlineType' (withoutPending h)) prim
       return $ asValue $ m :< TM.Prim prim'
@@ -664,8 +666,9 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
   let (os, es', ts') = unzip3 oets'
   let residualOets = zip3 os (map normalTerm es') ts'
   let residualTree = do
-        (os', hOs) <- enterBinders h os
-        decisionTree' <- inlineDecisionTree (withTypedIdents (zip os' ts') hOs) decisionTree
+        (cursorBinders, hOs) <- enterBinders h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
+        decisionTree' <- inlineDecisionTree hOs decisionTree
+        let os' = map getBinderIdent cursorBinders
         registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es') ts') decisionTree'
   if isNoetic
     then residualTree
@@ -754,9 +757,9 @@ inlineType' h ty = do
           return $ m :< TM.TyApp t' args'
     m :< TM.Pi piKind impParams expParams defaultParams cod -> do
       (impParams', h1) <- inlineTypeParams h impParams
-      (expParams', h2) <- inlineTermBinders h1 expParams
-      (defaultParams', h3) <- inlineTermBinders h2 defaultParams
-      cod' <- inlineType' h3 cod
+      (expParams', _) <- inlineTermBinders h1 expParams
+      (defaultParams', _) <- inlineTermBinders h1 defaultParams
+      cod' <- inlineType' h1 cod
       return $ m :< TM.Pi piKind impParams' expParams' defaultParams' cod'
     m :< TM.Data attr name es -> do
       es' <- mapM (inlineType' h) es
@@ -823,22 +826,26 @@ inlineLowMagic h lowMagic =
       return $ LM.CallType func' arg1' arg2' arg3'
 
 withBinders :: [BinderF TM.Type] -> Handle -> Handle
-withBinders xts =
-  withTypedIdents (map (\(_, _, x, t) -> (x, t)) xts)
-
-withTypedIdents :: [(Ident, TM.Type)] -> Handle -> Handle
-withTypedIdents xts h =
-  h {localTypeEnv = foldr (\(x, t) -> IntMap.insert (Ident.toInt x) t) (localTypeEnv h) xts}
+withBinders xts h = do
+  let attrs = foldr (\(_, k, x, _) -> IntMap.insert (Ident.toInt x) (VK.typeAttrs k)) (localTypeAttrs h) xts
+  h {localTypeEnv = TM.insTypeEnv xts (localTypeEnv h), localTypeAttrs = attrs}
 
 withCursorType :: Ident -> TM.Type -> Handle -> Handle
 withCursorType x t h =
   h {localTypeEnv = IntMap.insert (Ident.toInt x) t (localTypeEnv h)}
 
-enterSelf :: Handle -> LK.LamKindF a -> App (LK.LamKindF a, Handle)
-enterSelf h lamKind =
+enterSelf ::
+  Handle ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  LK.LamKindF TM.Type ->
+  App (LK.LamKindF TM.Type, Handle)
+enterSelf h impParams expParams defaultParams lamKind =
   case lamKind of
     LK.Fix kind isDestPassing (mx, k, x, codType) -> do
-      (x', h') <- enterBinder h x
+      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestPassing) impParams expParams (map fst defaultParams) codType
+      ((_, _, x', _), h') <- enterBinder h (mx, k, x, selfType)
       return (LK.Fix kind isDestPassing (mx, k, x', codType), h')
     LK.Normal {} ->
       return (lamKind, h)
@@ -849,11 +856,11 @@ inlineLetSeq h letSeq =
     [] ->
       return ([], h)
     (binder, e) : rest -> do
-      (mx, k, x, t) <- inlineTypeBinder h binder
+      binderInlined <- inlineTypeBinder h binder
       e' <- inline' h e
-      (x', h') <- enterBinder h x
+      (binder', h') <- enterBinder h binderInlined
       (rest', h'') <- inlineLetSeq h' rest
-      return (((mx, k, x', t), e') : rest', h'')
+      return ((binder', e') : rest', h'')
 
 inlineTermBinders :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
 inlineTermBinders =
@@ -863,16 +870,19 @@ inlineTypeParams :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handl
 inlineTypeParams =
   inlineBinders enterTypeBinder
 
-inlineBinders :: (Handle -> Ident -> App (Ident, Handle)) -> Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
+inlineBinders ::
+  (Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)) ->
+  Handle ->
+  [BinderF TM.Type] ->
+  App ([BinderF TM.Type], Handle)
 inlineBinders enter h binders =
   case binders of
     [] ->
       return ([], h)
     binder : rest -> do
-      (mx, k, x, t) <- inlineTypeBinder h binder
-      (x', h') <- enter h x
+      (binder', h') <- inlineTypeBinder h binder >>= enter h
       (rest', h'') <- inlineBinders enter h' rest
-      return ((mx, k, x', t) : rest', h'')
+      return (binder' : rest', h'')
 
 inlineTypeBinder :: Handle -> BinderF TM.Type -> App (BinderF TM.Type)
 inlineTypeBinder h (m, k, x, t) = do
@@ -888,7 +898,7 @@ inlineDecisionTree h tree =
     DT.Leaf xs letSeq e -> do
       xs' <- liftIO $ concat <$> mapM (resolveLeafVar h) xs
       (letSeq', hLet) <- inlineLetSeq h letSeq
-      e' <- inline' (withBinders (map fst letSeq') hLet) e
+      e' <- inline' hLet e
       return $ DT.Leaf xs' letSeq' e'
     DT.Unreachable ->
       return DT.Unreachable
@@ -922,7 +932,7 @@ inlineCase h decisionCase = do
       dataTypes' <- mapM (inlineType' h) dataTypes
       (consImpBinders', hImp) <- inlineTypeParams h consImpBinders
       (consBinders', hArgs) <- inlineTermBinders hImp consBinders
-      cont' <- inlineDecisionTree (withBinders consBinders' hArgs) cont
+      cont' <- inlineDecisionTree hArgs cont
       return $
         DT.ConsCase
           record
@@ -1085,87 +1095,82 @@ toFrameKind defKind = do
       TermTrace.NoInlineFrame
     Inline ->
       TermTrace.InlineFrame
-    Macro ->
-      TermTrace.MacroFrame
-    MacroInline ->
-      TermTrace.MacroInlineFrame
-    ConstantMeta ->
-      TermTrace.ConstantMetaFrame
+    Template ->
+      TermTrace.TemplateFrame
+    DefineMeta ->
+      TermTrace.DefineMetaFrame
     DataIntro ->
       TermTrace.DataIntroFrame
 
-beginSpecialization :: Handle -> DD.DefiniteDescription -> [TM.Type] -> DD.DefiniteDescription -> App ()
-beginSpecialization h dd typeArgs specializedName = do
-  let entry = SpecializationEntry typeArgs specializedName
-  let Handle {specializationTable} = h
-  liftIO $ modifyIORef' specializationTable $ Map.insertWith (<>) dd [entry]
+beginInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> DD.DefiniteDescription -> App ()
+beginInstance h dd instanceKey instanceName = do
+  let Handle {instanceTable} = h
+  liftIO $ modifyIORef' instanceTable $ Map.insertWith OrdMap.union dd (OrdMap.singleton instanceKey instanceName)
 
-completeSpecialization :: Handle -> Stmt.Stmt -> App ()
-completeSpecialization h stmt = do
-  let Handle {pendingSpecializationDefs} = h
-  liftIO $ modifyIORef' pendingSpecializationDefs (stmt :)
+completeInstance :: Handle -> Stmt.Stmt -> App ()
+completeInstance h stmt = do
+  let Handle {pendingInstanceDefs} = h
+  liftIO $ modifyIORef' pendingInstanceDefs (stmt :)
 
-lookupSpecialization :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe DD.DefiniteDescription)
-lookupSpecialization h dd typeArgs = do
-  let Handle {specializationTable} = h
-  table <- liftIO $ readIORef specializationTable
-  return $ specializationName <$> lookupSpecializationEntry typeArgs (Map.lookup dd table)
+lookupInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> App (Maybe DD.DefiniteDescription)
+lookupInstance h dd instanceKey = do
+  let Handle {instanceTable} = h
+  table <- liftIO $ readIORef instanceTable
+  return $ Map.lookup dd table >>= OrdMap.lookup instanceKey
 
-lookupSpecializationEntry :: [TM.Type] -> Maybe [SpecializationEntry] -> Maybe SpecializationEntry
-lookupSpecializationEntry typeArgs =
-  go . fromMaybe []
-  where
-    go entries =
-      case entries of
-        [] ->
-          Nothing
-        entry : rest
-          | TermEq.eqTypes (specializationTypeArgs entry) typeArgs ->
-              Just entry
-          | otherwise ->
-              go rest
+makeInstanceKey :: Handle -> Hint -> [TM.Type] -> App (InstanceKey, [Ident])
+makeInstanceKey h m impArgs' = do
+  let (instanceTypeKeys, callerTypeVars) = makeTypeKeys impArgs'
+  instanceVarKeys <- forM callerTypeVars $ \x -> do
+    kind <- lookupLocalType h m x
+    return (makeClosedTypeKey kind, lookupTypeVarAttrs h x)
+  let instanceTropeKey = nubOrd $ map Stmt.tropeEntryHelperName $ getActiveTropeEntryList h
+  return (InstanceKey {..}, callerTypeVars)
 
-lookupActiveDefineMeta :: Handle -> DD.DefiniteDescription -> [TM.Type] -> App (Maybe Stmt.DefineMeta)
-lookupActiveDefineMeta h targetName targetArgs = do
-  let go defineMetaList =
-        case defineMetaList of
-          [] ->
-            Nothing
-          defineMeta : rest
-            | Stmt.defineMetaTargetName defineMeta == targetName,
-              TermEq.eqTypes (Stmt.defineMetaTargetArgs defineMeta) targetArgs ->
-                Just defineMeta
-            | otherwise ->
-                go rest
-  return $ go $ activeDefineMetaList h
+lookupLocalType :: Handle -> Hint -> Ident -> App TM.Type
+lookupLocalType h m x =
+  case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
+    Just t ->
+      return t
+    Nothing ->
+      raiseCritical m $ "The type of `" <> Ident.toText' x <> "` is unknown"
 
-retargetTag :: Handle -> Hint -> Stmt.DefineMeta -> App ()
-retargetTag h mUse activeDefineMeta = do
-  let SavedHint mDef = Stmt.defineMetaLoc activeDefineMeta
+lookupTypeVarAttrs :: Handle -> Ident -> S.Set VK.TypeAttr
+lookupTypeVarAttrs h x =
+  IntMap.findWithDefault S.empty (Ident.toInt x) (localTypeAttrs h)
+
+lookupActiveTropeEntry :: Handle -> DD.DefiniteDescription -> [TM.Type] -> Maybe Stmt.TropeEntry
+lookupActiveTropeEntry h targetName targetArgs =
+  find (isEntryFor targetName targetArgs) (getActiveTropeEntryList h)
+
+isEntryFor :: DD.DefiniteDescription -> [TM.Type] -> Stmt.TropeEntry -> Bool
+isEntryFor targetName targetArgs tropeEntry = do
+  let isSameName = Stmt.tropeEntryTargetName tropeEntry == targetName
+  let isSameArgs = TermEq.eqTypes (Stmt.tropeEntryTargetArgs tropeEntry) targetArgs
+  isSameName && isSameArgs
+
+retargetTag :: Handle -> Hint -> Stmt.TropeEntry -> App ()
+retargetTag h mUse activeTropeEntry = do
+  let SavedHint mDef = Stmt.tropeEntryLoc activeTropeEntry
   liftIO $ Tag.retarget (tagHandle h) mUse mDef
 
-activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.DefineMeta]
+activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.TropeEntry]
 activateTropes h m tropeNames = do
-  defineMetaLists <- mapM (lookupTrope h m) tropeNames
-  return $ reverse $ concat defineMetaLists
+  tropeEntryLists <- mapM (lookupTrope h m) tropeNames
+  return $ reverse $ concat tropeEntryLists
 
-lookupTrope :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.DefineMeta]
+lookupTrope :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.TropeEntry]
 lookupTrope h m tropeName = do
   case Map.lookup tropeName (tropeMap h) of
-    Just defineMetaList ->
-      return defineMetaList
+    Just tropeEntryList ->
+      return tropeEntryList
     Nothing ->
       raiseCritical m $ "Unknown trope: `" <> DD.reify tropeName <> "`"
 
-createSpecializationName :: Handle -> DD.DefiniteDescription -> App DD.DefiniteDescription
-createSpecializationName h dd = do
+createInstanceName :: Handle -> DD.DefiniteDescription -> App DD.DefiniteDescription
+createInstanceName h dd = do
   identity <- liftIO $ Gensym.newCount (gensymHandle h)
-  return $ DD.getKnotDD dd identity
-
-applySpecialization :: Hint -> TraceID -> DD.DefiniteDescription -> [TM.Term] -> TM.Term
-applySpecialization m traceID specializedName expArgsAll = do
-  let attr = AttrVG.new (Arity.fromInt $ length expArgsAll)
-  m :< TM.PiElim traceID CC.normal (m :< TM.VarGlobal attr specializedName) [] expArgsAll []
+  return $ DD.getInstanceDD (instanceOwner h) dd identity
 
 withMacroHint :: Handle -> DD.DefiniteDescription -> DefKind -> Hint -> App a -> App a
 withMacroHint h dd defKind hint action = do
@@ -1175,188 +1180,205 @@ withMacroHint h dd defKind hint action = do
   liftIO $ modifyIORef' macroCallStack (drop 1)
   return result
 
-specializeMacro ::
+generalizeOverTypeVars ::
+  Handle ->
+  Hint ->
+  [Ident] ->
+  [BinderF TM.Type] ->
+  TM.Type ->
+  TM.Term ->
+  App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
+generalizeOverTypeVars h m typeVars expParams codType body = do
+  freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
+  kinds <- mapM (lookupLocalType h m) typeVars
+  let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
+  (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
+  codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
+  let varKinds = map (\x -> VK.normal {VK.typeAttrs = lookupTypeVarAttrs h x}) typeVars
+  let impParams = zipWith3 (\x' k kind -> (m, k, x', kind)) freshTypeVars varKinds kinds
+  return (impParams, expParams', codType', body')
+
+templateFromDefInfo :: DD.DefiniteDescription -> DefInfo -> TemplateDef
+templateFromDefInfo dd defInfo = do
+  let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType} = defInfo
+  TemplateDef
+    { templateName = dd,
+      templateImpParams = defImpParams,
+      templateExpParams = defExpParams,
+      templateDefaultParams = defDefaultParams,
+      templateBody = defBody,
+      templateCodType = codType,
+      templateCapturedVars = [],
+      templateCapturedTypeVars = []
+    }
+
+instantiateTemplate ::
   Handle ->
   Hint ->
   Hint ->
   TraceID ->
-  DD.DefiniteDescription ->
-  DefKind ->
+  CC.CallConv TM.Type ->
+  [TM.Type] ->
+  [Normal] ->
+  [Maybe TM.Term] ->
+  TemplateDef ->
+  App Normal
+instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs template = do
+  let TemplateDef {..} = template
+  let hasSameImpArity = length templateImpParams == length impArgs
+  let hasSameExpArity = length templateExpParams == length expArgs
+  let hasSameDefaultArity = length templateDefaultParams == length defaultArgs
+  unless (hasSameImpArity && hasSameExpArity && hasSameDefaultArity) $ do
+    raiseCritical m $
+      "The arity of an application of `"
+        <> DD.reify templateName
+        <> "` doesn't match its definition"
+  let (subType, params) = makeParameters templateImpParams templateExpParams templateDefaultParams impArgs expArgs defaultArgs
+  liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs))
+  detectPossibleInfiniteLoop h
+  let capturedTypeArgs = map (\x -> m :< TM.TVar x) templateCapturedTypeVars
+  (instanceKey, callerTypeVars) <- makeInstanceKey h m (impArgs ++ capturedTypeArgs)
+  (instanceTemplate, instanceSubType) <- getInstanceTemplate h mUse subType impArgs template
+  instanceName <- findOrCreateInstance h m (CC.isDestPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
+  let typeArgs = map (\x -> m :< TM.TVar x) callerTypeVars
+  let capturedTerms = map (\(_, _, x, _) -> m :< TM.Var x) templateCapturedVars
+  bindParameters h subType Nothing params $ \values _ -> do
+    let args = capturedTerms ++ map normalTerm values
+    let argConvs = replicate (length capturedTerms) CC.Plain ++ CC.argumentsFor (length values) conv
+    let attr = (AttrVG.new (Arity.fromInt $ length args)) {AttrVG.isDestPassing = CC.isDestPassing conv}
+    let instanceVar = m :< TM.VarGlobal attr instanceName
+    registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs args []
+
+getInstanceTemplate ::
+  Handle ->
+  Hint ->
   Subst.TypeSubst ->
   [TM.Type] ->
-  [BinderF TM.Type] ->
-  TM.Term ->
-  TM.Type ->
-  [TM.Term] ->
-  App TM.Term
-specializeMacro h m mUse callTraceID dd defKind subType impArgs' expParams body codType expArgsAll = do
-  mActiveDefineMeta <- lookupActiveDefineMeta h dd impArgs'
-  case mActiveDefineMeta of
-    Just activeDefineMeta -> do
-      retargetTag h mUse activeDefineMeta
-      let helperName = Stmt.defineMetaHelperName activeDefineMeta
-      mSpecializedName <- lookupSpecialization h helperName impArgs'
-      case mSpecializedName of
-        Just specializedName ->
-          return $ applySpecialization m callTraceID specializedName expArgsAll
-        Nothing -> do
-          let expParams' = Stmt.defineMetaExpParams activeDefineMeta
-          let body' = Stmt.defineMetaBody activeDefineMeta
-          let codType' = Stmt.defineMetaCodType activeDefineMeta
-          specializeMacroBody h m callTraceID dd defKind helperName impArgs' IntMap.empty expParams' body' codType' expArgsAll
+  TemplateDef ->
+  App (TemplateDef, Subst.TypeSubst)
+getInstanceTemplate h mUse subType impArgs template = do
+  let TemplateDef {..} = template
+  case lookupActiveTropeEntry h templateName impArgs of
+    Just tropeEntry -> do
+      retargetTag h mUse tropeEntry
+      let helperName = Stmt.tropeEntryHelperName tropeEntry
+      let entryTemplate =
+            template
+              { templateName = helperName,
+                templateExpParams = Stmt.tropeEntryExpParams tropeEntry,
+                templateDefaultParams = zip (Stmt.tropeEntryDefaultParams tropeEntry) (map snd templateDefaultParams),
+                templateBody = Stmt.tropeEntryBody tropeEntry,
+                templateCodType = Stmt.tropeEntryCodType tropeEntry
+              }
+      return (entryTemplate, IntMap.empty)
+    Nothing ->
+      return (template, subType)
+
+findOrCreateInstance ::
+  Handle ->
+  Hint ->
+  IsDestPassing ->
+  TemplateDef ->
+  InstanceKey ->
+  [Ident] ->
+  Subst.TypeSubst ->
+  App DD.DefiniteDescription
+findOrCreateInstance h m isDestPassing template instanceKey callerTypeVars subType = do
+  let TemplateDef {..} = template
+  mInstanceName <- lookupInstance h templateName instanceKey
+  case mInstanceName of
+    Just instanceName ->
+      return instanceName
     Nothing -> do
-      mSpecializedName <- lookupSpecialization h dd impArgs'
-      case mSpecializedName of
-        Just specializedName ->
-          return $ applySpecialization m callTraceID specializedName expArgsAll
-        Nothing -> do
-          specializeMacroBody h m callTraceID dd defKind dd impArgs' subType expParams body codType expArgsAll
+      instanceName <- createInstanceName h templateName
+      beginInstance h templateName instanceKey instanceName
+      let params = templateExpParams ++ map fst templateDefaultParams
+      (params', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) params templateBody
+      codType' <- liftIO $ Subst.substType (substHandle h) subType templateCodType
+      body'' <- liftIO $ Subst.refresh (substHandle h) body'
+      let hBody = withBinders params' $ enterInstanceBody h
+      instanceParams <- mapM (inlineTypeBinder hBody) $ templateCapturedVars ++ params'
+      codType'' <- inlineType' hBody codType'
+      body''' <- withMacroHint h templateName Template m $ inline' hBody body''
+      (impParams, expParams, codType''', body'''') <-
+        generalizeOverTypeVars h m callerTypeVars instanceParams codType'' body'''
+      let stmt = Stmt.StmtDefine False isDestPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
+      completeInstance h stmt
+      return instanceName
 
-specializeMacroBody ::
+getCapturedVars :: Handle -> Hint -> TM.Term -> App ([BinderF TM.Type], [Ident])
+getCapturedVars h m templateTerm = do
+  templateMap <- liftIO $ readIORef (localTemplateMap h)
+  let enclosingTemplates = mapMaybe (`Map.lookup` templateMap) $ globalNames templateTerm
+  let inheritedVars = map getBinderIdent $ concatMap templateCapturedVars enclosingTemplates
+  let termVars = nubOrd $ map snd (freeTermVarsWithHints templateTerm) ++ inheritedVars
+  termVarTypes <- mapM (lookupLocalType h m) termVars
+  let inheritedTypeVars = S.fromList $ concatMap templateCapturedTypeVars enclosingTemplates
+  let typeVars = S.difference (S.unions $ TM.freeVars templateTerm : inheritedTypeVars : map TM.freeVarsType termVarTypes) (S.fromList termVars)
+  let capturedVars = zipWith (\x t -> (m, VK.normal, x, t)) termVars termVarTypes
+  return (capturedVars, S.toList typeVars)
+
+registerLocalTemplate ::
   Handle ->
   Hint ->
-  TraceID ->
-  DD.DefiniteDescription ->
-  DefKind ->
-  DD.DefiniteDescription ->
-  [TM.Type] ->
-  Subst.TypeSubst ->
-  [BinderF TM.Type] ->
   TM.Term ->
-  TM.Type ->
-  [TM.Term] ->
-  App TM.Term
-specializeMacroBody h m callTraceID dd defKind specializationKey impArgs' subType expParams body codType expArgsAll = do
-  let tracer = withMacroHint h dd defKind m
-  (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
-  specializedName <- createSpecializationName h specializationKey
-  codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-  beginSpecialization h specializationKey impArgs' specializedName
-  let hDefineMeta = enterOpaqueDefineMetaBody h
-  body'' <- tracer $ liftIO (Subst.refresh (substHandle h) body') >>= inline hDefineMeta
-  let stmt = Stmt.StmtDefine False SK.Define (SavedHint m) specializedName [] expParams' [] codType' body''
-  completeSpecialization h stmt
-  return $ applySpecialization m callTraceID specializedName expArgsAll
-
-specializeLocalMeta ::
-  Handle ->
-  Hint ->
-  DD.DefiniteDescription ->
-  Subst.TypeSubst ->
-  [TM.Type] ->
-  [BinderF TM.Type] ->
-  TM.Term ->
-  TM.Type ->
-  [TM.Term] ->
-  App TM.Term
-specializeLocalMeta h m dd subType impArgs' expParams body codType expArgsAll = do
-  case lookupLocalMeta dd impArgs' (localMetaMemo h) of
-    Just specSelfId ->
-      return $ m :< TM.PiElim noTrace CC.normal (m :< TM.Var specSelfId) [] expArgsAll []
-    Nothing -> do
-      specSelfId <- liftIO $ Sym.newIdentFromText (gensymHandle h) "meta-spec"
-      (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) expParams body
-      codType' <- liftIO $ Subst.substType (substHandle h) subType codType
-      let hInner = (enterOpaqueDefineMetaBody h) {localMetaMemo = (dd, impArgs', specSelfId) : localMetaMemo h}
-      body'' <- liftIO (Subst.refresh (substHandle h) body') >>= inline hInner
-      lamID <- liftIO $ Gensym.newCount (gensymHandle h)
-      let fixKind = LK.Fix LDK.Define False (m, VK.normal, specSelfId, codType')
-      let fixAttr = AttrL.Attr {lamKind = fixKind, identity = lamID}
-      let fixLam = m :< TM.PiIntro fixAttr [] expParams' [] body''
-      return $ m :< TM.PiElim noTrace CC.normal fixLam [] expArgsAll []
-
-lookupLocalMeta ::
-  DD.DefiniteDescription ->
-  [TM.Type] ->
-  [(DD.DefiniteDescription, [TM.Type], Ident)] ->
-  Maybe Ident
-lookupLocalMeta dd typeArgs memo =
-  case memo of
-    [] ->
-      Nothing
-    (dd', typeArgs', specSelfId) : rest
-      | dd == dd' && TermEq.eqTypes typeArgs' typeArgs ->
-          Just specSelfId
-      | otherwise ->
-          lookupLocalMeta dd typeArgs rest
-
-isLocalDefineMeta :: LK.LamKindF a -> Bool
-isLocalDefineMeta lamKind =
-  case lamKind of
-    LK.Fix LDK.DefineMeta _ _ ->
-      True
-    _ ->
-      False
-
-registerLocalMeta ::
-  Handle ->
-  Hint ->
   Int ->
-  AttrL.Attr TM.Type ->
+  BinderF TM.Type ->
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
-  App (DD.DefiniteDescription, DefInfo)
-registerLocalMeta h m identity attr impParams expParams defaultParams body = do
-  let g = DD.getLocalMetaDD identity
-  defMap <- liftIO $ readIORef (localMetaDefMap h)
-  case Map.lookup g defMap of
-    Just defInfo ->
-      return (g, defInfo)
+  App TemplateDef
+registerLocalTemplate h m templateTerm identity (_, _, selfId, codType) impParams expParams defaultParams body = do
+  let g = DD.getLocalTemplateDD (Ident.toText selfId) identity
+  templateMap <- liftIO $ readIORef (localTemplateMap h)
+  case Map.lookup g templateMap of
+    Just template ->
+      return template
     Nothing -> do
-      let codType = LK.getCodType $ AttrL.lamKind attr
       let selfArity = Arity.fromInt $ length impParams + length expParams + length defaultParams
       let gTerm = m :< TM.VarGlobal (AttrVG.new selfArity) g
-      body' <- case AttrL.fromAttr attr of
-        Just (_, _, selfId, _) -> do
-          let sub = Subst.termOnly $ IntMap.singleton (Ident.toInt selfId) (Subst.TermValue gTerm)
-          liftIO $ Subst.subst (substHandle h) sub body
-        Nothing ->
-          return body
-      let defInfo =
-            DefInfo
-              { defImpParams = impParams,
-                defExpParams = expParams,
-                defDefaultParams = defaultParams,
-                defBody = body',
-                codType = codType,
-                defKind = Macro,
-                traceSiteIDs = IntSet.empty
+      let sub = Subst.termOnly $ IntMap.singleton (Ident.toInt selfId) (Subst.TermValue gTerm)
+      body' <- liftIO $ Subst.subst (substHandle h) sub body
+      (capturedVars, capturedTypeVars) <- getCapturedVars h m templateTerm
+      let template =
+            TemplateDef
+              { templateName = g,
+                templateImpParams = impParams,
+                templateExpParams = expParams,
+                templateDefaultParams = defaultParams,
+                templateBody = body',
+                templateCodType = codType,
+                templateCapturedVars = capturedVars,
+                templateCapturedTypeVars = capturedTypeVars
               }
-      liftIO $ modifyIORef' (localMetaDefMap h) $ Map.insert g defInfo
-      return (g, defInfo)
+      liftIO $ modifyIORef' (localTemplateMap h) $ Map.insert g template
+      return template
 
 canReduceByLamKind :: LK.LamKindF a -> Bool
 canReduceByLamKind lamKind =
   case lamKind of
     LK.Normal {} ->
       True
-    LK.Fix kind False _ ->
+    LK.Fix kind _ _ ->
       not $ O.isOpaque $ LDK.toOpacity kind
+
+getTemplateSelf :: LK.LamKindF a -> Maybe (BinderF a)
+getTemplateSelf lamKind =
+  case lamKind of
+    LK.Fix LDK.Template _ self ->
+      Just self
     _ ->
-      False
+      Nothing
 
 getSelfIdent :: LK.LamKindF a -> Maybe Ident
 getSelfIdent lamKind =
   case lamKind of
-    LK.Fix kind False (_, _, selfIdent, _)
+    LK.Fix kind _ (_, _, selfIdent, _)
       | not $ O.isOpaque $ LDK.toOpacity kind ->
           Just selfIdent
     _ ->
       Nothing
-
-isMacroDef :: DefKind -> Bool
-isMacroDef dk =
-  case dk of
-    Macro ->
-      True
-    MacroInline ->
-      True
-    ConstantMeta ->
-      True
-    _ ->
-      False
 
 canInlineDefKind :: DefKind -> Bool
 canInlineDefKind dk =

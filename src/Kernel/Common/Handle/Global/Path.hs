@@ -5,6 +5,7 @@ module Kernel.Common.Handle.Global.Path
     getBaseName,
     getExecutableOutputPath,
     getForeignDir,
+    getForeignInputRecordPath,
     getAllocatorDir,
     getLtoCacheDir,
     getBuildDir,
@@ -152,6 +153,11 @@ getArtifactDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
 getArtifactDir h t baseModule = do
   buildDir <- getBuildDir h t baseModule
   return $ buildDir </> artifactRelDir
+
+getForeignInputRecordPath :: Handle -> Target.Target -> Module -> App (Path Abs File)
+getForeignInputRecordPath h t baseModule = do
+  buildDir <- getBuildDir h t baseModule
+  return $ buildDir </> foreignInputRelFile
 
 getForeignDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
 getForeignDir h t baseModule = do

@@ -1,6 +1,8 @@
 import {
   core::eq.generic {eq-data},
   core::int.io {print-int-line},
+  core::string {from-text},
+  core::type-value {Opaque, Void},
 }
 
 data phantom(a) {
@@ -14,11 +16,11 @@ data paren-enum {
 }
 
 define eq-phantom(x: &phantom(int), y: &phantom(int)) -> bool {
-  eq-data::(x, y)
+  eq-data(x, y)
 }
 
 define eq-paren(x: &paren-enum, y: &paren-enum) -> bool {
-  eq-data::(x, y)
+  eq-data(x, y)
 }
 
 define to-int(b: bool) -> int {
@@ -26,6 +28,34 @@ define to-int(b: bool) -> int {
     1
   } else {
     0
+  }
+}
+
+define-meta is-void<a>() -> 'int {
+  match magic inspect-type(a) {
+  | Void =>
+    quote {1}
+  | _ =>
+    quote {0}
+  }
+}
+
+define show-variables<left, right>() -> text {
+  unquote {promote {magic show-type(pair(left, pair(right, left)))}}
+}
+
+define show-parameters() -> text {
+  unquote {promote {magic show-type(<item>(value: item, other: int)[limit: int] -> item)}}
+}
+
+define is-opaque-application<f: (a: type) -> type>() -> int {
+  unquote {
+    match magic inspect-type(f(int)) {
+    | Opaque =>
+      quote {1}
+    | _ =>
+      quote {0}
+    }
   }
 }
 
@@ -44,6 +74,11 @@ define main() -> unit {
   let r4 on y, z = eq-paren(y, z);
   print-int-line(to-int(r3));
   print-int-line(to-int(r4));
+  print-int-line(unquote {is-void<void>()});
+  print-int-line(unquote {is-void<int>()});
+  print-line(from-text(show-variables<int, bool>()));
+  print-line(from-text(show-parameters()));
+  print-int-line(is-opaque-application<list>());
   let _ = a;
   let _ = b;
   let _ = c;

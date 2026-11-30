@@ -7,10 +7,9 @@ module Language.RawTerm.RawStmt
     PostRawProgram (..),
     RawStmtKindTerm,
     RawStmtKindType,
-    AliasKind (..),
     RawConsInfo (..),
-    RawDefineMeta (..),
-    PostRawDefineMeta (..),
+    RawTropeEntry,
+    RawTropeTarget,
     RawImport (..),
     RawRequire (..),
     RawRequireItem (..),
@@ -34,6 +33,7 @@ import Language.Common.DataInfo (FieldHint)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
+import Language.Common.IsActual (IsActual)
 import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.RuleKind
@@ -59,15 +59,11 @@ data RawConsInfo a = RawConsInfo
     endLoc :: Loc
   }
 
-data RawDefineMeta name = RawDefineMeta
-  { defineMetaLoc :: Hint,
-    defineMetaTarget :: (name, C),
-    defineMetaTargetArgs :: (SE.Series RT.RawType, C),
-    defineMetaExpParams :: RT.Params RT.RawType,
-    defineMetaCod :: (C, RT.RawType),
-    defineMetaBody :: RT.RawTerm,
-    defineMetaEndLoc :: Loc
-  }
+type RawTropeTarget =
+  (N.Name, (SE.Series RT.RawType, C))
+
+type RawTropeEntry =
+  RT.RawNominalDef RawTropeTarget
 
 type RawStmtKindTerm a =
   SK.BaseStmtKindTerm a (RawBinder RT.RawType) ()
@@ -75,19 +71,13 @@ type RawStmtKindTerm a =
 type RawStmtKindType =
   SK.BaseStmtKindType (RawBinder RT.RawType)
 
-data AliasKind
-  = TransparentAlias
-  | OpaqueAlias
-  deriving (Show, Eq)
-
 data BaseRawStmt name
   = RawStmtDefineTerm
       C
       (RawStmtKindTerm name)
       (RT.RawDef name)
-  | RawStmtDefineType
+  | RawStmtDefineAlias
       C
-      AliasKind
       (RT.RawTypeDef name)
   | RawStmtDefineData
       C
@@ -99,12 +89,13 @@ data BaseRawStmt name
   | RawStmtDefineResource
       C
       Hint
+      IsActual
       (name, C)
       (C, RT.RawTerm) -- discarder
       (C, RT.RawTerm) -- copier
       (C, RT.RawTerm) -- resourceSize
       C
-  | RawStmtTrope C Hint (name, C) (SE.Series (RawDefineMeta N.Name)) Loc
+  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry) Loc
   | RawStmtVariadic
       RuleKind
       C
@@ -115,7 +106,7 @@ data BaseRawStmt name
       (C, RT.RawTerm, RT.RawType)
       C
       Loc
-  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawGeist name, Loc))
+  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
   | RawStmtForeign C (SE.Series RawForeignItem)
   | RawStmtExpose C (SE.Series RawExposeItem)
   | RawStmtNamespace C Hint (name, C) C [(BaseRawStmt name, C)] Loc
@@ -147,6 +138,7 @@ data PostRawStmt
   | PostRawStmtDefineResource
       C
       Hint
+      IsActual
       (DD.DefiniteDescription, C)
       (C, RT.RawTerm) -- discarder
       (C, RT.RawTerm) -- copier
@@ -156,27 +148,16 @@ data PostRawStmt
       C
       Hint
       (DD.DefiniteDescription, C)
-      (SE.Series PostRawDefineMeta)
+      (SE.Series RawTropeEntry)
       Loc
   | PostRawStmtVariadic
       RuleKind
       Hint
       DD.DefiniteDescription
-  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawGeist DD.DefiniteDescription, Loc))
+  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
   | PostRawStmtForeign C (SE.Series RawForeignItem)
   | PostRawStmtExpose C [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]
-
-data PostRawDefineMeta = PostRawDefineMeta
-  { postDefineMetaLoc :: Hint,
-    postDefineMetaTarget :: (N.Name, C),
-    postDefineMetaTargetArgs :: (SE.Series RT.RawType, C),
-    postDefineMetaExpParams :: RT.Params RT.RawType,
-    postDefineMetaCod :: (C, RT.RawType),
-    postDefineMetaBody :: RT.RawTerm,
-    postDefineMetaEndLoc :: Loc,
-    postDefineMetaHelperName :: DD.DefiniteDescription
-  }
 
 data RawImportItem
   = RawImportItem Hint (T.Text, C) (SE.Series RawImportEntry)

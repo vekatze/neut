@@ -22,7 +22,7 @@ data TypeTag
   | Float32
   | Float64
   | Pointer
-  | Null
+  | Void
   | Rune
   | Binary
   | Vector

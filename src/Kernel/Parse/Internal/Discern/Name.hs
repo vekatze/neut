@@ -6,7 +6,6 @@ module Kernel.Parse.Internal.Discern.Name
     resolveConstructorMaybe,
     resolveLocator,
     interpretGlobalName,
-    interpretMetaConstant,
     interpretGlobalTypeName,
     resolveDefiniteDescription,
   )
@@ -435,12 +434,9 @@ interpretGlobalName h m dd gn = do
     GN.TopLevelFuncTerm arity isConstLike isDestPassing -> do
       ensureRuntimeTermStage m h dd
       return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing
-    GN.TopLevelMetaTerm _ True ->
-      interpretMetaConstant h m dd gn ImpArgs.Unspecified
-    GN.TopLevelMetaTerm arity isConstLike -> do
+    GN.TopLevelMetaTerm arity -> do
       ensureMetaTermStage m h dd
-      let isDestPassing = False
-      return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing
+      return $ interpretTopLevelFuncTerm m dd arity False False
     GN.TopLevelFuncType {} -> do
       raiseError m $ "`" <> dd' <> "` is a type name and cannot appear in term position"
     GN.Trope ->
@@ -464,20 +460,6 @@ interpretGlobalName h m dd gn = do
           return $ m :< WT.Prim (WPV.Op primOp)
     GN.Rule _ ->
       raiseError m $ "`" <> dd' <> "` must be used with arguments"
-
-interpretMetaConstant ::
-  H.Handle ->
-  Hint ->
-  DD.DefiniteDescription ->
-  GN.GlobalName ->
-  ImpArgs.ImpArgs WT.WeakType ->
-  App WT.WeakTerm
-interpretMetaConstant h m dd gn impArgs = do
-  let h' = h {H.currentStage = H.currentStage h + 1}
-  callee <- interpretGlobalName h' m dd $ GN.toMetaFunction gn
-  let defaultArgs = DefaultArgs.ByKey []
-  let call = m :< WT.PiElim (CCS.AsMarked False []) callee impArgs [] defaultArgs
-  return $ m :< WT.CodeElim call
 
 interpretGlobalTypeName :: H.Handle -> Hint -> DD.DefiniteDescription -> GN.GlobalName -> App WT.WeakType
 interpretGlobalTypeName h m dd gn = do

@@ -1,6 +1,6 @@
 module Language.WeakTerm.WeakStmt
   ( WeakStmt (..),
-    WeakDefineMeta (..),
+    WeakTropeEntry (..),
     WeakStmtKindTerm,
     WeakStmtKindType,
   )
@@ -10,7 +10,9 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Geist qualified as G
+import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
+import Language.Common.IsDestPassing
 import Language.Common.NominalTag
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind qualified as SK
@@ -26,6 +28,7 @@ type WeakStmtKindType =
 data WeakStmt
   = WeakStmtDefineTerm
       IsConstLike
+      IsDestPassing
       WeakStmtKindTerm
       Hint
       DD.DefiniteDescription
@@ -46,6 +49,7 @@ data WeakStmt
       WT.WeakType
   | WeakStmtDefineResource
       Hint
+      IsActual
       DD.DefiniteDescription
       Int
       WT.WeakType -- unitType
@@ -55,19 +59,21 @@ data WeakStmt
   | WeakStmtTrope
       Hint
       DD.DefiniteDescription
-      [WeakDefineMeta]
+      [WeakTropeEntry]
   | WeakStmtVariadic RuleKind Hint DD.DefiniteDescription
-  | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType WT.WeakTerm)]
+  | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType)]
   | WeakStmtForeign [WT.WeakForeign]
   | WeakStmtExpose [(Hint, DD.DefiniteDescription, EN.ExternalName)]
   | WeakStmtNamespace Hint DD.DefiniteDescription
 
-data WeakDefineMeta = WeakDefineMeta
-  { weakDefineMetaLoc :: Hint,
-    weakDefineMetaTarget :: DD.DefiniteDescription,
-    weakDefineMetaTargetArgs :: [WT.WeakType],
-    weakDefineMetaExpParams :: [BinderF WT.WeakType],
-    weakDefineMetaCod :: WT.WeakType,
-    weakDefineMetaBody :: WT.WeakTerm,
-    weakDefineMetaHelperName :: DD.DefiniteDescription
+data WeakTropeEntry = WeakTropeEntry
+  { weakTropeEntryLoc :: Hint,
+    weakTropeEntryTarget :: DD.DefiniteDescription,
+    weakTropeEntryTargetArgs :: [WT.WeakType],
+    weakTropeEntryExpParams :: [BinderF WT.WeakType],
+    weakTropeEntryDefaultParams :: [BinderF WT.WeakType],
+    weakTropeEntryIsDestPassing :: IsDestPassing,
+    weakTropeEntryCod :: WT.WeakType,
+    weakTropeEntryBody :: WT.WeakTerm,
+    weakTropeEntryHelperName :: DD.DefiniteDescription
   }

@@ -29,7 +29,7 @@ module Kernel.Common.Module
     keyForeignLink,
     keyForeignTransitiveLinkOption,
     keyForeignScript,
-    keyInlineLimit,
+    keyReductionLimit,
     keyUniversal,
     keyLinkOption,
     keyMain,
@@ -160,7 +160,7 @@ data Module = Module
     moduleLocation :: Path Abs File,
     moduleForeign :: [PlatformRule Foreign],
     moduleStaticFiles :: Map.HashMap T.Text (Hint, Path Rel File),
-    moduleInlineLimit :: Maybe Int,
+    moduleReductionLimit :: Maybe Int,
     moduleUniversal :: Bool,
     modulePresetMap :: PresetMap
   }
@@ -278,9 +278,9 @@ keyUniversal :: T.Text
 keyUniversal =
   "universal"
 
-keyInlineLimit :: T.Text
-keyInlineLimit =
-  "inline-limit"
+keyReductionLimit :: T.Text
+keyReductionLimit =
+  "reduction-limit"
 
 keyPreset :: T.Text
 keyPreset =
@@ -341,7 +341,7 @@ toDefaultEns someModule =
         getArchiveDirInfo someModule,
         getExtraContentInfo someModule,
         getForeignInfo someModule,
-        getInlineLimitInfo someModule,
+        getReductionLimitInfo someModule,
         getPresetMapInfo someModule,
         getAntecedentInfo someModule,
         getDependencyInfo someModule
@@ -474,10 +474,10 @@ getPresetMapInfo someModule = do
       let f bns = _m :< E.List (seriesFromList $ map (\bn -> _m :< E.String (BN.reify bn)) $ sort bns)
       return (keyPreset, E.dictFromList _m (Map.toList (Map.map f (modulePresetMap someModule))))
 
-getInlineLimitInfo :: Module -> Maybe (T.Text, E.Ens)
-getInlineLimitInfo someModule = do
-  limit <- moduleInlineLimit someModule
-  return (keyInlineLimit, _m :< E.Int limit)
+getReductionLimitInfo :: Module -> Maybe (T.Text, E.Ens)
+getReductionLimitInfo someModule = do
+  limit <- moduleReductionLimit someModule
+  return (keyReductionLimit, _m :< E.Int limit)
 
 ppAntecedent :: ModuleDigest -> T.Text
 ppAntecedent (ModuleDigest digest) =

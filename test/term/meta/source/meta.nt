@@ -2,26 +2,29 @@ import {
   core::int.io {print-int-line},
   this::free-variables,
   this::other,
+  this::specialization-first,
+  this::specialization-second,
+  this::template,
   this::type-argument,
 }
 
-inline-meta emit-origin-outer() -> 'unit {
+define-meta emit-origin-outer() -> 'unit {
   quote {this::other::emit-origin-inner::()}
 }
 
-constant-meta cm-inner: 'int {
+define-meta cm-inner() -> 'int {
   quote {21}
 }
 
-constant-meta cm-outer: 'int {
-  quote {cm-inner}
+define-meta cm-outer() -> 'int {
+  quote {cm-inner::()}
 }
 
-constant-meta cm-param<_>: 'int {
+define-meta cm-param<_>() -> 'int {
   quote {22}
 }
 
-inline-meta emit-keyword-args(key1: 'int, key2: 'int, key3: 'int) -> 'unit {
+define-meta emit-keyword-args(key1: 'int, key2: 'int, key3: 'int) -> 'unit {
   quote {
     print-int-line(unquote {key1});
     print-int-line(unquote {key2});
@@ -39,14 +42,18 @@ define main() -> unit {
     let column = magic get-origin-column();
     promote {column}
   });
-  print-int-line(cm-inner);
-  print-int-line(cm-outer);
-  print-int-line(cm-param<int>);
+  print-int-line(cm-inner::());
+  print-int-line(cm-outer::());
+  print-int-line(cm-param::<int>());
   emit-keyword-args::{key3 := 33, key2 := 32, key1 := 31};
   print-int-line(this::other::big-list-length());
   this::free-variables::report();
   this::type-argument::report();
+  this::template::report();
   this::other::report-default-origin();
+  print-int-line(this::specialization-first::get-first());
+  print-int-line(this::specialization-second::get-second());
+  this::other::report-quoted-inline();
 }
 
 define zen() -> unit {

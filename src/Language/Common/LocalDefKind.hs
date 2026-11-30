@@ -2,6 +2,7 @@ module Language.Common.LocalDefKind
   ( LocalDefKind (..),
     toOpacity,
     isMeta,
+    getHeadOnlyKind,
     keyword,
     fromText,
   )
@@ -9,13 +10,14 @@ where
 
 import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
+import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Opacity qualified as O
 
 data LocalDefKind
   = Define
   | Inline
+  | Template
   | DefineMeta
-  | InlineMeta
   deriving (Show, Eq)
 
 toOpacity :: LocalDefKind -> O.Opacity
@@ -25,9 +27,9 @@ toOpacity k =
       O.Opaque
     Inline ->
       O.Clear
-    DefineMeta ->
+    Template ->
       O.Opaque
-    InlineMeta ->
+    DefineMeta ->
       O.Clear
 
 isMeta :: LocalDefKind -> Bool
@@ -37,10 +39,22 @@ isMeta k =
       False
     Inline ->
       False
+    Template ->
+      False
     DefineMeta ->
       True
-    InlineMeta ->
-      True
+
+getHeadOnlyKind :: LocalDefKind -> Maybe HOK.HeadOnlyKind
+getHeadOnlyKind k =
+  case k of
+    Define ->
+      Nothing
+    Inline ->
+      Just HOK.Inline
+    Template ->
+      Just HOK.Template
+    DefineMeta ->
+      Nothing
 
 fromText :: T.Text -> Maybe LocalDefKind
 fromText text =
@@ -49,10 +63,10 @@ fromText text =
       Just Define
     "inline" ->
       Just Inline
+    "template" ->
+      Just Template
     "define-meta" ->
       Just DefineMeta
-    "inline-meta" ->
-      Just InlineMeta
     _ ->
       Nothing
 
@@ -63,9 +77,9 @@ keyword k =
       "define"
     Inline ->
       "inline"
+    Template ->
+      "template"
     DefineMeta ->
       "define-meta"
-    InlineMeta ->
-      "inline-meta"
 
 deriveBinary [''LocalDefKind]

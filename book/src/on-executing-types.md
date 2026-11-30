@@ -224,11 +224,11 @@ define exp-list(selector, v, extra) {
       let a = v[1];
       let cons-head = v[2];
       let cons-tail = v[3];
-      let _ = a(0, cons-head, 1); // ← discard the head of cons using v[1]
-      exp-list(0, cons-tail, 1);
       if extra == 1 {
         free(v)
-      }
+      };
+      let _ = a(0, cons-head, 1); // ← discard the head of cons using v[1]
+      exp-list(0, cons-tail, 1)
     }
   } else if selector == 1 {
     let d = get-discriminant(v);
@@ -359,15 +359,17 @@ define base::#::cls(action-selector, cls, extra) {
   if action-selector == 0 {
     // discard
 
-    // discard the environment using its type
+    // load the environment and its type
     let env-type = cls[0];
     let env      = cls[1];
-    env-type(0, env, 1);
 
     // discard the tuple of the closure
     if extra == 1 {
       free(cls)
-    }
+    };
+
+    // discard the environment using its type
+    env-type(0, env, 1)
   } else if action-selector == 1 {
     // copy
 

@@ -33,9 +33,8 @@ newtype FrameID = FrameID Int
 data FrameKind
   = NoInlineFrame
   | InlineFrame
-  | MacroFrame
-  | MacroInlineFrame
-  | ConstantMetaFrame
+  | TemplateFrame
+  | DefineMetaFrame
   | DataIntroFrame
   | DefaultValueFrame
   deriving (Eq, Show)

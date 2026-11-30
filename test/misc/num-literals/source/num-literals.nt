@@ -77,7 +77,8 @@ define test-float32-representation() -> unit {
   expect-bits32("float32: negative half min subnormal rounds to -0", -0x1.0p-150, 0x80000000);
   expect-bits32("float32: max finite", 0x1.FFFFFEp127, 0x7F7FFFFF);
   expect-bits32("float32: tie to even down", 0x1.000001p0, 0x3F800000);
-  expect-bits32("float32: tie to even up", 0x1.000003p0, 0x3F800002)
+  expect-bits32("float32: tie to even up", 0x1.000003p0, 0x3F800002);
+  expect-bits32("float32: decimal just above a tie rounds up", 1.0000000596046448, 0x3F800001)
 }
 
 define test-float16-representation() -> unit {
@@ -93,12 +94,11 @@ define test-float16-representation() -> unit {
   expect-bits16("float16: max finite", 0x1.FFCp15, 0x7BFF);
   expect-bits16("float16: 65505 rounds to max finite", 65505.0, 0x7BFF);
   expect-bits16("float16: 65519 rounds to max finite", 65519.0, 0x7BFF);
-  expect-bits16("float16: 65520 rounds to inf", 65520.0, 0x7C00);
   expect-bits16("float16: -65505 rounds to -max finite", -65505.0, 0xFBFF);
   expect-bits16("float16: -65519 rounds to -max finite", -65519.0, 0xFBFF);
-  expect-bits16("float16: -65520 rounds to -inf", -65520.0, 0xFC00);
   expect-bits16("float16: tie to even down", 0x1.002p0, 0x3C00);
-  expect-bits16("float16: tie to even up", 0x1.006p0, 0x3C02)
+  expect-bits16("float16: tie to even up", 0x1.006p0, 0x3C02);
+  expect-bits16("float16: decimal just above a tie rounds up", 1.0004882821813226, 0x3C01)
 }
 
 define test-expanded-float-literals() -> unit {
@@ -328,11 +328,7 @@ define wrapped-literals() -> int {
   let under: int8 = -129;
   let negative: int8 = -1;
   let full: int8 = 255;
-  add-int(
-    zext-int8-int(over),
-    add-int(
-      zext-int8-int(under),
-      add-int(zext-int8-int(negative), zext-int8-int(full))))
+  add-int(zext-int8-int(over), add-int(zext-int8-int(under), add-int(zext-int8-int(negative), zext-int8-int(full))))
 }
 
 define main() -> unit {

@@ -23,8 +23,8 @@
 - [function (x1: a1, ..., xn: an) -> c { e }](#function-x1-a1--xn-an---c--e-)
 - [define f(x1: a1, ..., xn: an) -> c { e }; cont](#define-fx1-a1--xn-an---c--e--cont)
 - [inline f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-fx1-a1--xn-an---c--e--cont)
+- [template f(x1: a1, ..., xn: an) -> c { e }; cont](#template-fx1-a1--xn-an---c--e--cont)
 - [define-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#define-meta-fx1-a1--xn-an---c--e--cont)
-- [inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-meta-fx1-a1--xn-an---c--e--cont)
 - [e(e1, ..., en)](#ee1--en)
 - [e{x1 := e1, ..., xn := en}](#ex1--e1--xn--en)
 - [exact e](#exact-e)
@@ -154,8 +154,8 @@ If the content of a variable `x` is an immediate value, `x` is compiled into the
 ### Type
 
 ```neut
-Γ ⊢ t: type
----------------- (tvar)
+(empty) ⊢ t: type
+----------------- (tvar)
 Γ, α: t ⊢ α: t
 
 
@@ -200,13 +200,11 @@ Without `::`, the path is resolved through the local name environment. The three
 
 ### Semantics
 
-A top-level variable `f` is compiled into the following tuple of three pointers:
+When a top-level function `f` is used as a value, it is compiled into the following tuple of three pointers:
 
 ```txt
 (base::#::imm, 0, POINTER_TO_FUNCTION(f))
 ```
-
-See the Note below for a more detailed explanation.
 
 ### Type
 
@@ -216,6 +214,8 @@ See the Note below for a more detailed explanation.
 ----------------------------------
 Γ ⊢ c: a
 ```
+
+If `c` is defined by `inline` or `template`, `c` must be applied to its arguments.
 
 ### Note
 
@@ -403,7 +403,9 @@ The type of an integer is unknown in itself. It must be inferred to be one of th
 - `int32`
 - `int64`
 
-It can also be inferred as an ADT with no type parameters and exactly one constructor with one field, as long as tracing back from that type eventually reaches an integer type. For example, given
+An integer literal may also have an ADT type if the ADT has no type parameters and its only constructor has one field and no type variables. The field type must be an integer type or an ADT that satisfies the same rule.
+
+For example, given
 
 ```neut
 data inner {
@@ -415,7 +417,7 @@ data wrapper {
 }
 ```
 
-Then `42: wrapper` holds.
+the literal `42` can have type `wrapper`.
 
 As in LLVM, the value of a literal is its remainder modulo `2^N`, where `intN` is the integer type that is reached. Integer types are signless, so `-1: int8` and `255: int8` are the same value, and `256: int8` is `0`.
 
@@ -491,7 +493,9 @@ The type of a float is unknown in itself. It must be inferred to be one of the f
 - `float32`
 - `float64`
 
-It can also be inferred as an ADT with no type parameters and exactly one constructor with one field, as long as tracing back from that type eventually reaches a float type. For example, given
+A float literal may also have an ADT type if the ADT has no type parameters and its only constructor has one field and no type variables. The field type must be a float type or an ADT that satisfies the same rule.
+
+For example, given
 
 ```neut
 data inner {
@@ -503,10 +507,12 @@ data wrapper {
 }
 ```
 
-Then `3.14: wrapper` holds.
+the literal `3.14` can have type `wrapper`.
 
 ### Note
 
+- Each decimal or hexadecimal literal is rounded to the nearest value of its underlying float type, with ties to even.
+- A literal that rounds to infinity is an error.
 - The type `float` is also available. For more, see [Primitives](./primitives.md#primitive-types).
 
 ## Runes
@@ -750,7 +756,9 @@ A function type is compiled into a pointer to `base::#::cls`. For more, please s
 ### Type
 
 ```neut
-Γ, α1: s1, ..., αn: sn, x1: t1, ..., xm: tm, z1: u1, ..., zk: uk ⊢ v: type
+Γ, α1: s1, ..., αn: sn ⊢ ti: type    (1 ≤ i ≤ m)
+Γ, α1: s1, ..., αn: sn ⊢ uj: type    (1 ≤ j ≤ k)
+Γ, α1: s1, ..., αn: sn ⊢ v: type
 --------------------------------------------------------------------------------
 Γ ⊢ <α1: s1, ..., αn: sn>(x1: t1, ..., xm: tm)[z1: u1, ..., zk: uk] -> v: type
 ```
@@ -1115,24 +1123,67 @@ The same as a term-level `define` except that the keyword `define` is replaced w
 
 ### Semantics
 
-The same as a term-level `define` except that the resulting function is always expanded at compile time.
+The same as a term-level `define` except that each application is expanded at compile time. As with a [top-level `inline`](./statements.md#inline), the name can only be used as the head of an application.
 
 ### Type
 
 The same as a term-level `define` except that the keyword `define` is replaced with `inline`.
 
-## `define-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
+## `template f(x1: a1, ..., xn: an) -> c { e }; cont`
 
-`define-meta` (at the term-level) is the meta counterpart of the term-level `define`.
+A term-level `template` defines a local function that is specialized at compile time.
 
 ### Example
 
 ```neut
-inline-meta with-base(c: 'int) -> 'int {
-  define-meta go(x: 'int) -> 'int {
-    quote {add-int(unquote {c}, unquote {x})}
+define scale-all(k: int) -> int {
+  template scale<a>(_: a) -> int {
+    unquote {
+      if magic eq-type(a, int) {
+        quote {mul-int(k, 2)}
+      } else {
+        quote {mul-int(k, 3)}
+      }
+    }
   };
-  go(quote {1})
+  add-int(scale<int>(1), scale(True))
+}
+```
+
+### Syntax
+
+The same as a term-level `define` with `template` in place of `define`.
+
+### Semantics
+
+Applications are specialized in the same way as a [top-level `template`](./statements.md#template), with captured type variables as additional implicit arguments. As with a term-level `define`, free variables are passed as extra arguments.
+
+### Type
+
+```neut
+Γ, x1: a1, ..., xn: an, f: (x1: a1, ..., xn: an) -> t ⊢ e: t
+Γ, f: (x1: a1, ..., xn: an) -> t ⊢ cont: b
+------------------------------------------------------------
+Γ ⊢ template f(x1: a1, ..., xn: an) -> t {e}; cont: b
+```
+
+### Note
+
+- A term-level `template` is usable only at stage `n <= 0`.
+- As with a top-level `template`, the name can only be used as the head of an application.
+
+## `define-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
+
+A term-level `define-meta` defines a local function at compile time.
+
+### Example
+
+```neut
+define-meta double(x: 'int) -> 'int {
+  define-meta twice(y: 'int) -> 'int {
+    quote {mul-int(2, unquote {y})}
+  };
+  twice(x)
 }
 ```
 
@@ -1140,6 +1191,11 @@ inline-meta with-base(c: 'int) -> 'int {
 
 ```neut
 define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+  e
+};
+cont
+
+define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
   e
 };
 cont
@@ -1152,61 +1208,15 @@ The same as the [top-level `define-meta`](statements.md#define-meta) except that
 ### Type
 
 ```neut
-Γ, x1: 'a1, ..., xn: 'an, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ e: 't
-Γ, f: (x1: 'a1, ..., xn: 'an) -> 't ⊢ cont: b
---------------------------------------------------------------------
-Γ ⊢ define-meta f(x1: 'a1, ..., xn: 'an) -> 't {e}; cont: b
+Γ, x1: a1, ..., xn: an, f: (x1: a1, ..., xn: an) -> t ⊢ e: t
+Γ, f: (x1: a1, ..., xn: an) -> t ⊢ cont: b
+------------------------------------------------------------
+Γ ⊢ define-meta f(x1: a1, ..., xn: an) -> t {e}; cont: b
 ```
 
 ### Note
 
 - A term-level `define-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `define`.
-
-## `inline-meta f(x1: a1, ..., xn: an) -> c { e }; cont`
-
-`inline-meta` (at the term-level) is the meta counterpart of the term-level `inline`.
-
-### Example
-
-```neut
-inline-meta double(x: 'int) -> 'int {
-  inline-meta twice(y: 'int) -> 'int {
-    quote {mul-int(2, unquote {y})}
-  };
-  twice(x)
-}
-```
-
-### Syntax
-
-```neut
-inline-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
-  e
-};
-cont
-
-inline-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
-  e
-};
-cont
-```
-
-### Semantics
-
-The same as a term-level `define-meta`, except that the body is expanded at compile time instead of being specialized and memoized.
-
-### Type
-
-```neut
-Γ, x1: a1, ..., xn: an, f: (x1: a1, ..., xn: an) -> t ⊢ e: t
-Γ, f: (x1: a1, ..., xn: an) -> t ⊢ cont: b
-------------------------------------------------------------
-Γ ⊢ inline-meta f(x1: a1, ..., xn: an) -> t {e}; cont: b
-```
-
-### Note
-
-- A term-level `inline-meta` is usable only at stage `n >= 1`. For stage `n <= 0`, use `inline`.
 
 ## `e(e1, ..., en)`
 
@@ -1321,7 +1331,7 @@ When a default argument is omitted, the default value of the parameter is evalua
 ```neut
 Γ ⊢ e: <α1: a1, .., αn: an>(y1: b1, .., ym: bm) -> c    Γ ⊢ e1: b1  ..   Γ ⊢ em: bm
 ---------------------------------------------------------------------------------------
-Γ ⊢ e(e1, .., em): c[α1 := ?M1, .., αn := ?Mn, y1 := e1, .., ym := em]
+Γ ⊢ e(e1, .., em): c[α1 := ?M1, .., αn := ?Mn]
 ```
 
 The `?Mi`s in the above rule are metavariables that must be inferred by the compiler.
@@ -1480,7 +1490,7 @@ The name is an ordinary binder: it can be `_`, it can be marked with `!`, etc.
 
 ## `exact e`
 
-Given a function `e`, `exact e` passes a hole as each implicit argument of `e`.
+Given a function `e`, `exact e` creates a lambda that calls `e` with holes for its implicit arguments.
 
 ### Example
 
@@ -1543,8 +1553,6 @@ is translated into the following:
 Here, `?Mi`s are metavariables that must be inferred by the type checker.
 
 ### Note
-
-As you can see from its semantics, an `exact` is just a shorthand for a "hole-application" that passes holes as implicit arguments.
 
 If `e` has default parameters, they are not part of the type of `exact e`; each call of the result uses the default values that `e` declares.
 
@@ -2369,6 +2377,8 @@ The body of `quote` is not reduced at compile time; it is kept as written and re
 
 ### Note
 
+If `quote` is at layer `n`, then any free variable `x` in its body must satisfy `layer(x) <= n`, as with [anonymous functions](#x1-a1--xn-an---e-).
+
 The body of `quote` is at one stage lower than the outer context:
 
 ```neut
@@ -2436,11 +2446,14 @@ You can use `promote` to create code without changing stages.
 ### Example
 
 ```neut
+import {
+  core::string {from-text},
+}
+
 define-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
-    print(from-text(unquote {promote {t}}));
-    Unit
+    print(from-text(unquote {promote {t}}))
   }
 }
 ```
@@ -2461,9 +2474,12 @@ promote {
 
 ```neut
 Γ ⊢ⁱ e: a
+(a is an "actual" type)
 --------------------
 Γ ⊢ⁱ promote {e}: 'a
 ```
+
+See [`lift`](#lift) for the definition of actual types.
 
 ### Note
 
@@ -2476,29 +2492,27 @@ You can use `invoke` to enable tropes while evaluating a term.
 ### Example
 
 ```neut
-define-meta describe<a>(x: 'a) -> 'unit {
-  quote {print-line("<value>")}
+template describe<a>(_: a) -> unit {
+  print-line("<value>")
 }
 
 trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit {
-    quote {
-      if unquote {x} {
-        print-line("T")
-      } else {
-        print-line("F")
-      }
+  template describe<bool>(x: bool) -> unit {
+    if x {
+      print-line("T")
+    } else {
+      print-line("F")
     }
   }
 }
 
 define use-trope() -> unit {
-  describe::(True); // -> "<value>"
+  describe(True); // -> "<value>"
   let _ = {
     invoke terse;
-    describe::(True) // -> "T"
+    describe(True) // -> "T"
   };
-  describe::(True) // -> "<value>"
+  describe(True) // -> "<value>"
 }
 ```
 
@@ -2511,11 +2525,39 @@ e
 
 ### Semantics
 
-`invoke name-1, ..., name-n; e` evaluates `e` with the given tropes enabled. The enabled tropes affect calls to `define-meta` functions. This effect is scoped to `e`.
+`invoke name-1, ..., name-n; e` enables the given [tropes](./statements.md#trope) in `e`. A matching entry supplies the body of a template instance.
 
-Matching entries are treated as pre-registered memoized specializations while evaluating `e`.
+If multiple tropes provide matching entries, an inner `invoke` takes precedence over an outer one. Within one `invoke`, later tropes take precedence.
 
-If multiple tropes provide matching entries, the later trope takes priority.
+An `invoke` at stage n applies only to templates applied at stage n. For example, an `invoke` outside a `quote` doesn't apply to the body of the `quote`:
+
+```neut
+define make-code() -> 'unit {
+  invoke terse;
+  quote {
+    describe(True) // -> "<value>"
+  }
+}
+```
+
+An application in code that `unquote` places uses the tropes enabled where the code is placed:
+
+```neut
+define-meta with-terse(c: 'unit) -> 'unit {
+  quote {
+    invoke terse;
+    unquote {c}
+  }
+}
+
+define use-with-terse() -> unit {
+  with-terse::(describe(True)) // -> "T"
+}
+```
+
+Here, `describe(True)` is written outside `invoke terse`, but `unquote` places it inside.
+
+`invoke` can only be used at stage 0 or below.
 
 ### Type
 
@@ -2617,7 +2659,7 @@ Here, an "actual" type is a type that satisfies all the following conditions:
 - Every type variable in it is declared `actual`
 - It doesn't contain any noetic types
 - It doesn't contain any function types
-- It doesn't contain any type defined by `alias-opaque`
+- It doesn't contain any type defined by [`resource`](./statements.md#resource)
 - It doesn't contain any "dubious" ADTs
 
 The conditions above don't look inside `$`. That is, `$t` is an actual type for every `t`, even when `t` is noetic or functional.
@@ -2635,9 +2677,9 @@ data joker-y {
 | Joker-Y((int) -> bool)
 }
 
-// the type `joker-z` is dubious since it contains an opaque type
+// the type `joker-z` is dubious since `boxed-int` is defined by `resource`
 data joker-z {
-| Joker-Z(my-opaque-type)
+| Joker-Z(boxed-int)
 }
 
 // the type `joker-w` is dubious since it contains a dubious ADT type
@@ -2782,8 +2824,6 @@ Here, a "compile-time value" is a term whose reduced form satisfies all the foll
 
 - It is evaluated to the end, including the types in it
 - It has no free variables, including free type variables
-
-A type defined by `alias-opaque` counts as evaluated since it doesn't reduce any further.
 
 ## `pack-type`
 
@@ -3011,7 +3051,7 @@ The forms
 
 are compile-time primitives.
 
-These forms can only be used at stage 1 or above. The compiler reports an error if they are used below stage 1. They are resolved during compile-time evaluation and can therefore be used in `inline-meta` or `define-meta`, except that the `get-origin-*` forms cannot be used while evaluating `define-meta`.
+These forms are evaluated at compile time and can only be used at stage 1 or above.
 
 ### Semantics (cast)
 
@@ -3160,15 +3200,21 @@ List[
 
 ### Semantics (get-origin-file-name)
 
-`magic get-origin-file-name()` returns the file name of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the file name of the magic expression itself.
+`magic get-origin-file-name()` returns the file name of the call site that started the current meta-function expansion.
+
+More specifically, this expression returns a file name as follows:
+
+1. Consider all the calls to top-level meta functions that are currently being expanded.
+2. If this expression occurs within the body of a template instance, restrict these calls to those made within the innermost such instance.
+3. If any calls remain, return the file name of the outermost call. Otherwise, return the file name of this expression itself.
 
 ### Semantics (get-origin-line)
 
-`magic get-origin-line()` returns the 1-based line number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the line number of the magic expression itself.
+`magic get-origin-line()` returns the 1-based line number at the location used by [`magic get-origin-file-name()`](#semantics-get-origin-file-name).
 
 ### Semantics (get-origin-column)
 
-`magic get-origin-column()` returns the 1-based column number of the outermost meta-function call site that started the current macro expansion. If no meta-function expansion is active, it returns the column number of the magic expression itself.
+`magic get-origin-column()` returns the 1-based column number at the location used by [`magic get-origin-file-name()`](#semantics-get-origin-file-name).
 
 ### Type
 

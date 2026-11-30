@@ -6,8 +6,8 @@ Here, we'll see how to interact with the code type `'a`, which enables metaprogr
 
 - [Stages and the Code Modality](#stages-and-the-code-modality)
 - [Top-Level Meta Functions](#top-level-meta-functions)
-- [Custom Specializations](#custom-specializations)
 - [Compile-Time Primitives](#compile-time-primitives)
+- [Templates](#templates)
 - [More Tools for Code](#more-tools-for-code)
 
 ## Stages and the Code Modality
@@ -79,14 +79,10 @@ define use-code-2(x: 'int) -> 'int {
 
 ## Top-Level Meta Functions
 
-The language has statements for top-level meta functions: `inline-meta`, `define-meta`, and `constant-meta`.
-
-### `inline-meta`
-
-`inline-meta` is the simpler one. This is basically the same as `inline` except that it starts at stage 1, not 0:
+`define-meta` defines a function at stage 1. It should look like the following:
 
 ```neut
-inline-meta duplicate(x: 'int) -> 'pair(int, int) {
+define-meta duplicate(x: 'int) -> 'pair(int, int) {
   // stage 1
   quote {
     // stage 0
@@ -96,218 +92,162 @@ inline-meta duplicate(x: 'int) -> 'pair(int, int) {
 }
 ```
 
-You can also define recursive functions using `inline-meta`:
+The following syntax sugar is available for calling a meta function:
 
 ```neut
-inline-meta calculate-length<a>(xs: list(a)) -> int {
-  match xs {
-  | Nil =>
-    0
-  | Cons(_, ys) =>
-    add-int(1, calculate-length(ys))
-  }
-}
-```
-
-The body of `inline-meta` is reduced only when the body of `define` or `inline` is evaluated.
-
-### `define-meta`
-
-`define-meta` is useful when generating code recursively.
-
-A typical situation is that a meta function inspects a type at compile time and generates code by recursively handling its component types (pseudocode):
-
-```neut
-define-meta print-data<a>(x: 'a) -> 'unit {
-  match magic inspect-type(a) {
-  | List(t) =>
-    quote {
-      ..
-      print-data(unquote {..}) // recursively generate code for `t`
-      print-data(unquote {..}) // recursively generate code for `list(t)`
-      ..
-    }
-  | _ =>
-    ..
-  }
-}
-```
-
-Naive compile-time evaluation may diverge in such a situation: while generating code for some type, the meta function may need to generate code for the same type again.
-
-`define-meta` avoids this by first specializing itself to its implicit arguments and memoizing the result. This memoization is performed on a per-file basis. When the same implicit arguments appear again, the memoized function is reused.
-
-To make this work, `define-meta` requires every explicit parameter to have a code type:
-
-```neut
-// valid
-define-meta good<a>(x: 'a) -> 'int {
-  ..
-}
-
-// invalid
-define-meta bad<a>(x: a) -> 'int {
-  ..
-}
-```
-
-Like `inline-meta`, its body starts at stage 1.
-
-### `constant-meta`
-
-`constant-meta` is an inline-like meta definition that introduces a top-level constant whose type is the annotated code type:
-
-```neut
-constant-meta foo: 'int {
-  quote {10}
-}
-
-define use-meta-constant() -> int {
-  foo
-}
-```
-
-A meta constant can also have implicit parameters:
-
-```neut
-constant-meta bar<a>: 'int {
-  quote {20}
-}
-
-define use-meta-constant() -> int {
-  bar<int>
-}
-```
-
-Like `define-meta`, `constant-meta` requires its type to be of the form `'a`.
-
-### Calling Meta Functions
-
-You can call a meta function by writing `foo::(bar, baz)`. This is the same as:
-
-```neut
-unquote {foo(quote {bar}, quote {baz})}
-```
-
-For example, the following two definitions mean the same thing:
-
-```neut
-define use-meta() -> pair(int, int) {
+define use-duplicate() -> pair(int, int) {
   duplicate::(10)
 }
 
-define use-meta() -> pair(int, int) {
+// ↓
+
+define use-duplicate() -> pair(int, int) {
   unquote {duplicate(quote {10})}
 }
 ```
-
-You can also specify arguments by name. Their order does not matter:
-
-```neut
-foo::{key3 := c, key2 := b, key1 := a}
-```
-
-This is the same as:
-
-```neut
-unquote {foo{key3 := quote {c}, key2 := quote {b}, key1 := quote {a}}}
-```
-
-If the meta function has default parameters, you can override their default values as follows:
-
-```neut
-foo::(bar, baz)[width := 80]
-```
-
-This is the same as:
-
-```neut
-unquote {foo(quote {bar}, quote {baz})[width := quote {80}]}
-```
-
-## Custom Specializations
-
-A `trope` groups custom specializations of top-level `define-meta` functions:
-
-```neut
-define-meta describe<a>(x: 'a) -> 'unit {
-  quote {print("<value>")}
-}
-
-trope terse {
-  define-meta describe<bool>(x: 'bool) -> 'unit { // a := bool
-    quote {print("<bool>")}
-  }
-
-  define-meta describe<int>(x: 'int) -> 'unit { // a := int
-    quote {print("<int>")}
-  }
-
-  ...
-}
-```
-
-The `define-meta` entries in a `trope` are used only where the `trope` is enabled by `invoke`:
-
-```neut
-define example() -> unit {
-  describe::(True); // -> "<value>"
-  let _ = {
-    invoke terse;
-    describe::(True) // -> "<bool>"
-  };
-  describe::(True) // -> "<value>"
-}
-```
-
-Inside `invoke`, a matching entry behaves like a pre-registered memoized specialization.
-
-When several entries match the same meta function and implicit arguments, the later entry takes priority.
 
 ## Compile-Time Primitives
 
 Neut provides some compile-time primitives that can only be used at stage 1 or above, including:
 
 - `magic inspect-type(a)`, which inspects the type `a` and returns a structured value
-- `magic compile-error(message)`, which immediately causes a compile-time error
+- `magic compile-error(message)`, which reports a compile-time error
 
 Using these primitives, we can write, for example, functions that behave differently depending on the given types, which would be hard to achieve in ordinary runtime code.
 
-For example, consider the following meta function:
+See [Compile-Time Primitives](./terms.md#compile-time-primitives) in Terms for the full list.
+
+## Templates
+
+`template` is a variant of `define` that generates specialized code at compile time:
 
 ```neut
-define-meta eq-simple<a>(x: '&a, y: '&a) -> 'bool {
-  let k = magic inspect-type(a);
-  match k {
+template make-pair<a>(!x: a) -> pair(a, a) {
+  // stage 0
+  Pair(x, x)
+}
+
+define use-make-pair() -> unit {
+  let v1 = make-pair(True);
+  let v2 = make-pair(() => {Unit});
+  do-something(v1, v2)
+}
+
+// ↓ compile
+
+define make-pair-1(!x: bool) -> pair(bool, bool) {
+  Pair(x, x)
+}
+
+define make-pair-2(!x: () -> unit) -> pair(() -> unit, () -> unit) {
+  Pair(x, x)
+}
+
+define use-make-pair() -> unit {
+  let v1 = make-pair-1(True);
+  let v2 = make-pair-2(() => {Unit});
+  do-something(v1, v2)
+}
+```
+
+`template` is especially useful in combination with compile-time primitives. A typical use is a template that inspects a type at compile time and generates code by recursively handling its component types.
+
+For example, consider the following code that doesn't use `template`:
+
+```neut
+// returns True if `x` equals `y`
+define-meta eq-data<a>(x: '&a, y: '&a) -> 'bool {
+  let t = magic inspect-type(a);
+  match t {
+  | Algebraic{..} =>
+    // given an ADT value, compare every field of `x` and `y` using `eq-data`
+    ..
   | Int64 =>
     quote {
       let x = magic cast(&a, int64, unquote {x});
       let y = magic cast(&a, int64, unquote {y});
       eq-int64(x, y)
     }
-  | Rune =>
-    quote {
-      let x = magic cast(&a, rune, unquote {x});
-      let y = magic cast(&a, rune, unquote {y});
-      eq-rune(x, y)
-    }
+  | ..
   | _ =>
-    magic compile-error("eq-simple doesn't support the given type")
+    magic compile-error("eq-data doesn't support the given type")
   }
 }
 ```
 
-Here, `eq-simple` inspects `a` at compile time and chooses the implementation accordingly.
+This would diverge at compile time since generating code for a type such as `list(int)` requires generating code for the same type again.
 
-Thus, when we write
+`template` avoids this divergence by first specializing itself to its implicit arguments and memoizing the result. When the same implicit arguments appear again, the memoized instance is reused.
+
+With `template`, `eq-data` can be written as follows:
 
 ```neut
-define use-eq(x: &int, y: &int) -> bool {
-  eq-simple::(x, y)
+template eq-data<a>(x: &a, y: &a) -> bool {
+  unquote {
+    let t = magic inspect-type(a);
+    match t {
+    | Algebraic{..} =>
+      .. // compare every field of `x` and `y`
+    | Int64 =>
+      quote {
+        let x = magic cast(&a, int64, x);
+        let y = magic cast(&a, int64, y);
+        eq-int64(x, y)
+      }
+    | ..
+    | _ =>
+      magic compile-error("eq-data doesn't support the given type")
+    }
+  }
 }
 ```
 
-the compiler can generate integer equality specialized to `int`, rather than a generic runtime dispatcher.
+This `eq-data` can be used as follows without diverging:
+
+```neut
+define use-eq(xs: &list(int), ys: &list(int)) -> bool {
+  eq-data(xs, ys)
+}
+```
+
+### Custom Instances
+
+A `trope` groups custom instances of top-level templates:
+
+```neut
+template describe<a>(_: a) -> unit {
+  print("<value>")
+}
+
+trope terse {
+  template describe<bool>(_: bool) -> unit { // a := bool
+    print("<bool>")
+  }
+
+  template describe<int>(_: int) -> unit { // a := int
+    print("<int>")
+  }
+
+  ...
+}
+```
+
+The `template` entries in a `trope` are used only where the `trope` is enabled by `invoke`:
+
+```neut
+define example() -> unit {
+  describe(True); // -> "<value>"
+  let _ = {
+    invoke terse;
+    describe(True) // -> "<bool>"
+  };
+  describe(True) // -> "<value>"
+}
+```
+
+Inside `invoke`, a matching entry is used as the instance of the template.
+
+When several entries match the same template and implicit arguments, the later entry takes priority.
 
 ## More Tools for Code
 
@@ -316,23 +256,18 @@ the compiler can generate integer equality specialized to `int`, rather than a g
 Sometimes you want to embed a compile-time calculation result into code without changing the current stage. For this, Neut provides `promote`:
 
 ```neut
+import {
+  core::string {from-text},
+}
+
 define-meta make-message<a>() -> 'unit {
   let t = magic show-type(a);
   quote {
-    print(from-text(unquote {promote {t}}));
-    Unit
+    print(from-text(unquote {promote {t}}))
   }
 }
 ```
 
-`promote` is a variant of `quote`. The difference lies in the fact that `promote` doesn't shift stages:
+Here, `magic show-type(a)` runs at compile time. The generated code prints its result.
 
-```neut
-// stage n
-promote {
-  // stage n
-  ..
-}
-```
-
-`promote` is useful when a compile-time primitive returns a value that should later appear in runtime code.
+The operand of `promote` must have an [actual type](./terms.md#lift).

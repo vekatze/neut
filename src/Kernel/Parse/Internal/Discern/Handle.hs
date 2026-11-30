@@ -10,6 +10,8 @@ module Kernel.Parse.Internal.Discern.Handle
     getSymbolOwner,
     insertLocalKeys,
     lookupLocalKeys,
+    insertHeadOnlyVar,
+    lookupHeadOnlyVar,
   )
 where
 
@@ -37,6 +39,7 @@ import Kernel.Parse.NominalEnv
 import Kernel.Parse.Stage
 import Kernel.Parse.VarDefKind
 import Language.Common.BaseName qualified as BN
+import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.RawTerm.RawTerm qualified as RT
@@ -63,6 +66,7 @@ data Handle = Handle
     typeNameEnv :: NameEnv,
     symbolOwners :: IntMap.IntMap Ident,
     localKeys :: IntMap.IntMap RT.GeistKeys,
+    headOnlyVars :: IntMap.IntMap HOK.HeadOnlyKind,
     currentLayer :: Layer,
     currentStage :: Stage
   }
@@ -81,6 +85,7 @@ new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePa
   let typeNameEnv = emptyNameEnv
   let symbolOwners = IntMap.empty
   let localKeys = IntMap.empty
+  let headOnlyVars = IntMap.empty
   let currentLayer = 0
   let currentStage = 0
   Handle {..}
@@ -132,6 +137,14 @@ getSymbolOwner h x =
 insertLocalKeys :: Handle -> Ident -> RT.GeistKeys -> Handle
 insertLocalKeys h x keys =
   h {localKeys = IntMap.insert (Ident.toInt x) keys (localKeys h)}
+
+insertHeadOnlyVar :: Handle -> Ident -> HOK.HeadOnlyKind -> Handle
+insertHeadOnlyVar h x kind =
+  h {headOnlyVars = IntMap.insert (Ident.toInt x) kind (headOnlyVars h)}
+
+lookupHeadOnlyVar :: Handle -> Ident -> Maybe HOK.HeadOnlyKind
+lookupHeadOnlyVar h x =
+  IntMap.lookup (Ident.toInt x) (headOnlyVars h)
 
 lookupLocalKeys :: Handle -> Ident -> Maybe RT.GeistKeys
 lookupLocalKeys h x =

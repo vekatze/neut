@@ -2,39 +2,36 @@ module Language.Common.PiKind
   ( PiKind (..),
     normal,
     fromStmtKind,
-    fromNominalTag,
+    makeFunctionKind,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Language.Common.IsConstLike (IsConstLike)
-import Language.Common.NominalTag (NominalTag, isDestPassingTag)
+import Language.Common.IsDestPassing (IsDestPassing)
 import Language.Common.StmtKind qualified as SK
 
 data PiKind
   = Normal IsConstLike
   | DestPass IsConstLike
   | DataIntro IsConstLike
-  deriving (Show, Eq)
+  deriving (Show, Eq, Ord)
 
 normal :: PiKind
 normal =
   Normal False
 
-fromStmtKind :: SK.BaseStmtKindTerm name binder t -> IsConstLike -> PiKind
-fromStmtKind stmtKind isConstLike =
-  if SK.isDestPassingStmtKind stmtKind
-    then DestPass isConstLike
-    else do
-      case stmtKind of
-        SK.DataIntro {} ->
-          DataIntro isConstLike
-        _ ->
-          Normal isConstLike
+fromStmtKind :: SK.BaseStmtKindTerm name binder t -> IsConstLike -> IsDestPassing -> PiKind
+fromStmtKind stmtKind isConstLike isDestPassing =
+  case stmtKind of
+    SK.DataIntro {} ->
+      DataIntro isConstLike
+    _ ->
+      makeFunctionKind isConstLike isDestPassing
 
-fromNominalTag :: NominalTag -> IsConstLike -> PiKind
-fromNominalTag tag isConstLike =
-  if isDestPassingTag tag
+makeFunctionKind :: IsConstLike -> IsDestPassing -> PiKind
+makeFunctionKind isConstLike isDestPassing =
+  if isDestPassing
     then DestPass isConstLike
     else Normal isConstLike
 

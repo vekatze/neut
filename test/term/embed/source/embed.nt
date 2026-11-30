@@ -50,8 +50,8 @@ data boxed-fn {
 | Boxed-Fn(+f: (int) -> int, tag: int)
 }
 
-alias-opaque token {
-  int
+data token {
+| Token(int)
 }
 
 data token-maker {
@@ -690,8 +690,8 @@ define test-statements() -> unit {
   Unit
 }
 
-alias-opaque wrapped-list(a: type) {
-  list(a)
+data wrapped-list(a: type) {
+| Wrapped-List(list(a))
 }
 
 data hidden {
@@ -703,24 +703,27 @@ data over(f: (type) -> type) {
 | Over-Value(value: int)
 }
 
-alias-opaque same-type(a: type) {
-  a
+data same-type(a: type) {
+| Same-Type(a)
 }
 
-alias-opaque applied-twice(f: (type) -> type, a: type) {
-  f(f(a))
+data applied-twice(f: (type) -> type, a: type) {
+| Applied-Twice(f(f(a)))
 }
 
-alias-opaque looping {
-  looping
+data looping {
+| Looping(looping)
+| Looping-End
 }
 
 data through-opaque {
 | Through-Opaque(wrapped-list(through-opaque))
+| Through-Opaque-End
 }
 
 data fix(f: (type) -> type) {
 | Fix(f(fix(f)))
+| Fix-End
 }
 
 define measure-token(x: &token) -> int {

@@ -149,38 +149,19 @@ postprocess' h nsPath stmt = do
       let geist' = liftGeist h nsPath geist
       let stmtKind' = liftStmtKindTerm h nsPath stmtKind
       [PostRawStmtDefineTerm c stmtKind' (rawDef {RT.geist = geist'})]
-    RawStmtDefineType c aliasKind rawDef@(RT.RawTypeDef {typeGeist}) -> do
+    RawStmtDefineAlias c rawDef@(RT.RawTypeDef {typeGeist}) -> do
       let geist' = liftGeist h nsPath typeGeist
-      let stmtKind = case aliasKind of
-            TransparentAlias -> SK.Alias
-            OpaqueAlias -> SK.AliasOpaque
-      [PostRawStmtDefineType c stmtKind (rawDef {RT.typeGeist = geist'})]
+      [PostRawStmtDefineType c SK.Alias (rawDef {RT.typeGeist = geist'})]
     RawStmtDefineData _ m (name, _) params consInfo loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let consInfo' = fmap (liftRawCons h nsPath) consInfo
       defineData m name' params (SE.extract consInfo') loc
-    RawStmtDefineResource c m (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
+    RawStmtDefineResource c m isActual (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtDefineResource c m (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
-    RawStmtTrope c m (name, c1) defineMetaList loc -> do
+      [PostRawStmtDefineResource c m isActual (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
+    RawStmtTrope c m (name, c1) tropeEntryList loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      let liftDefineMeta index (RawDefineMeta defineMetaLoc' defineMetaTarget' defineMetaTargetArgs' defineMetaExpParams' defineMetaCod' defineMetaBody' defineMetaEndLoc') = do
-            PostRawDefineMeta
-              { postDefineMetaLoc = defineMetaLoc',
-                postDefineMetaTarget = defineMetaTarget',
-                postDefineMetaTargetArgs = defineMetaTargetArgs',
-                postDefineMetaExpParams = defineMetaExpParams',
-                postDefineMetaCod = defineMetaCod',
-                postDefineMetaBody = defineMetaBody',
-                postDefineMetaEndLoc = defineMetaEndLoc',
-                postDefineMetaHelperName = DD.getKnotDD name' index
-              }
-      let defineMetaElems =
-            zipWith
-              (\index (comment, defineMeta) -> (comment, liftDefineMeta index defineMeta))
-              [0 ..]
-              (SE.elems defineMetaList)
-      [PostRawStmtTrope c m (name', c1) (defineMetaList {SE.elems = defineMetaElems}) loc]
+      [PostRawStmtTrope c m (name', c1) tropeEntryList loc]
     RawStmtVariadic kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       defineVariadic kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc
@@ -196,7 +177,7 @@ postprocess' h nsPath stmt = do
       let children' = concatMap (postprocess' h (nsPath ++ [name]) . fst) children
       [PostRawStmtNamespace m name' children']
 
-liftGeist :: Locator.Handle -> [BN.BaseName] -> RT.RawGeist BN.BaseName -> RT.RawGeist DD.DefiniteDescription
+liftGeist :: Locator.Handle -> [BN.BaseName] -> RT.RawGeistF v BN.BaseName -> RT.RawGeistF v DD.DefiniteDescription
 liftGeist h nsPath geist = do
   fmap (Locator.attachCurrentLocatorWithin h nsPath) geist
 
@@ -205,20 +186,14 @@ liftStmtKindTerm _h nsPath stmtKind = do
   case stmtKind of
     SK.Define ->
       SK.Define
-    SK.DestPassing ->
-      SK.DestPassing
-    SK.DestPassingInline ->
-      SK.DestPassingInline
     SK.Inline ->
       SK.Inline
     SK.Constant ->
       SK.Constant
-    SK.ConstantMeta ->
-      SK.ConstantMeta
-    SK.Macro ->
-      SK.Macro
-    SK.MacroInline ->
-      SK.MacroInline
+    SK.Template ->
+      SK.Template
+    SK.DefineMeta ->
+      SK.DefineMeta
     SK.Main t ->
       SK.Main t
     SK.DataIntro name dataParams consImpParams expConsParams discriminant -> do
@@ -309,7 +284,7 @@ rawParamKeyEntries stmt = do
             let name = fst $ RT.name geist
             let isConstLike = RT.isConstLike geist
             let m = RT.loc geist
-            let RT.GeistKeys {geistImpKeys = impKeys, geistExpKeys = expKeys} = RT.getGeistKeys geist
+            let RT.GeistKeys {geistImpKeys = impKeys, geistExpKeys = expKeys, geistDefaultKeys = defaultKeys} = RT.getGeistKeys geist
             [ ParamKey.Entry
                 { entryHint = m,
                   entryName = name,
@@ -317,7 +292,7 @@ rawParamKeyEntries stmt = do
                   entryIsConstLike = isConstLike,
                   entryImpKeys = impKeys,
                   entryExpKeys = expKeys,
-                  entryDefaultKeys = []
+                  entryDefaultKeys = defaultKeys
                 }
               ]
           else []
@@ -337,7 +312,7 @@ rawParamKeyEntries stmt = do
 cachedParamKeyEntries :: Stmt -> [ParamKey.Entry]
 cachedParamKeyEntries stmt = do
   case stmt of
-    StmtDefine isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefine isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
           let expKeys = map (\(_, _, x, _) -> toText x) expConsParams

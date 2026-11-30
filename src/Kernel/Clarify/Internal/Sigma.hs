@@ -13,16 +13,14 @@ module Kernel.Clarify.Internal.Sigma
     returnSigmaDataS4,
     returnSigmaEnumS4,
     introCell,
-    FieldSlots,
-    fieldSlotVars,
-    makeFieldSlotVars,
-    bindFieldValues,
     bindFieldsInPlace,
+    materializeInlineField,
   )
 where
 
 import Control.Monad
 import Control.Monad.IO.Class (MonadIO (liftIO))
+import Data.IntMap qualified as IntMap
 import Data.Maybe (mapMaybe)
 import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Linearize qualified as Linearize
@@ -38,11 +36,13 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
+import Language.Common.Ident.Reify (toInt)
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Opacity qualified as O
 import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase qualified as EC
+import Language.Comp.Subst qualified as Subst
 import Language.Comp.Switcher qualified as Switcher
 
 data Handle = Handle
@@ -128,11 +128,10 @@ makeResourceSpecWithLayout h layout xts = do
 -- sigmaT [(x1, t1), ..., (xn, tn)] arg shouldRelease   ~>
 --   let-without-free (x1, ..., xn) = arg;
 --   <linearize x1, ..., xn>;
+--   if shouldRelease == 1 { free arg };  -- free the outer storage only when requested
 --   bind _ = t1 @ (0, x1, 1);           -- drop each field (owned drop)
 --   ...
---   bind _ = tn @ (0, xn, 1);
---   if shouldRelease == 1 { free arg };  -- free the outer storage only when requested
---   return ()
+--   tn @ (0, xn, 1)                     -- the last drop is a tail call
 sigmaT ::
   Handle ->
   CL.CellLayout ->
@@ -143,9 +142,8 @@ sigmaT ::
 sigmaT h layout xts argVar shouldRelease = do
   unitList <- forM xts $ \(x, t) -> do
     Utility.toAffineApp (utilityHandle h) (C.VarLocal x) t
-  holeList <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") xts
-  let cont = freeOuterStorageIfRequested shouldRelease argVar layout (C.UpIntro C.null)
-  body' <- Linearize.linearize (linearizeHandle h) xts $ Utility.bindLet (zip holeList unitList) cont
+  body <- releaseThenDrop h shouldRelease argVar layout unitList
+  body' <- Linearize.linearize (linearizeHandle h) xts body
   return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
 
 -- sigma4 [(x1, t1), ..., (xn, tn)] arg dest   ~>
@@ -164,6 +162,23 @@ sigma4 h layout xts argVar dest = do
     let bodyBase = Utility.bindLet (zip holes copyEntries) $ C.UpIntro C.null
     body' <- Linearize.linearize (linearizeHandle h) xts bodyBase
     return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
+
+releaseThenDrop :: Handle -> C.Value -> C.Value -> CL.CellLayout -> [C.Comp] -> IO C.Comp
+releaseThenDrop h shouldRelease v layout drops = do
+  releaseHole <- Gensym.newIdentFromText (gensymHandle h) "_"
+  holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") drops
+  let release = freeOuterStorageIfRequested shouldRelease v layout (C.UpIntro C.null)
+  return $ C.UpElim True releaseHole release $ sequenceDrops (zip holes drops)
+
+sequenceDrops :: [(Ident, C.Comp)] -> C.Comp
+sequenceDrops drops =
+  case drops of
+    [] ->
+      C.UpIntro C.null
+    [(_, lastDrop)] ->
+      lastDrop
+    (hole, drop') : rest ->
+      C.UpElim True hole drop' $ sequenceDrops rest
 
 freeOuterStorageIfRequested :: C.Value -> C.Value -> CL.CellLayout -> C.Comp -> C.Comp
 freeOuterStorageIfRequested shouldRelease value layout cont = do
@@ -334,9 +349,11 @@ sigmaData4 h shape dataInfo arg dest = do
 --   <linearize ...>;
 --   bind _ = disc @ (0, _, 1);                -- owned-drop the header
 --   bind _ = a_i @ (0, _, 1);                 -- owned-drop the type args
---   bind _ = <drop field_j>;
+--   bind _ = <drop inline field_j in place>;
 --   if shouldRelease == 1 { free v };         -- free the outer storage only when requested
---   return ()
+--   bind _ = <drop direct field_k>;
+--   ...
+--   <drop the last direct field>              -- a tail call
 sigmaBinderT :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
 sigmaBinderT h shape info shouldRelease v = do
   headerEntries <- makeHeaderEntries h shape
@@ -345,16 +362,16 @@ sigmaBinderT h shape info shouldRelease v = do
   let readEntries = headerEntries ++ typeArgEntries
   readApps <- forM readEntries $ \(x, t) -> do
     Utility.toAffineApp (utilityHandle h) (C.VarLocal x) t
-  fieldApps <- forM fields $ \(x, field) -> do
-    case fieldShape field of
-      CL.StoredDirect _ ->
-        Utility.toAffineApp (utilityHandle h) (C.VarLocal x) (fieldType field)
-      CL.StoredFlat _ ->
-        Utility.toDropInPlaceAppWith (utilityHandle h) True (C.VarLocal x) (fieldType field)
-  let as = readApps ++ fieldApps
+  let inlineFields = [(x, field) | (x, field@FieldLayout {fieldShape = CL.StoredFlat _}) <- fields]
+  let directFields = [(x, field) | (x, field@FieldLayout {fieldShape = CL.StoredDirect _}) <- fields]
+  inlineDrops <- forM inlineFields $ \(x, field) -> do
+    Utility.toDropInPlaceAppWith (utilityHandle h) True (C.VarLocal x) (fieldType field)
+  directDrops <- forM directFields $ \(x, field) -> do
+    Utility.toAffineApp (utilityHandle h) (C.VarLocal x) (fieldType field)
+  let as = readApps ++ inlineDrops
   holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") as
-  let cont = freeOuterStorageIfRequested shouldRelease v (cellLayout info) (C.UpIntro C.null)
-  let bodyBase = Utility.bindLet (zip holes as) cont
+  afterRelease <- releaseThenDrop h shouldRelease v (cellLayout info) directDrops
+  let bodyBase = Utility.bindLet (zip holes as) afterRelease
   let fieldStart = length headerEntries + length typeArgEntries
   bodyWithFields <- bindFieldsInPlace h v (cellLayout info) fieldStart (map (fmap fieldShape) fields) bodyBase
   body' <- Linearize.linearize (linearizeHandle h) readEntries bodyWithFields
@@ -436,48 +453,6 @@ unpackChunks :: ChunkUnpack -> C.Comp -> C.Comp
 unpackChunks (ChunkUnpack chunks chunkNames value) body =
   C.SigmaElim True 0 (CL.chunkCell chunks) chunkNames value body
 
-data FieldSlots
-  = DirectSlot Ident Ident
-  | FlattenedSlots Ident CL.Chunks [Ident]
-
-fieldSlotVars :: FieldSlots -> [Ident]
-fieldSlotVars fieldSlots =
-  case fieldSlots of
-    DirectSlot _ slot ->
-      [slot]
-    FlattenedSlots _ _ slots ->
-      slots
-
-makeFieldSlotVars :: Gensym.Handle -> [(Ident, CL.FieldStorage)] -> IO [FieldSlots]
-makeFieldSlotVars gensymHandle fields =
-  case fields of
-    [] ->
-      return []
-    (x, field) : rest -> do
-      entry <-
-        case field of
-          CL.StoredDirect _ -> do
-            slot <- Gensym.newIdentFromText gensymHandle "field"
-            return $ DirectSlot x slot
-          CL.StoredFlat chunks -> do
-            slots <- mapM (const $ Gensym.newIdentFromText gensymHandle "field") chunks
-            return $ FlattenedSlots x chunks slots
-      rest' <- makeFieldSlotVars gensymHandle rest
-      return $ entry : rest'
-
-bindFieldValues :: [FieldSlots] -> C.Comp -> C.Comp
-bindFieldValues fieldSlots body =
-  case fieldSlots of
-    [] ->
-      body
-    entry : rest -> do
-      let body' = bindFieldValues rest body
-      case entry of
-        DirectSlot x slot ->
-          C.UpElim True x (C.UpIntro (C.VarLocal slot)) body'
-        FlattenedSlots x chunks slots ->
-          C.UpElim False x (C.UpIntro (C.SigmaIntro (CL.chunkCell chunks) (map C.VarLocal slots))) body'
-
 bindFieldsInPlace :: Handle -> C.Value -> CL.CellLayout -> Int -> [(Ident, CL.FieldStorage)] -> C.Comp -> IO C.Comp
 bindFieldsInPlace h v layout slotIndex fields body =
   case fields of
@@ -490,6 +465,16 @@ bindFieldsInPlace h v layout slotIndex fields body =
           return $ C.SigmaElim False slotIndex layout [x] v rest'
         CL.StoredFlat _ ->
           return $ C.UpElim True x (fieldAddress v layout slotIndex) rest'
+
+materializeInlineField :: Handle -> Ident -> CL.Chunks -> C.Comp -> IO C.Comp
+materializeInlineField h x chunks body = do
+  slots <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "field") chunks
+  cell <- Gensym.newIdentFromIdent (gensymHandle h) x
+  body' <- Subst.subst (Subst.new (gensymHandle h)) (IntMap.singleton (toInt x) (C.VarLocal cell)) body
+  let cellLayout = CL.chunkCell chunks
+  return $
+    C.SigmaElim False 0 cellLayout slots (C.VarLocal x) $
+      C.UpElim False cell (C.UpIntro (C.SigmaIntro cellLayout (map C.VarLocal slots))) body'
 
 discriminantToEnumCase :: D.Discriminant -> EC.EnumCase
 discriminantToEnumCase discriminant =

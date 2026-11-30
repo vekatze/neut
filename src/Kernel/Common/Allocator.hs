@@ -7,6 +7,7 @@ module Kernel.Common.Allocator
     allocatorSpec,
     allocatorFamily,
     allocatorForeignList,
+    allocatorFunctionNames,
     allocatorLinkOption,
     mimallocArchive,
   )
@@ -30,7 +31,7 @@ import Logger.Hint (internalHint)
 data Allocator
   = Mimalloc
   | System
-  deriving (Show, Eq, Generic)
+  deriving (Show, Eq, Enum, Bounded, Generic)
 
 instance Hashable Allocator
 
@@ -119,3 +120,11 @@ allocatorForeignList dataSize spec = do
     (Realloc, F.Foreign internalHint (EN.ExternalName $ reallocName spec) (F.Function [ptr, word] (FCT.Cod ptr))),
     (Free, F.Foreign internalHint (EN.ExternalName $ freeName spec) (F.Function [ptr] FCT.Void))
     ]
+
+allocatorFunctionNames :: [EN.ExternalName]
+allocatorFunctionNames =
+  concatMap (getAllocatorFunctionNames . allocatorSpec) [minBound .. maxBound]
+
+getAllocatorFunctionNames :: AllocatorSpec -> [EN.ExternalName]
+getAllocatorFunctionNames spec =
+  map EN.ExternalName [mallocName spec, reallocName spec, callocName spec, freeName spec]

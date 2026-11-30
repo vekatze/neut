@@ -19,10 +19,14 @@ module Language.RawTerm.RawTerm
     EL,
     MustIgnoreRelayedVars,
     Params,
-    RawGeist (..),
+    RawGeistF (..),
+    RawGeist,
+    RawNominalGeist,
     GeistKeys (..),
     getGeistKeys,
-    RawDef (..),
+    RawDefF (..),
+    RawDef,
+    RawNominalDef,
     RawTypeDef (..),
     RawImpVar,
     VarArg,
@@ -34,6 +38,7 @@ module Language.RawTerm.RawTerm
     lam,
     piElim,
     pushCommentToKeywordClause,
+    pushCommentToGeist,
     extractFromKeywordClause,
     decodeLetKind,
     mapEL,
@@ -208,30 +213,46 @@ extractFromKeywordClause :: KeywordClause a -> (a, a)
 extractFromKeywordClause ((_, (cond, _)), (_, (body, _))) =
   (cond, body)
 
-data RawGeist a = RawGeist
+data RawGeistF v a = RawGeist
   { loc :: Hint,
     name :: (a, C),
     isConstLike :: IsConstLike,
     isDestPassing :: IsDestPassing,
     impParams :: (SE.Series (RawBinder RawType), C),
     expParams :: Params RawType,
-    defaultParams :: (SE.Series (RawBinder RawType, RawTerm), C),
+    defaultParams :: (SE.Series (RawBinder RawType, v), C),
     cod :: (C, RawType)
   }
 
-instance Functor RawGeist where
+type RawGeist =
+  RawGeistF RawTerm
+
+type RawNominalGeist =
+  RawGeistF ()
+
+instance Functor (RawGeistF v) where
   fmap f geist =
     geist {name = first f (name geist)}
 
-data RawDef a = RawDef
-  { geist :: RawGeist a,
+pushCommentToGeist :: C -> RawGeistF v a -> RawGeistF v a
+pushCommentToGeist c geist =
+  geist {name = second (c ++) (name geist)}
+
+data RawDefF v a = RawDef
+  { geist :: RawGeistF v a,
     leadingComment :: C,
     body :: RawTerm,
     trailingComment :: C,
     endLoc :: Loc
   }
 
-instance Functor RawDef where
+type RawDef =
+  RawDefF RawTerm
+
+type RawNominalDef =
+  RawDefF ()
+
+instance Functor (RawDefF v) where
   fmap f def =
     def {geist = fmap f (geist def)}
 
@@ -265,7 +286,7 @@ data GeistKeys = GeistKeys
     geistDefaultKeys :: [Key]
   }
 
-getGeistKeys :: RawGeist a -> GeistKeys
+getGeistKeys :: RawGeistF v a -> GeistKeys
 getGeistKeys geist = do
   let binderKey (_, _, x, _, _, _) = x
   GeistKeys
@@ -360,8 +381,8 @@ data RawMagic
   | Global C Hint EN.ExternalName
   | OpaqueValue C (EL RawTerm)
   | CallType C (EL RawTerm) (EL RawTerm) (EL RawTerm) (EL RawTerm) (Maybe C)
-  | InspectType (EL RawType) (Maybe C)
-  | EqType (EL RawType) (EL RawType) (Maybe C)
+  | InspectType C (EL RawType) (Maybe C)
+  | EqType C (EL RawType) (EL RawType) (Maybe C)
   | ShowType C (EL RawType) (Maybe C)
   | TextCons C (EL RawTerm) (EL RawTerm) (Maybe C)
   | TextUncons C (EL RawTerm) (Maybe C)

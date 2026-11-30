@@ -51,9 +51,9 @@ define _simplify-doc(d: doc) -> doc {
   }
 }
 
-inline-meta vet-simple<a>(x: '&a)[ribbon-length: 'int := quote {50}] -> 'unit {
+define-meta vet-simple<a>(x: '&a)[ribbon-length: 'int := quote {50}] -> 'unit {
   quote {
-    let tmp = unquote {to-doc(x, quote {False})};
+    let tmp = to-doc(unquote {x}, False);
     pin tmp = _simplify-doc(tmp);
     pin item = show-doc(tmp, unquote {ribbon-length});
     print(item);
@@ -253,6 +253,10 @@ define call-dependent-defaults-in-local-functions(n: int) -> unit {
       };
     add-int(f(m), f(m)[d := 10])
   };
+  define h(p: int)[d: int := p, e: int := add-int(d, p)] -> int {
+    add-int(add-int(p, d), e)
+  };
+  expect-int("dependent defaults of a local define\n", h(n), 12);
   expect-int("dependent defaults in a local define\n", g(n), 38);
   expect-int("dependent defaults in a local inline\n", go(n), 38)
 }
@@ -272,7 +276,7 @@ define call-inline-dependent-default() -> unit {
   expect-int("inline dependent defaults: last override\n", inline-dependent-default(4)[w := 8], 12)
 }
 
-inline-meta default-meta(x: 'int)[n: 'int := quote {0}] -> 'int {
+define-meta default-meta(x: 'int)[n: 'int := quote {0}] -> 'int {
   quote {add-int(unquote {x}, unquote {n})}
 }
 
@@ -283,11 +287,11 @@ define use-default-meta() -> unit {
   print-int-line(result-overridden)
 }
 
-inline-meta meta-add(x: 'int, y: 'int) -> 'int {
+define-meta meta-add(x: 'int, y: 'int) -> 'int {
   quote {add-int(unquote {x}, unquote {y})}
 }
 
-inline-meta dependent-default-meta(x: 'int)[
+define-meta dependent-default-meta(x: 'int)[
   lo: 'int := quote {add-int(unquote {x}, 2)},
   hi: 'int := meta-add(lo, x),
   total: 'int := quote {add-int(unquote {lo}, unquote {hi})},
@@ -295,14 +299,14 @@ inline-meta dependent-default-meta(x: 'int)[
   quote {add-int(unquote {total}, 100)}
 }
 
-inline-meta inline-dependent-default-meta(x: 'int)[
+define-meta inline-dependent-default-meta(x: 'int)[
   delta: 'int := quote {add-int(unquote {x}, 1)},
   answer: 'int := meta-add(x, delta),
 ] -> 'int {
   quote {add-int(unquote {answer}, 2000)}
 }
 
-inline-meta vector-from-defaults(lo: 'int, hi: 'int) -> 'vector(int) {
+define-meta vector-from-defaults(lo: 'int, hi: 'int) -> 'vector(int) {
   quote {
     let lo0 = unquote {lo};
     let hi0 = unquote {hi};
@@ -310,7 +314,7 @@ inline-meta vector-from-defaults(lo: 'int, hi: 'int) -> 'vector(int) {
   }
 }
 
-inline-meta dependent-default-vector(seed: 'int)[
+define-meta dependent-default-vector(seed: 'int)[
   lo: 'int := quote {sub-int(unquote {seed}, 1)},
   hi: 'int := quote {add-int(unquote {lo}, 4)},
   expected-lo: 'int := lo,
@@ -358,7 +362,7 @@ define once-runtime(x: int)[y: int := x, z: int := add-int(y, 1)] -> int {
   add-int(add-int(x, y), z)
 }
 
-inline-meta twice-code(c: 'int)[
+define-meta twice-code(c: 'int)[
   d: 'int := quote {
     let t = unquote {c};
     add-int(t, 1)
@@ -380,6 +384,19 @@ define call-defaults-evaluated-once() -> unit {
   print-int-line(unquote {twice-code(quote {noisy-int(9)})});
 }
 
+nominal {
+  define scale-early(x: int)[factor: int] -> int,
+}
+
+define call-scale-early() -> unit {
+  print-int-line(scale-early(3));
+  print-int-line(scale-early(3)[factor := 4]);
+}
+
+define scale-early(x: int)[factor: int := 2] -> int {
+  mul-int(x, factor)
+}
+
 define main() -> unit {
   call-default-top();
   call-default-list();
@@ -397,6 +414,7 @@ define main() -> unit {
   use-dependent-default-meta();
   expect-int("key argument names a variable of the caller\n", add-key-to(7), 107);
   call-defaults-evaluated-once();
+  call-scale-early();
 }
 
 define zen() -> unit {

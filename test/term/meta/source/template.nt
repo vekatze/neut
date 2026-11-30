@@ -1,0 +1,266 @@
+import {
+  core::int.io {print-int-line},
+  core::type-value {Int64},
+}
+
+nominal {
+  template get-type-code<a>(x: a)[pad: int] -> int,
+}
+
+trope wide {
+  template get-type-code<bool>(x: bool)[pad: int] -> int {
+    let _ = x;
+    add-int(pad, 1000)
+  }
+}
+
+template early() -> int {
+  get-type-code(True)[pad := 5]
+}
+
+template get-type-code<a>(x: a)[pad: int := 1] -> int {
+  let _ = x;
+  unquote {
+    match magic inspect-type(a) {
+    | Int64 =>
+      quote {add-int(pad, 64)}
+    | _ =>
+      quote {add-int(pad, 0)}
+    }
+  }
+}
+
+define captured(n: int) -> int {
+  let k = add-int(n, 1);
+  template scale<a>(x: a) -> int {
+    let _ = x;
+    unquote {
+      match magic inspect-type(a) {
+      | Int64 =>
+        quote {mul-int(k, 2)}
+      | _ =>
+        quote {mul-int(k, 3)}
+      }
+    }
+  };
+  add-int(scale<int>(1), add-int(scale(True), scale<int>(2)))
+}
+
+data cell {
+| Cell(int, int)
+}
+
+template shift<a>(+c: cell, x: a) ->> cell {
+  let _ = x;
+  let Cell(l, r) = c;
+  unquote {
+    match magic inspect-type(a) {
+    | Int64 =>
+      quote {Cell(add-int(l, 1), r)}
+    | _ =>
+      quote {Cell(add-int(l, 2), r)}
+    }
+  }
+}
+
+trope shifted {
+  template shift<bool>(+c: cell, x: bool) ->> cell {
+    let _ = x;
+    let Cell(l, r) = c;
+    Cell(l, add-int(r, 100))
+  }
+}
+
+define sum-cell(c: cell) -> int {
+  let Cell(l, r) = c;
+  add-int(l, r)
+}
+
+define captured-cell(n: int) -> int {
+  template pair<a>(x: a) ->> cell {
+    let _ = x;
+    Cell(n, n)
+  };
+  sum-cell(pair@(True))
+}
+
+define captured-list(!xs: list(int)) -> int {
+  template head-or-zero<a>(x: a) -> int {
+    let _ = x;
+    match xs {
+    | Nil =>
+      0
+    | Cons(y, _) =>
+      y
+    }
+  };
+  add-int(head-or-zero(True), add-int(head-or-zero(Unit), head-or-zero(True)))
+}
+
+template outer<b>() -> int {
+  template f<a>(x: a) -> int {
+    let _ = x;
+    unquote {
+      if magic eq-type(b, int) {
+        quote {1}
+      } else {
+        quote {0}
+      }
+    }
+  };
+  f(True)
+}
+
+define-meta make-scaled(x: 'int) -> 'int {
+  quote {
+    template scaled<a>(y: a) -> int {
+      let _ = y;
+      mul-int(unquote {x}, 2)
+    };
+    add-int(scaled(True), scaled(Unit))
+  }
+}
+
+define captured-type-first<b, c>(x: b, y: c) -> int {
+  template drop-and-compare<a>(v: a) -> int {
+    let _ = v;
+    unquote {
+      if magic eq-type(a, b) {
+        quote {1}
+      } else {
+        quote {0}
+      }
+    }
+  };
+  add-int(mul-int(drop-and-compare(x), 10), drop-and-compare(y))
+}
+
+define captured-type-last<b, c>() -> int {
+  template compare<a>() -> int {
+    unquote {
+      if magic eq-type(a, b) {
+        quote {1}
+      } else {
+        quote {0}
+      }
+    }
+  };
+  add-int(mul-int(compare<c>(), 10), compare<b>())
+}
+
+define captured-by-nested<b>(!xs: list(int), n: int) -> int {
+  template outer<a>(i: int) -> int {
+    template inner(j: int) -> int {
+      outer<bool>(j)
+    };
+    if eq-int(i, 0) {
+      let k =
+        unquote {
+          if magic eq-type(a, b) {
+            quote {100}
+          } else {
+            quote {0}
+          }
+        };
+      match xs {
+      | Nil =>
+        k
+      | Cons(y, _) =>
+        add-int(k, y)
+      }
+    } else {
+      add-int(1, inner(sub-int(i, 1)))
+    }
+  };
+  outer<bool>(n)
+}
+
+define captured-by-default(k: int, n: int) -> int {
+  template countdown(i: int)[d: int := k] -> int {
+    if eq-int(i, 0) {
+      d
+    } else {
+      add-int(1, countdown(sub-int(i, 1)))
+    }
+  };
+  countdown(n)
+}
+
+define captured-by-meta(k: int, n: int) -> int {
+  template countdown(i: int) -> int {
+    if eq-int(i, 0) {
+      k
+    } else {
+      unquote {
+        define-meta step(j: 'int) -> 'int {
+          quote {add-int(1, countdown(unquote {j}))}
+        };
+        step(quote {sub-int(i, 1)})
+      }
+    }
+  };
+  countdown(n)
+}
+
+define captured-through-type<b>(!f: (int)[d: b] -> int, n: int) -> int {
+  template apply-later(i: int) -> int {
+    define wait(j: int) -> int {
+      if eq-int(j, 0) {
+        f(i)
+      } else {
+        wait(sub-int(j, 1))
+      }
+    };
+    wait(2)
+  };
+  apply-later(n)
+}
+
+define add-fifty(i: int)[d: bool := True] -> int {
+  let _ = d;
+  add-int(i, 50)
+}
+
+define captured-self(n: int) -> int {
+  define countdown(i: int) -> int {
+    template next(j: int) -> int {
+      countdown(j)
+    };
+    if eq-int(i, 0) {
+      53
+    } else {
+      next(sub-int(i, 1))
+    }
+  };
+  countdown(n)
+}
+
+define report() -> unit {
+  print-int-line(get-type-code<int>(3));
+  print-int-line(get-type-code(True));
+  print-int-line(get-type-code<int>(3)[pad := 10]);
+  print-int-line({
+    invoke wide;
+    get-type-code(True)
+  });
+  print-int-line(early());
+  print-int-line(captured(4));
+  print-int-line(sum-cell(shift@(~Cell(10, 20), add-int(0, 1))));
+  print-int-line(sum-cell(shift@(~Cell(10, 20), True)));
+  print-int-line({
+    invoke shifted;
+    sum-cell(shift@(~Cell(10, 20), True))
+  });
+  print-int-line(captured-cell(4));
+  print-int-line(captured-list(List::[5, 6]));
+  print-int-line(outer<int>());
+  print-int-line(outer<bool>());
+  print-int-line(make-scaled::(3));
+  print-int-line(captured-type-first<list(int), int>(List::[10, 20, 30], 4096));
+  print-int-line(captured-type-last<int, bool>());
+  print-int-line(captured-by-nested<int>(List::[40, 50], 2));
+  print-int-line(captured-by-default(40, 3));
+  print-int-line(captured-by-meta(40, 4));
+  print-int-line(captured-through-type<bool>(add-fifty, 1));
+  print-int-line(captured-self(2));
+}

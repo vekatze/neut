@@ -1,0 +1,4 @@
+template tag<a>(x: a) -> int {
+  let _ = x;
+  7
+}

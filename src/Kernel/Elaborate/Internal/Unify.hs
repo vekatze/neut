@@ -11,7 +11,6 @@ import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class
 import Data.HashMap.Strict qualified as Map
-import Data.IntMap qualified as IntMap
 import Data.List (partition)
 import Data.Set qualified as S
 import Data.Text qualified as T
@@ -22,6 +21,7 @@ import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
 import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Elaborate.Internal.TypeMessage (describeTypeVars)
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Arity qualified as Arity
@@ -36,7 +36,7 @@ import Language.WeakTerm.Eq qualified as WT
 import Language.WeakTerm.FreeVars
 import Language.WeakTerm.Holes
 import Language.WeakTerm.Subst qualified as Subst
-import Language.WeakTerm.ToText (numberHoles, toTextTypeNumbered)
+import Language.WeakTerm.ToText (makeMessageNaming, toTextTypeNamed)
 import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Log qualified as L
 import Logger.LogLevel qualified as L
@@ -76,7 +76,8 @@ constraintToRemark h sub c = do
     C.Eq expected actual -> do
       expected' <- fillAsMuchAsPossible h sub expected
       actual' <- fillAsMuchAsPossible h sub actual
-      return $ L.newLog (WT.metaOfType actual) L.Error $ constructErrorMessageEq h actual' expected'
+      message <- liftIO $ constructErrorMessageEq h actual' expected'
+      return $ L.newLog (WT.metaOfType actual) L.Error message
 
 fillAsMuchAsPossible :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillAsMuchAsPossible h sub e = do
@@ -84,18 +85,19 @@ fillAsMuchAsPossible h sub e = do
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
 
-constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> T.Text
+constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
 constructErrorMessageEq h found expected = do
   let showCanonicalDD = ModulePath.renderCanonicalDD (modulePathMap h)
   let collidingNameSet = collidingNames expected found
   let showCollidingDD dd = if S.member dd collidingNameSet then showCanonicalDD dd else DD.localLocator dd
-  let numbering = numberHoles [expected, found]
-  let renderWith showDD = (toTextTypeNumbered showDD numbering expected, toTextTypeNumbered showDD numbering found)
+  let naming = makeMessageNaming [expected, found]
+  let renderWith showDD = (toTextTypeNamed showDD naming expected, toTextTypeNamed showDD naming found)
   let (expected', found') =
         firstDistinctRendering
           (renderWith showCanonicalDD)
           [renderWith DD.localLocator, renderWith showCollidingDD]
-  "Expected:\n  " <> expected' <> "\nFound:\n  " <> found'
+  description <- describeTypeVars h naming
+  return $ "Expected:\n  " <> expected' <> "\nFound:\n  " <> found' <> description
 
 firstDistinctRendering :: (T.Text, T.Text) -> [(T.Text, T.Text)] -> (T.Text, T.Text)
 firstDistinctRendering fallback renderingList =
@@ -142,14 +144,11 @@ collectGlobalDDs ty =
 
 detectPossibleInfiniteLoop :: Handle -> C.Constraint -> App ()
 detectPossibleInfiniteLoop h c = do
-  let Handle {inlineLimit, currentStep} = h
-  when (inlineLimit < currentStep) $ do
+  let Handle {reductionLimit, currentStep} = h
+  when (reductionLimit < currentStep) $ do
     sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
     l <- constraintToRemark h sub c
-    let suffix =
-          "\n(Exceeded max recursion depth of "
-            <> T.pack (show inlineLimit)
-            <> " during unification)"
+    let suffix = "\n(Exceeded the reduction limit of " <> T.pack (show reductionLimit) <> ")"
     throwError $ E.MakeError [l {L.content = L.content l <> suffix}]
 
 simplify :: Handle -> [SuspendedConstraint] -> [(C.Constraint, C.Constraint)] -> App [SuspendedConstraint]
@@ -311,28 +310,13 @@ simplifyBinder ::
   ([BinderF WT.WeakType], [WT.WeakType]) ->
   IO [(C.Constraint, C.Constraint)]
 simplifyBinder h orig (impParams1, types1) (impParams2, types2) = do
-  (impConstraints, sub) <- simplifyTypeBinders h orig IntMap.empty impParams1 impParams2
+  let impConstraints = zipWith (\(_, _, _, t1) (_, _, _, t2) -> (C.Eq t1 t2, orig)) impParams1 impParams2
+  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TVar x1) impParams1
+  let sub = Subst.makeTypeSubst (map getBinderIdent impParams2) typeVars1
   constraints <- forM (zip types1 types2) $ \(t1, t2) -> do
     t2' <- Subst.substType (substHandle h) sub t2
     return (C.Eq t1 t2', orig)
   return $ impConstraints ++ constraints
-
-simplifyTypeBinders ::
-  Handle ->
-  C.Constraint ->
-  Subst.TypeSubst ->
-  [BinderF WT.WeakType] ->
-  [BinderF WT.WeakType] ->
-  IO ([(C.Constraint, C.Constraint)], Subst.TypeSubst)
-simplifyTypeBinders h orig sub params1 params2 =
-  case (params1, params2) of
-    ((m1, _, x1, t1) : xts1, (_, _, x2, t2) : xts2) -> do
-      t2' <- Subst.substType (substHandle h) sub t2
-      let sub' = IntMap.insert (Ident.toInt x2) (Subst.TypeValue (m1 :< WT.TVar x1)) sub
-      (rest, sub'') <- simplifyTypeBinders h orig sub' xts1 xts2
-      return ((C.Eq t1 t2', orig) : rest, sub'')
-    _ ->
-      return ([], sub)
 
 asAppliedTypeConstructor :: WT.WeakType -> Maybe (WT.WeakType, [WT.WeakType])
 asAppliedTypeConstructor t =

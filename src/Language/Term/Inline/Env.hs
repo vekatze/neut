@@ -3,6 +3,7 @@ module Language.Term.Inline.Env
   )
 where
 
+import Data.HashSet qualified as S
 import Data.IORef
 import Gensym.Handle qualified as GensymHandle
 import Kernel.Common.Handle.Global.Data qualified as Data
@@ -10,6 +11,8 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Term.Inline.Handle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Trace qualified as Trace
@@ -17,14 +20,16 @@ import Language.Term.Trace qualified as Trace
 data Env = Env
   { gensymHandle :: GensymHandle.Handle,
     dmap :: DefMap,
+    declaredExpandedSet :: S.HashSet DD.DefiniteDescription,
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
     tagHandle :: Tag.Handle,
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
-    inlineLimit :: Int,
-    specializationTable :: IORef SpecializationTable,
-    pendingSpecializationDefs :: IORef [Stmt.Stmt],
+    reductionLimit :: Int,
+    instanceTable :: IORef InstanceTable,
+    pendingInstanceDefs :: IORef [Stmt.Stmt],
+    instanceOwner :: SGL.StrictGlobalLocator,
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: Trace.Handle
