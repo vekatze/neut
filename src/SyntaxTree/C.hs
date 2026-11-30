@@ -3,6 +3,7 @@ module SyntaxTree.C
     Comment (..),
     toLineComment,
     isInlineComment,
+    isBlank,
     joinComments,
   )
 where
@@ -33,6 +34,10 @@ isInlineComment c =
       True
     _ ->
       False
+
+isBlank :: C -> Bool
+isBlank =
+  all (== BlankLine)
 
 joinComments :: C -> C -> C
 joinComments c1 c2 =

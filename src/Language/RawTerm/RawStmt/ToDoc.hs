@@ -77,17 +77,17 @@ decTopDocList :: C -> [(Maybe D.Doc, C)] -> D.Doc
 decTopDocList c docList =
   case docList of
     [] ->
-      attachStmtComment c D.Nil
+      RT.attachLeadingComment c D.Nil
     [(Nothing, c')] ->
-      attachStmtComment (c ++ c') D.Nil
+      RT.attachLeadingComment (c ++ c') D.Nil
     [(Just doc, c')] ->
-      if null c'
-        then attachStmtComment c $ D.join [doc, D.line]
-        else attachStmtComment c $ D.join [doc, D.line, D.line, decTopDocList c' []]
+      if isBlank c'
+        then RT.attachLeadingComment c $ D.join [doc, D.line]
+        else RT.attachLeadingComment c $ D.join [doc, D.line, decTopDocList c' []]
     (Nothing, c') : rest ->
       decTopDocList (c ++ c') rest
     (Just doc, c') : rest -> do
-      attachStmtComment c $ D.join [doc, D.line, D.line, decTopDocList c' rest]
+      RT.attachLeadingComment c $ D.join [doc, D.line, decTopDocList c' rest]
 
 decImport :: ImportInfo -> RawImport -> (Maybe D.Doc, C)
 decImport importInfo importStmt = do
@@ -402,11 +402,11 @@ decNamespaceBody :: C -> [(RawStmt, C)] -> D.Doc
 decNamespaceBody c stmtList =
   case stmtList of
     [] ->
-      attachStmtComment c D.Nil
+      RT.attachLeadingComment c D.Nil
     [(stmt, c')] ->
-      attachStmtComment c $ D.join [decStmt stmt, C.decode c']
+      RT.attachLeadingComment c $ D.join [decStmt stmt, C.decode c']
     (stmt, c') : rest ->
-      attachStmtComment c $ D.join [decStmt stmt, D.line, D.line, decNamespaceBody c' rest]
+      RT.attachLeadingComment c $ D.join [decStmt stmt, D.line, decNamespaceBody c' rest]
 
 decExposeItem :: RawExposeItem -> D.Doc
 decExposeItem (RawExposeItem _ (name, cName) asClause) = do
@@ -470,7 +470,7 @@ decTropeEntryItems entries =
     [(c, tropeEntry)] ->
       decTropeEntry c tropeEntry
     (c, tropeEntry) : rest ->
-      D.join [decTropeEntry c tropeEntry, D.line, D.line, decTropeEntryItems rest]
+      D.join [decTropeEntry c tropeEntry, D.line, decTropeEntryItems rest]
 
 decDataParams :: Maybe (RT.Params RT.RawType) -> D.Doc
 decDataParams paramsOrNone =

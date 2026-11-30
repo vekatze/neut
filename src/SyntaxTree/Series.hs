@@ -37,7 +37,7 @@ import Data.Bifunctor
 import Data.Either (isLeft)
 import Data.List (partition, sortBy)
 import Data.Text qualified as T
-import SyntaxTree.C (C, isInlineComment, toLineComment)
+import SyntaxTree.C (C, Comment (BlankLine), isBlank, isInlineComment, toLineComment)
 
 data Separator
   = Comma
@@ -253,11 +253,13 @@ extract series =
 
 isEmpty :: Series a -> Bool
 isEmpty series =
-  null (elems series) && null (trailingComment series)
+  null (elems series) && isBlank (trailingComment series)
 
 sortSeriesBy :: (a -> a -> Ordering) -> Series a -> Series a
 sortSeriesBy cmp series = do
-  let (openerComment, anchoredList, trailing) = anchorComments (elems series) (trailingComment series)
+  let dropBlankLines = Prelude.filter (/= BlankLine)
+  let elemList = map (first dropBlankLines) (elems series)
+  let (openerComment, anchoredList, trailing) = anchorComments elemList (dropBlankLines $ trailingComment series)
   let cmp' (_, x, _) (_, y, _) = cmp x y
   let (elems', trailing') = unanchorComments openerComment (sortBy cmp' anchoredList) trailing
   series {elems = elems', trailingComment = trailing'}
@@ -365,7 +367,7 @@ comments series =
 
 hasComment :: Series a -> Bool
 hasComment series = do
-  not $ null $ comments series
+  not $ isBlank $ comments series
 
 removeComments :: Series a -> Series a
 removeComments series =

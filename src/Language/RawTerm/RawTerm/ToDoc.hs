@@ -13,6 +13,7 @@ module Language.RawTerm.RawTerm.ToDoc
     decGeist,
     decGeistSimple,
     attachComment,
+    attachLeadingComment,
     nominalDefaultParamToDoc,
   )
 where

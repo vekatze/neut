@@ -164,8 +164,8 @@ barSeq' elems trailingComment = do
 
 decodeClauseHeader :: C -> D.Doc
 decodeClauseHeader c =
-  if null c
-    then D.Nil
+  if isBlank c
+    then C.decode c
     else D.nest D.indent $ D.join [D.line, C.decode c]
 
 decodePrefix :: Series a -> D.Doc
@@ -202,8 +202,8 @@ decodeHorizontallyIfPossible' series = do
 
 isHorizontalSeries :: Series D.Doc -> Bool
 isHorizontalSeries series = do
-  null (trailingComment series)
-    && all (\(c, d) -> null c || D.isMulti [d]) (elems series)
+  isBlank (trailingComment series)
+    && all (\(c, d) -> isBlank c || D.isMulti [d]) (elems series)
     && isHorizontalSeries' (map snd $ elems series)
     && not (hasOptionalSeparator series)
 

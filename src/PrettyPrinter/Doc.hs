@@ -177,9 +177,13 @@ addCode t docLine =
     else
       docLine
         { codeTexts = t : codeTexts docLine,
-          commentsWithinCode = commentsWithinCode docLine ++ commentsAfterCode docLine,
+          commentsWithinCode = commentsWithinCode docLine ++ filter (not . isBlankLine) (commentsAfterCode docLine),
           commentsAfterCode = []
         }
+
+isBlankLine :: PlacedComment -> Bool
+isBlankLine (_, com) =
+  com == C.BlankLine
 
 addComment :: PlacedComment -> DocLine -> DocLine
 addComment placed docLine =

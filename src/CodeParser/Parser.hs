@@ -100,10 +100,7 @@ spaceConsumer =
     maybeInlineComment <- optional commentText
     c <- takeSpace
     lineComments <- many lineComment
-    let comments = map InlineComment (maybeToList maybeInlineComment) ++ c ++ concat lineComments
-    if any (/= BlankLine) comments
-      then return comments
-      else return []
+    return $ map InlineComment (maybeToList maybeInlineComment) ++ c ++ concat lineComments
 
 {-# INLINE isAsciiSpaceOrNewLine #-}
 isAsciiSpaceOrNewLine :: Char -> Bool
