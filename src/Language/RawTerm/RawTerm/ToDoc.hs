@@ -392,23 +392,19 @@ toDoc term =
     _ :< Annotation {} -> do
       D.text "<annot>"
     _ :< If ifClause elseIfClauseList elseBody -> do
-      let ifClause' = decodeKeywordClause "if" $ mapKeywordClause toDoc ifClause
-      let elseIfClauseList' = map (decodeKeywordClause "else-if" . mapKeywordClause toDoc) elseIfClauseList
-      let elseBody' = decodeBlock $ RT.mapEL toDoc elseBody
-      D.join
-        [ PI.arrange
-            [ PI.horizontal ifClause',
-              PI.horizontal $ D.intercalate (D.text " ") elseIfClauseList'
-            ],
-          PI.arrange
-            [ PI.horizontal $ D.text "else",
-              PI.inject elseBody'
-            ]
+      let clauses = map (mapKeywordClause toDoc) (ifClause : elseIfClauseList)
+      let elseBody' = RT.mapEL toDoc elseBody
+      let isVertical = any isVerticalKeywordClause clauses || isVerticalBlock elseBody'
+      let clauses' = zipWith (decodeKeywordClause isVertical) ("if" : repeat "else-if") clauses
+      PI.arrange
+        [ PI.horizontal $ D.intercalate (D.text " ") clauses',
+          PI.horizontal $ D.text "else",
+          PI.inject $ decodeBlock' isVertical elseBody'
         ]
     _ :< When whenClause -> do
-      decodeKeywordClause "when" $ mapKeywordClause toDoc whenClause
+      decodeKeywordClause False "when" $ mapKeywordClause toDoc whenClause
     _ :< With withClause -> do
-      decodeKeywordClause "with" $ mapKeywordClause toDoc withClause
+      decodeKeywordClause False "with" $ mapKeywordClause toDoc withClause
     _ :< Seq (e1, c1) c2 e2 -> do
       D.join [toDoc e1, D.text ";", D.line, attachLeadingComment (c1 ++ c2) $ toDoc e2]
     _ :< SeqEnd e1 -> do
@@ -532,15 +528,23 @@ decodeTypeDef nameDecoder keyword c def = do
         decodeBlock (RT.typeLeadingComment def, (typeToDoc $ RT.typeBody def, RT.typeTrailingComment def))
       ]
 
-decodeKeywordClause :: T.Text -> KeywordClause D.Doc -> D.Doc
-decodeKeywordClause k ((c1, (cond, c2)), body) = do
+decodeKeywordClause :: Bool -> T.Text -> KeywordClause D.Doc -> D.Doc
+decodeKeywordClause forceVertical k (cond, body) = do
   D.join
     [ PI.arrange
         [ PI.beforeBareSeries $ D.text k,
-          PI.bareSeries $ D.join [attachComment c1 cond, C.decodeHoisted c2]
+          PI.bareSeries $ decodeCondition cond
         ],
-      decodeBlock body
+      decodeBlock' forceVertical body
     ]
+
+decodeCondition :: EL D.Doc -> D.Doc
+decodeCondition (c1, (cond, c2)) =
+  D.join [attachComment c1 cond, C.decodeHoisted c2]
+
+isVerticalKeywordClause :: KeywordClause D.Doc -> Bool
+isVerticalKeywordClause (cond, body) =
+  D.isMulti [decodeCondition cond] || isVerticalBlock body
 
 decodeLetBody :: C -> RawTerm -> D.Doc
 decodeLetBody c1 e = do
