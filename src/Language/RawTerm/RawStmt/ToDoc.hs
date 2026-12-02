@@ -450,7 +450,7 @@ decTropeTarget :: RawTropeTarget -> D.Doc
 decTropeTarget (name, (targetArgs, c)) =
   PI.arrange
     [ PI.inject $ RT.nameToDoc name,
-      PI.inject $ RT.attachComment c $ SE.decodeHorizontallyIfPossible $ fmap RT.typeToDoc targetArgs
+      PI.inject $ RT.attachComment c $ SE.decode $ fmap RT.typeToDoc targetArgs
     ]
 
 decTropeEntryBlock :: SE.Series (RawTropeEntry) -> D.Doc

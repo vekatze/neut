@@ -63,7 +63,7 @@ toDoc term =
       PI.arrange
         [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, destMarkToDoc isDestCall],
           PI.inject $ decodeImpArgs mImpArgs,
-          PI.inject $ SE.decodeHorizontallyIfPossible $ fmap markedArgToDoc expArgs,
+          PI.inject $ SE.decode $ fmap markedArgToDoc expArgs,
           PI.inject $ maybe D.Nil decPiElimKey mDefaultArgs
         ]
     _ :< PiElimImplicit name c impArgs -> do
@@ -80,13 +80,13 @@ toDoc term =
     _ :< PiElimRule name c es -> do
       PI.arrange
         [ PI.inject $ attachComment c $ metaNameToDoc name,
-          PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es
+          PI.inject $ SE.decode $ fmap toDoc es
         ]
     _ :< PiElimMeta name c mImpArgs c2 es c3 mDefaultArgs -> do
       PI.arrange
         [ PI.inject $ attachComment (c ++ c2 ++ c3) $ metaNameToDoc name,
           PI.inject $ decodeImpArgs mImpArgs,
-          PI.inject $ SE.decodeHorizontallyIfPossible $ fmap toDoc es,
+          PI.inject $ SE.decode $ fmap toDoc es,
           PI.inject $ maybe D.Nil decPiElimKey mDefaultArgs
         ]
     _ :< PiElimMetaByKey name c mImpArgs c2 kvs -> do
@@ -208,7 +208,7 @@ toDoc term =
       D.join
         [ PI.arrange
             [ PI.beforeBareSeries $ attachComment c1 $ D.text "invoke",
-              PI.bareSeriesWithoutSpace $ SE.decodeHorizontallyIfPossible $ fmap (nameToDoc . snd) tropeNames,
+              PI.bareSeriesWithoutSpace $ SE.decode $ fmap (nameToDoc . snd) tropeNames,
               PI.inject $ D.text ";",
               PI.inject $ C.decode c2
             ],
@@ -442,7 +442,7 @@ typeToDoc ty =
     _ :< TyApp t c args ->
       PI.arrange
         [ PI.inject $ typeToDoc t,
-          PI.inject $ attachComment c $ SE.decodeHorizontallyIfPossible $ fmap typeToDoc args
+          PI.inject $ attachComment c $ SE.decode $ fmap typeToDoc args
         ]
     _ :< Pi (impParams, c1) (expParams, c3) (defaultParams, c2) piKind c cod _ -> do
       let hasDefault = not (SE.isEmpty defaultParams)
@@ -469,7 +469,7 @@ typeToDoc ty =
         else
           PI.arrange
             [ PI.inject base,
-              PI.inject $ SE.decodeHorizontallyIfPossible $ typeToDoc <$> SE.fromList' es
+              PI.inject $ SE.decode $ typeToDoc <$> SE.fromList' es
             ]
     _ :< Box t -> do
       D.join [D.text "^", typeToDoc t]
@@ -975,7 +975,7 @@ prefixSourceMark isSourceArg doc =
 
 decodeImpArgs :: Maybe (SE.Series RawType) -> D.Doc
 decodeImpArgs =
-  maybe D.Nil (SE.decodeHorizontallyIfPossible . fmap typeToDoc)
+  maybe D.Nil (SE.decode . fmap typeToDoc)
 
 attachComment :: C -> D.Doc -> D.Doc
 attachComment c doc =

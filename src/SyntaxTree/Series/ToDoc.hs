@@ -2,11 +2,9 @@ module SyntaxTree.Series.ToDoc
   ( decode,
     decode',
     decodeInHead,
-    decodeHorizontallyIfPossible,
   )
 where
 
-import Data.Bifunctor (first)
 import Data.Text qualified as T
 import PrettyPrinter.Doc qualified as D
 import PrettyPrinter.Piece qualified as PI
@@ -73,14 +71,16 @@ _decode forceVertical series = do
               layout $ arranger $ barSeq (elems series) isVertical (trailingComment series),
               PI.inject $ D.text close
             ]
-        Comma -> do
-          let layout = if isVertical then PI.nest else PI.idOrNest
-          PI.arrange
-            [ PI.inject prefix',
-              PI.inject $ D.text open,
-              layout $ arranger $ commaSeq (elems series) isVertical (trailingComment series),
-              PI.inject $ D.text close
-            ]
+        Comma
+          | isVertical ->
+              PI.arrange
+                [ PI.inject prefix',
+                  PI.inject $ D.text open,
+                  PI.nest $ arranger $ commaSeq (elems series) isVertical (trailingComment series),
+                  PI.inject $ D.text close
+                ]
+          | otherwise ->
+              D.join [prefix', D.text open, PI.arrange $ commaSeqHorizontal $ extract series, D.text close]
 
 isVerticalSeries :: Series (D.Doc, T.Text, D.Doc) -> Bool
 isVerticalSeries series = do
@@ -175,42 +175,6 @@ decodePrefix series =
       D.Nil
     Just (p, c) ->
       D.join [C.decodeHoisted c, D.text p]
-
-decodeHorizontallyIfPossible :: Series D.Doc -> D.Doc
-decodeHorizontallyIfPossible series =
-  if isPartOfHead series
-    then withoutBreakingByComments decodeHorizontallyIfPossible' series
-    else decodeHorizontallyIfPossible' series
-
-decodeHorizontallyIfPossible' :: Series D.Doc -> D.Doc
-decodeHorizontallyIfPossible' series = do
-  case separator series of
-    Comma
-      | Just k <- container series,
-        isHorizontalSeries series -> do
-          let prefix' = decodePrefix series
-          let (open, close) = getContainerPair k
-          let elems' = map (uncurry attachComment . first (map toLineComment)) $ elems series
-          PI.arrange
-            [ PI.inject prefix',
-              PI.inject $ D.text open,
-              PI.inject $ PI.arrange $ commaSeqHorizontal elems',
-              PI.inject $ D.text close
-            ]
-    _ ->
-      _decode False series
-
-isHorizontalSeries :: Series D.Doc -> Bool
-isHorizontalSeries series = do
-  isBlank (trailingComment series)
-    && all (\(c, d) -> isBlank c || D.isMulti [d]) (elems series)
-    && isHorizontalSeries' (map snd $ elems series)
-    && not (hasOptionalSeparator series)
-
--- [single, ..., single, multi, .., multi] <=> True
-isHorizontalSeries' :: [D.Doc] -> Bool
-isHorizontalSeries' docs =
-  all (\d -> D.isMulti [d]) $ dropWhile (\d -> not (D.isMulti [d])) docs
 
 commaSeqHorizontal :: [D.Doc] -> [PI.Piece]
 commaSeqHorizontal elems =
