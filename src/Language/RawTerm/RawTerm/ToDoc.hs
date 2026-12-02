@@ -133,10 +133,7 @@ toDoc term =
               PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
-          PI.arrange
-            [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e
-            ],
+          decodeLetBody c3 e,
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
@@ -153,7 +150,7 @@ toDoc term =
     _ :< TauIntro c1 (c2, (ty, c3)) -> do
       PI.arrange
         [ PI.horizontal $ attachComment c1 $ D.text "pack-type",
-          PI.inject $ decodeBrace' False c2 (typeToDoc ty) c3
+          PI.inject $ decodeBlock (c2, (typeToDoc ty, c3))
         ]
     _ :< TauElim c1 (_, k, x, c2) c3 e1 c4 _ c5 e2 _ -> do
       D.join
@@ -161,10 +158,7 @@ toDoc term =
             [ PI.beforeBareSeries $ D.text "unpack-type",
               PI.bareSeries $ attachComment (c1 ++ c2) $ prefixUnsafeTypeAttrs k $ nameToDoc $ N.Bare x
             ],
-          PI.arrange
-            [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e1
-            ],
+          decodeLetBody c3 e1,
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc e2
         ]
@@ -176,10 +170,7 @@ toDoc term =
             [ PI.beforeBareSeries $ D.text $ RT.decodeLetKind letKind,
               PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ],
-          PI.arrange
-            [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e
-            ],
+          decodeLetBody c3 e,
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
@@ -190,10 +181,7 @@ toDoc term =
               PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
-          PI.arrange
-            [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e
-            ],
+          decodeLetBody c3 e,
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
@@ -212,10 +200,7 @@ toDoc term =
               PI.bareSeries $ D.join [attachComment c1 $ piIntroParamToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
-          PI.arrange
-            [ PI.beforeBareSeries $ D.text "=",
-              decodeLetBody c3 e1
-            ],
+          decodeLetBody c3 e1,
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc e2
         ]
@@ -323,7 +308,7 @@ toDoc term =
         OpaqueValue c1 (c2, (e, c3)) -> do
           D.join
             [ attachComment (c ++ c1) $ D.text "magic opaque-value ",
-              decodeBrace True c2 e c3
+              decodeBlock' True (c2, (toDoc e, c3))
             ]
         CallType c1 func arg1 arg2 arg3 mc -> do
           D.join
@@ -445,7 +430,7 @@ toDoc term =
                 D.text path
         ]
     _ :< Brace c1 (e, c2) -> do
-      decodeBrace False c1 e c2
+      decodeBlock (c1, (toDoc e, c2))
     _ :< Int i ->
       D.text $ T.pack (show i)
 
@@ -507,7 +492,7 @@ typeToDoc ty =
     _ :< Option t ->
       D.join [D.text "?", typeToDoc t]
     _ :< TyBrace c1 (t, c2) -> do
-      decodeBrace' False c1 (typeToDoc t) c2
+      decodeBlock (c1, (typeToDoc t, c2))
     _ :< TyIntrospect c1 key c2 clauseList -> do
       PI.arrange
         [ PI.horizontal $ attachComment (c1 ++ c2) $ D.text "introspect",
@@ -557,23 +542,37 @@ decodeKeywordClause k ((c1, (cond, c2)), body) = do
       decodeBlock body
     ]
 
-decodeLetBody :: C -> RawTerm -> PI.Piece
+decodeLetBody :: C -> RawTerm -> D.Doc
 decodeLetBody c1 e = do
   case e of
     _ :< Brace c2 (e', c3) -> do
       let block = decodeBlock (c2, (toDoc e', c3))
-      PI.inject $ D.join [D.text " ", attachComment c1 block, D.text ";"]
+      D.join [D.text "= ", attachComment c1 block, D.text ";"]
     _ ->
-      PI.letBody $ D.join [attachBodyComment c1 $ toDoc e, D.text ";"]
+      PI.arrange
+        [ PI.beforeBareSeries $ D.text "=",
+          PI.letBody $ D.join [attachBodyComment c1 $ toDoc e, D.text ";"]
+        ]
 
 decodeBlock :: EL D.Doc -> D.Doc
-decodeBlock (c1, (body, c2)) = do
-  D.join
-    [ D.text "{",
-      D.nest D.indent $ D.join [D.line, attachLeadingComment c1 body, C.decode c2],
-      D.line,
-      D.text "}"
-    ]
+decodeBlock =
+  decodeBlock' False
+
+isVerticalBlock :: EL D.Doc -> Bool
+isVerticalBlock (c1, (body, c2)) =
+  not (null c1 && null c2) || D.isMulti [body]
+
+decodeBlock' :: Bool -> EL D.Doc -> D.Doc
+decodeBlock' forceVertical block@(c1, (body, c2)) = do
+  if forceVertical || isVerticalBlock block
+    then
+      D.join
+        [ D.text "{",
+          D.nest D.indent $ D.join [D.line, attachLeadingComment c1 body, C.decode c2],
+          D.line,
+          D.text "}"
+        ]
+    else D.join [D.text "{", body, D.text "}"]
 
 decodeConsParamsMaybe :: Maybe (SE.Series (FieldHint, RawBinder RawType)) -> D.Doc
 decodeConsParamsMaybe mParams =
@@ -914,11 +913,11 @@ decodeClauseBody :: C -> RawTerm -> PI.Piece
 decodeClauseBody c e = do
   case e of
     _ :< RT.Brace c1 (inner, c2) -> do
-      PI.inject $ attachComment c $ decodeBrace True c1 inner c2
+      PI.inject $ attachComment c $ decodeBlock' True (c1, (toDoc inner, c2))
     _ -> do
       let baseDoc = toDoc e
       if D.isMulti [baseDoc]
-        then PI.inject $ decodeBrace' True c baseDoc []
+        then PI.inject $ decodeBlock' True (c, (baseDoc, []))
         else PI.inject $ attachComment c $ toDoc e
 
 decodePattern :: RP.RawPattern -> D.Doc
@@ -985,19 +984,6 @@ attachLeadingComment c doc =
 attachBodyComment :: C -> D.Doc -> D.Doc
 attachBodyComment c doc =
   D.join [C.decodeBreaking c, doc]
-
-decodeBrace :: Bool -> C -> RawTerm -> C -> D.Doc
-decodeBrace forceVertical c1 e c2 = do
-  decodeBrace' forceVertical c1 (toDoc e) c2
-
-decodeBrace' :: Bool -> C -> D.Doc -> C -> D.Doc
-decodeBrace' forceVertical c1 d c2 = do
-  let layout = if forceVertical then PI.nest else PI.idOrNest
-  PI.arrange
-    [ PI.inject $ D.text "{",
-      layout $ D.join [attachBodyComment c1 d, C.decodeBreaking c2],
-      PI.inject $ D.text "}"
-    ]
 
 decodeMagicArgs :: Maybe C -> [EL D.Doc] -> D.Doc
 decodeMagicArgs mc args =
