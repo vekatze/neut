@@ -82,9 +82,13 @@ commentText = do
 takeSpace :: Parser C
 takeSpace = do
   spaces <- takeWhileP (Just "space or newline") isAsciiSpaceOrNewLine
-  if T.count "\n" spaces >= 2
-    then return [BlankLine]
-    else return []
+  case T.count "\n" spaces of
+    0 ->
+      return []
+    1 ->
+      return [LineBreak]
+    _ ->
+      return [BlankLine]
 
 lineComment :: Parser C
 lineComment = do

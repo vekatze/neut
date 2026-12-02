@@ -40,8 +40,12 @@ text =
   Text
 
 comment :: C.Comment -> Doc
-comment =
-  Comment
+comment com =
+  case com of
+    C.LineBreak ->
+      Nil
+    _ ->
+      Comment com
 
 breakParent :: Doc
 breakParent =
@@ -225,6 +229,8 @@ placeCommentRow rows (i, com) =
       CommentRow (T.replicate i " " <> showComment body) : rows
     C.LineComment body ->
       CommentRow (T.replicate i " " <> showComment body) : rows
+    C.LineBreak ->
+      rows
     C.BlankLine ->
       placeBlankRow rows
 

@@ -4,6 +4,7 @@ module SyntaxTree.C
     toLineComment,
     isInlineComment,
     isBlank,
+    isSpacing,
     joinComments,
   )
 where
@@ -13,6 +14,7 @@ import Data.Text qualified as T
 data Comment
   = InlineComment T.Text
   | LineComment T.Text
+  | LineBreak
   | BlankLine
   deriving (Eq, Show, Ord)
 
@@ -35,14 +37,22 @@ isInlineComment c =
     _ ->
       False
 
+isSpacing :: Comment -> Bool
+isSpacing c =
+  case c of
+    LineBreak ->
+      True
+    BlankLine ->
+      True
+    _ ->
+      False
+
 isBlank :: C -> Bool
 isBlank =
-  all (== BlankLine)
+  all isSpacing
 
 joinComments :: C -> C -> C
 joinComments c1 c2 =
-  case c1 of
-    [] ->
-      c2
-    _ ->
-      c1 ++ map toLineComment c2
+  if all (== LineBreak) c1
+    then c1 ++ c2
+    else c1 ++ map toLineComment c2

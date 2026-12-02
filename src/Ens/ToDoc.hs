@@ -41,4 +41,4 @@ dictItemToDoc (k, v) =
 
 commentToDoc :: C -> [D.Doc]
 commentToDoc c = do
-  concatMap (\com -> [D.line, D.comment com]) c
+  concatMap (\com -> [D.line, D.comment com]) $ filter (/= LineBreak) c
