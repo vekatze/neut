@@ -1140,7 +1140,7 @@ getDataCellByteSizeFromType h t =
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return $ DI.shapeByteSize $ DI.cellShape (dataSize h) dataInfo
     m :< _ ->
-      raiseCritical m "Clarify.getDataCellByteSizeFromType"
+      raiseCritical m "Kernel.Clarify.Clarify.getDataCellByteSizeFromType"
 
 clarifyDataClause ::
   Handle ->
@@ -1242,7 +1242,7 @@ getClauseDataGroup h term =
     _ :< TM.PrimType PT.Rune -> do
       return $ Just OD.Enum
     _ ->
-      raiseCritical' "Clarify.isEnumType"
+      raiseCritical' "Kernel.Clarify.Clarify.getClauseDataGroup"
 
 getConsInfoByDiscriminant ::
   Handle ->

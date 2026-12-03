@@ -1990,7 +1990,7 @@ getLayer :: Hint -> H.Handle -> Ident -> App Layer
 getLayer m h x =
   case Map.lookup (Ident.toText x) (H.nameEnv h) of
     Nothing ->
-      raiseCritical m $ "Scene.Parse.Discern.getLayer: Undefined variable: " <> Ident.toText x
+      raiseCritical m $ "Kernel.Parse.Internal.Discern.getLayer: Undefined variable: " <> Ident.toText x
     Just (_, _, l, _) -> do
       return l
 

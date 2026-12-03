@@ -931,7 +931,7 @@ elaborate' h term = do
         CCS.Resolved resolvedConv ->
           CC.traverseTypes (elaborateType h) resolvedConv
         CCS.AsMarked {} ->
-          raiseCritical m "Scene.Elaborate.elaborate': found an unresolved calling convention"
+          raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found an unresolved calling convention"
       e' <- elaborate' h e
       let impArgs' = toList impArgs
       impArgs'' <- mapM (elaborateType h) impArgs'
@@ -940,10 +940,10 @@ elaborate' h term = do
         DefaultArgs.Aligned args ->
           mapM (traverse (elaborate' h)) args
         DefaultArgs.ByKey _ ->
-          raiseCritical m "Scene.Elaborate.elaborate': found a remaining `ByKey` default argument"
+          raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found a remaining `ByKey` default argument"
       return $ m :< TM.PiElim noTrace conv e' impArgs'' expArgs' defaultArgs'
     m :< WT.PiElimExact {} -> do
-      raiseCritical m "Scene.Elaborate.elaborate': found a remaining `exact`"
+      raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found a remaining `exact`"
     m :< WT.DataIntro attr consName dataArgs consImpArgs consArgs -> do
       dataArgs' <- mapM (elaborateType h) dataArgs
       consImpArgs' <- mapM (elaborateType h) consImpArgs
@@ -1004,7 +1004,7 @@ elaborate' h term = do
       e2' <- elaborate' h e2
       return $ m :< TM.Let (mx, k, x, t') e1' e2'
     m :< WT.LetType {} ->
-      raiseCritical m "Scene.Elaborate.elaborate': found a type binding that inference should have removed"
+      raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found a type binding that inference should have removed"
     m :< WT.Invoke tropeNames body -> do
       body' <- elaborate' h body
       return $ m :< TM.Invoke tropeNames body'
@@ -1497,7 +1497,7 @@ makeTree :: Hint -> ClauseContext -> App (Ident, PatternTree)
 makeTree m ctx =
   case ctx of
     [] ->
-      raiseCritical m "Scene.Elaborate.makeTree: invalid argument (empty context)"
+      raiseCritical m "Kernel.Elaborate.Elaborate.makeTree: invalid argument (empty context)"
     [(v, (mDD, isConstLike, args))] ->
       return (v, Node (DD.localLocator <$> mDD) isConstLike (map (,Leaf) args))
     (v, (dd, isConstLike, args)) : rest -> do

@@ -410,7 +410,7 @@ lookupTypeEnv varEnv m x =
       return t
     Nothing ->
       raiseCritical m $
-        "Scene.Elaborate.EnsureAffinity: the type of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupTypeEnv: the type of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
@@ -421,7 +421,7 @@ lookupVarKind varEnv m x =
       return k
     Nothing ->
       raiseCritical m $
-        "Scene.Elaborate.EnsureAffinity: the kind of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupVarKind: the kind of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
