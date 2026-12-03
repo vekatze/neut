@@ -293,7 +293,7 @@ getArch :: Handle -> Arch.Arch
 getArch h =
   Platform.getArch $ Global.platformHandle $ globalHandle h
 
-getTargetPlatform :: Handle -> P.PlatformName
+getTargetPlatform :: Handle -> P.Platform
 getTargetPlatform h =
   Platform.getTargetPlatform $ Global.platformHandle $ globalHandle h
 
@@ -329,9 +329,9 @@ declToBuilder h (name, (dom, cod, variadicity)) = do
       ++ maybe [] (allocatorFunctionAttributes (allocator h)) maybeKind
       ++ wasmImportAttributes (getTargetPlatform h) name
 
-wasmImportAttributes :: P.PlatformName -> DN.DeclarationName -> [Builder]
-wasmImportAttributes platformName name =
-  case (platformName, name) of
+wasmImportAttributes :: P.Platform -> DN.DeclarationName -> [Builder]
+wasmImportAttributes platform name =
+  case (platform, name) of
     (P.Wasm32Wasip1Web, DN.External (EN.ExternalName extName))
       | not ("llvm." `T.isPrefixOf` extName) -> do
           let name' = TE.encodeUtf8Builder extName

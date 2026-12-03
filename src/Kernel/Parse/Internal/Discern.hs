@@ -1182,14 +1182,14 @@ markDroppedClause interpret clause =
 
 getIntrospectiveValue :: H.Handle -> Hint -> T.Text -> App (T.Text, S.Set T.Text)
 getIntrospectiveValue h m key = do
-  let platformName = Platform.getTargetPlatform (H.platformHandle h)
+  let platform = Platform.getTargetPlatform (H.platformHandle h)
   case key of
     "target-arch" ->
-      return (Arch.reify (P.getArch platformName), S.fromList $ map Arch.reify [minBound .. maxBound])
+      return (Arch.reify (P.getArch platform), S.fromList $ map Arch.reify [minBound .. maxBound])
     "target-os" ->
-      return (OS.reify (P.getOS platformName), S.fromList $ map OS.reify [minBound .. maxBound])
+      return (OS.reify (P.getOS platform), S.fromList $ map OS.reify [minBound .. maxBound])
     "target-platform" ->
-      return (P.reifyName platformName, S.fromList $ map P.reifyName [minBound .. maxBound])
+      return (P.reifyName platform, S.fromList $ map P.reifyName [minBound .. maxBound])
     _ ->
       raiseError m $ "No such introspective key is defined: " <> key
 

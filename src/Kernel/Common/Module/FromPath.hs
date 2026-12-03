@@ -123,7 +123,7 @@ interpretPlatformPattern ens = do
     Nothing ->
       raiseError m $ "Invalid platform pattern: " <> patternText
     Just platformPattern
-      | not (PP.matchesSomePlatform platformPattern) ->
+      | not (PP.matchesSomePair platformPattern) ->
           raiseError m $ "No platform matches the pattern: " <> patternText
       | otherwise ->
           return (m, platformPattern)

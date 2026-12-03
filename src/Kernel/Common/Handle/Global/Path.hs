@@ -114,14 +114,14 @@ getBuildSignature h t = do
       return sig
     Nothing -> do
       let toolchainDigest = Platform.getToolchainDigest (_platformHandle h)
-      let platformText = PF.reifyPlatform (Platform.getPlatform (_platformHandle h))
+      let pairText = PF.reifyPair (Platform.getPlatformPair (_platformHandle h))
       let MainModule m = _mainModule h
       TC.TargetConfig {allocator, clangOption} <- getTargetConfig t m
       moduleEns' <- readTextFromPath (moduleLocation m)
       let ens =
             E.dictFromList
               _m
-              [ ("platform", _m :< E.String platformText),
+              [ ("platform", _m :< E.String pairText),
                 ("target-triple", _m :< E.String (T.pack $ Platform.getClangTargetTriple (_platformHandle h))),
                 ("toolchain-digest", _m :< E.String toolchainDigest),
                 ("allocator", _m :< E.String (showAllocator allocator)),

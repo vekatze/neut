@@ -132,11 +132,11 @@ getForeignList :: Module -> [Foreign]
 getForeignList someModule =
   map ruleBody $ moduleForeign someModule
 
-selectForeign :: P.Platform -> Module -> Foreign
-selectForeign platform someModule =
-  maybe emptyForeign ruleBody $ selectRule (`PP.matches` platform) (moduleForeign someModule)
+selectForeign :: P.PlatformPair -> Module -> Foreign
+selectForeign pair someModule =
+  maybe emptyForeign ruleBody $ selectRule (`PP.matches` pair) (moduleForeign someModule)
 
-selectZen :: P.PlatformName -> Module -> PlatformRule TargetConfig
+selectZen :: P.Platform -> Module -> PlatformRule TargetConfig
 selectZen host someModule =
   fromMaybe (PlatformRule defaultPlatform emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
 

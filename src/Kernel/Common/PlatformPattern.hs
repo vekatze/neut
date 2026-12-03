@@ -5,7 +5,7 @@ module Kernel.Common.PlatformPattern
     sameHostAndTarget,
     matches,
     matchesHost,
-    matchesSomePlatform,
+    matchesSomePair,
     determinesTarget,
     resolveTarget,
   )
@@ -110,24 +110,24 @@ splitLongestFirst :: T.Text -> [(T.Text, T.Text)]
 splitLongestFirst input =
   map (`T.splitAt` input) [T.length input, T.length input - 1 .. 0]
 
-hostBindings :: PlatformPattern -> P.PlatformName -> [Binding]
+hostBindings :: PlatformPattern -> P.Platform -> [Binding]
 hostBindings platformPattern host =
   matchSegmentList (_hostPart platformPattern) (P.reifyName host) Map.empty
 
-matches :: PlatformPattern -> P.Platform -> Bool
-matches platformPattern platform = do
-  let targetText = P.reifyName (P.target platform)
+matches :: PlatformPattern -> P.PlatformPair -> Bool
+matches platformPattern pair = do
+  let targetText = P.reifyName (P.target pair)
   let matchesTarget binding =
         not $ null $ matchSegmentList (_targetPart platformPattern) targetText binding
-  any matchesTarget (hostBindings platformPattern (P.host platform))
+  any matchesTarget (hostBindings platformPattern (P.host pair))
 
-matchesHost :: PlatformPattern -> P.PlatformName -> Bool
+matchesHost :: PlatformPattern -> P.Platform -> Bool
 matchesHost platformPattern host =
   not $ null $ hostBindings platformPattern host
 
-matchesSomePlatform :: PlatformPattern -> Bool
-matchesSomePlatform platformPattern =
-  any (matches platformPattern) P.allPlatforms
+matchesSomePair :: PlatformPattern -> Bool
+matchesSomePair platformPattern =
+  any (matches platformPattern) P.allPairs
 
 determinesTarget :: PlatformPattern -> Bool
 determinesTarget platformPattern = do
@@ -144,7 +144,7 @@ isDeterminedBy hostVariables segment =
     Variable name ->
       name `elem` hostVariables
 
-resolveTarget :: PlatformPattern -> P.PlatformName -> Maybe P.PlatformName
+resolveTarget :: PlatformPattern -> P.Platform -> Maybe P.Platform
 resolveTarget platformPattern host = do
   binding <- listToMaybe (hostBindings platformPattern host)
   targetText <- T.concat <$> mapM (instantiate binding) (_targetPart platformPattern)

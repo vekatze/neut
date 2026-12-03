@@ -1,10 +1,10 @@
 module Kernel.Common.Platform
-  ( PlatformName (..),
-    Platform (..),
+  ( Platform (..),
+    PlatformPair (..),
     reifyName,
     reflectName,
-    reifyPlatform,
-    allPlatforms,
+    reifyPair,
+    allPairs,
     isBuildable,
     detectHost,
     getArch,
@@ -18,7 +18,7 @@ import Kernel.Common.Arch qualified as Arch
 import Kernel.Common.OS qualified as OS
 import System.Info qualified as SI
 
-data PlatformName
+data Platform
   = Arm64Darwin
   | Amd64Linux
   | Arm64Linux
@@ -26,22 +26,22 @@ data PlatformName
   | Wasm32Wasip1Web
   deriving (Eq, Enum, Bounded)
 
-data Platform = Platform
-  { host :: PlatformName,
-    target :: PlatformName
+data PlatformPair = PlatformPair
+  { host :: Platform,
+    target :: Platform
   }
 
-reifyPlatform :: Platform -> T.Text
-reifyPlatform platform =
-  reifyName (host platform) <> "/" <> reifyName (target platform)
+reifyPair :: PlatformPair -> T.Text
+reifyPair pair =
+  reifyName (host pair) <> "/" <> reifyName (target pair)
 
-allPlatforms :: [Platform]
-allPlatforms =
-  [Platform {host, target} | host <- [minBound .. maxBound], target <- [minBound .. maxBound]]
+allPairs :: [PlatformPair]
+allPairs =
+  [PlatformPair {host, target} | host <- [minBound .. maxBound], target <- [minBound .. maxBound]]
 
-reifyName :: PlatformName -> T.Text
-reifyName name =
-  case name of
+reifyName :: Platform -> T.Text
+reifyName platform =
+  case platform of
     Arm64Darwin ->
       "arm64-darwin"
     Amd64Linux ->
@@ -53,13 +53,13 @@ reifyName name =
     Wasm32Wasip1Web ->
       "wasm32-wasip1-web"
 
-reflectName :: T.Text -> Maybe PlatformName
+reflectName :: T.Text -> Maybe Platform
 reflectName text =
-  find (\name -> reifyName name == text) [minBound .. maxBound]
+  find (\platform -> reifyName platform == text) [minBound .. maxBound]
 
-getArch :: PlatformName -> Arch.Arch
-getArch name =
-  case name of
+getArch :: Platform -> Arch.Arch
+getArch platform =
+  case platform of
     Arm64Darwin ->
       Arch.Arm64
     Amd64Linux ->
@@ -71,9 +71,9 @@ getArch name =
     Wasm32Wasip1Web ->
       Arch.Wasm32
 
-getOS :: PlatformName -> OS.OS
-getOS name =
-  case name of
+getOS :: Platform -> OS.OS
+getOS platform =
+  case platform of
     Arm64Darwin ->
       OS.Darwin
     Amd64Linux ->
@@ -85,15 +85,15 @@ getOS name =
     Wasm32Wasip1Web ->
       OS.Wasip1
 
-isNative :: PlatformName -> Bool
-isNative name =
-  getOS name /= OS.Wasip1
+isNative :: Platform -> Bool
+isNative platform =
+  getOS platform /= OS.Wasip1
 
-isBuildable :: Platform -> Bool
-isBuildable platform =
-  isNative (host platform) && (target platform == host platform || not (isNative (target platform)))
+isBuildable :: PlatformPair -> Bool
+isBuildable pair =
+  isNative (host pair) && (target pair == host pair || not (isNative (target pair)))
 
-detectHost :: Either T.Text PlatformName
+detectHost :: Either T.Text Platform
 detectHost = do
   hostArch <-
     case SI.arch of
@@ -115,8 +115,8 @@ detectHost = do
         Right OS.Darwin
       unknownOS ->
         Left $ "Unknown OS: " <> T.pack unknownOS
-  case find (\name -> getArch name == hostArch && getOS name == hostOS) [minBound .. maxBound] of
-    Just name ->
-      Right name
+  case find (\platform -> getArch platform == hostArch && getOS platform == hostOS) [minBound .. maxBound] of
+    Just platform ->
+      Right platform
     Nothing ->
       Left $ "Unsupported platform: " <> Arch.reify hostArch <> "-" <> OS.reify hostOS

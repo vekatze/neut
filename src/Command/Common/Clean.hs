@@ -41,8 +41,8 @@ clean h = do
   let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
   moduleList <- Unravel.unravelModule (unravelHandle h) mainModule
   forM_ moduleList $ \someModule -> do
-    forM_ [minBound .. maxBound :: P.PlatformName] $ \name -> do
-      baseBuildDir <- Platform.getBaseBuildDir name someModule
+    forM_ [minBound .. maxBound :: P.Platform] $ \platform -> do
+      baseBuildDir <- Platform.getBaseBuildDir platform someModule
       b <- doesDirExist baseBuildDir
       when b $ do
         removeDirRecur baseBuildDir
