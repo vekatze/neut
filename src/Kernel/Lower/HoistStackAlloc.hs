@@ -69,7 +69,7 @@ collectHoistableSlotMap dataSize lowComp =
               collectHoistableSlotMap dataSize cont
         _ ->
           collectHoistableSlotMap dataSize cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectHoistableSlotMap dataSize cont
     LC.Switch _ _ defaultBranch ces _ cont -> do
       let branchMap = IntMap.unions $ map (collectHoistableSlotMap dataSize) (defaultBranch : map snd ces)
@@ -98,7 +98,7 @@ analyzeConflicts slotMap active lowComp =
       (Just active, IntMap.empty)
     LC.Let _ _ cont ->
       analyzeConflicts slotMap active cont
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (active', graph1) = stepConflict slotMap active op
       let (outActive, graph2) = analyzeConflicts slotMap active' cont
       (outActive, mergeConflictGraph graph1 graph2)
@@ -225,17 +225,17 @@ rewriteComp slotAssignment physicalSlotIdentMap lowComp =
               LC.Let x (LC.Bitcast (LC.VarLocal physicalSlotIdent) LT.Pointer LT.Pointer) cont'
         _ ->
           LC.Let x op cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let cont' = rewriteComp slotAssignment physicalSlotIdentMap cont
       case op of
         LC.StackLifetimeStart stackSlotID
           | Just physicalSlotID' <- IntMap.lookup stackSlotID slotAssignment ->
-              LC.Cont (LC.StackLifetimeStart physicalSlotID') cont'
+              LC.Perform (LC.StackLifetimeStart physicalSlotID') cont'
         LC.StackLifetimeEnd stackSlotID
           | Just physicalSlotID' <- IntMap.lookup stackSlotID slotAssignment ->
-              LC.Cont (LC.StackLifetimeEnd physicalSlotID') cont'
+              LC.Perform (LC.StackLifetimeEnd physicalSlotID') cont'
         _ ->
-          LC.Cont op cont'
+          LC.Perform op cont'
     LC.Switch d t defaultBranch ces phiTargets cont -> do
       let defaultBranch' = rewriteComp slotAssignment physicalSlotIdentMap defaultBranch
       let (cs, es) = unzip ces

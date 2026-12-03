@@ -29,10 +29,10 @@ rewriteComp demand lowComp =
           (liveSet, LC.Let x op cont')
         else do
           (liveAfterDef, cont')
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (liveCont, cont') = rewriteComp demand cont
       let liveSet = IntSet.union (usedOpSet op) liveCont
-      (liveSet, LC.Cont op cont')
+      (liveSet, LC.Perform op cont')
     LC.Switch value lowType defaultBranch branchList phiTargets cont -> do
       let (liveCont, cont') = rewriteComp demand cont
       let liveMask = map (\(phiTarget, _) -> IntSet.member (toInt phiTarget) liveCont) phiTargets

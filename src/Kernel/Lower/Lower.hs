@@ -283,9 +283,9 @@ constructMainTerm h mainName = do
   let widenArgc = LC.PrimOp (PrimConvOp ConvOp.Zext cIntPrimType slotPrimType) [LC.VarLocal argc]
   let mainTerm =
         LC.Let argcSlot widenArgc $
-          LC.Cont (LC.Store LT.slotLowType (LC.VarLocal argcSlot) argcGlobal) $
-            LC.Cont (LC.Store LT.Pointer (LC.VarLocal argv) argvGlobal) $
-              LC.Cont (LC.Call False LT.slotLowType (LC.VarGlobal mainName) mainEntryArgs) $
+          LC.Perform (LC.Store LT.slotLowType (LC.VarLocal argcSlot) argcGlobal) $
+            LC.Perform (LC.Store LT.Pointer (LC.VarLocal argv) argvGlobal) $
+              LC.Perform (LC.Call False LT.slotLowType (LC.VarGlobal mainName) mainEntryArgs) $
                 LC.Return (LC.Int 0)
   return $ LC.DefContent cIntLowType [(argc, cIntLowType), (argv, LT.Pointer)] mainTerm
 
@@ -390,7 +390,7 @@ lowerComp h term k =
       freeID <- liftIO $ Gensym.newCount (gensymHandle h)
       (ptrVar, ptr) <- liftIO $ newValueLocal h "ptr"
       lowerValueLetCast h ptrVar x LT.Pointer
-        =<< return . LC.Cont (LC.Free ptr size freeID)
+        =<< return . LC.Perform (LC.Free ptr size freeID)
         =<< lowerComp h cont k
     C.Unreachable ->
       return LC.Unreachable
@@ -541,7 +541,7 @@ lowerCompPrimitive h codeOp k =
           lowerValueLetCast h valVar value storedType'
             =<< lowerValueLetCast h ptrVar pointer LT.Pointer
             =<< return . LC.Let resultVar (moveOf LT.slotLowType (LC.Int 0))
-            =<< return (LC.Cont (LC.Store storedType' val ptr) rest)
+            =<< return (LC.Perform (LC.Store storedType' val ptr) rest)
         LM.Load loadedType pointer -> do
           let valueLowType' = LT.fromBaseLowType loadedType
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
@@ -580,7 +580,7 @@ lowerCompPrimitive h codeOp k =
                         stackSize = Left n
                       }
               return . LC.Let ptrVar (LC.StackAlloc stackAllocInfo)
-                =<< return . LC.Cont (LC.StackLifetimeStart stackSlotID)
+                =<< return . LC.Perform (LC.StackLifetimeStart stackSlotID)
                 =<< uncast h resultVar ptrValue LT.Pointer rest
             _ -> do
               (sizeVar, sizeValue) <- liftIO $ newValueLocal h "size"
@@ -596,7 +596,7 @@ lowerCompPrimitive h codeOp k =
                             stackSize = Right sizeValue
                           }
                     )
-                =<< return . LC.Cont (LC.StackLifetimeStart stackSlotID)
+                =<< return . LC.Perform (LC.StackLifetimeStart stackSlotID)
                 =<< uncast h resultVar ptrValue LT.Pointer rest
         LM.External domList cod name fixedArgs varArgAndTypeList -> do
           if null varArgAndTypeList
@@ -619,7 +619,7 @@ lowerCompPrimitive h codeOp k =
               rest <- sendResult k LT.slotLowType resultValue
               lowerAndCastValues h (zip argVars (zip args argCaster))
                 =<< return . LC.Let resultVar (moveOf LT.slotLowType (LC.Int 0))
-                =<< return (LC.Cont (LC.MagicCall funcType (LC.VarExternal name) $ zip argCaster argValues) rest)
+                =<< return (LC.Perform (LC.MagicCall funcType (LC.VarExternal name) $ zip argCaster argValues) rest)
             _ -> do
               (tmpVar, tmpValue) <- liftIO $ newValueLocal h "tmp"
               (argVars, argValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") args
@@ -748,7 +748,7 @@ storeElements values cont =
 
 store :: LT.LowType -> LC.Value -> LC.Value -> LC.Comp -> LC.Comp
 store lowType value pointer =
-  LC.Cont (LC.Store lowType value pointer)
+  LC.Perform (LC.Store lowType value pointer)
 
 load :: Handle -> Ident -> LT.LowType -> LC.Value -> LC.Comp -> App LC.Comp
 load h resultVar elemType pointer cont = do
@@ -825,7 +825,7 @@ freeIfNecessary h shouldDeallocate pointer byteCount cont =
   if shouldDeallocate
     then do
       freeID <- Gensym.newCount (gensymHandle h)
-      return $ LC.Cont (LC.Free pointer (Just byteCount) freeID) cont
+      return $ LC.Perform (LC.Free pointer (Just byteCount) freeID) cont
     else return cont
 
 -- returns Nothing iff the branch list is empty

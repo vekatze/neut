@@ -54,10 +54,10 @@ rewriteComp env lowComp =
       let op' = rewriteOp env op
       let cont' = rewriteComp (insertCoercionStep env x op') cont
       LC.Let x op' cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let op' = rewriteOp env op
       let cont' = rewriteComp env cont
-      LC.Cont op' cont'
+      LC.Perform op' cont'
     LC.Switch value lowType defaultBranch branchList phiTargets cont -> do
       let value' = rewriteValue env value
       let defaultBranch' = rewriteComp env defaultBranch

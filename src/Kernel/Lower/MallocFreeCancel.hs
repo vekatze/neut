@@ -57,7 +57,7 @@ collectRoots roots lowComp =
           collectRoots (IntMap.insert (toInt x) (rootOf roots y) roots) cont
         Nothing ->
           collectRoots roots cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectRoots roots cont
     LC.Switch _ _ defaultBranch ces _ cont ->
       collectRoots (foldl' collectRoots roots (defaultBranch : map snd ces)) cont
@@ -109,7 +109,7 @@ analyze roots lowComp =
               (axis, state)
         _ ->
           (axis, state)
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (axis, state) = analyze roots cont
       case op of
         LC.Free (LC.VarLocal ptr) _ freeID -> do
@@ -206,7 +206,7 @@ collectBranchResultOrigin env lowComp =
     LC.Let x op cont -> do
       let env' = Map.insert x (getOrigin env op) env
       collectBranchResultOrigin env' cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectBranchResultOrigin env cont
     LC.Switch _ _ defaultBranch ces phiTargets cont -> do
       resultOrigins <- collectMergedBranchResultOrigins env (length phiTargets) (defaultBranch : map snd ces)
@@ -292,17 +292,17 @@ cancelMallocFree dataSize axis lowComp =
                         stackSize = size
                       }
               LC.Let x (LC.StackAlloc stackAllocInfo) $
-                LC.Cont (LC.StackLifetimeStart allocID) cont'
+                LC.Perform (LC.StackLifetimeStart allocID) cont'
         _ ->
           LC.Let x op cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let cont' = cancelMallocFree dataSize axis cont
       case op of
         LC.Free _ _ freeID
           | Just stackSlotIDs <- IntMap.lookup freeID (freeCanceller axis) ->
-              foldr (LC.Cont . LC.StackLifetimeEnd) cont' (IntSet.toAscList stackSlotIDs)
+              foldr (LC.Perform . LC.StackLifetimeEnd) cont' (IntSet.toAscList stackSlotIDs)
         _ ->
-          LC.Cont op cont'
+          LC.Perform op cont'
     LC.Switch d t defaultBranch ces phiTargets cont -> do
       let defaultBranch' = cancelMallocFree dataSize axis defaultBranch
       let (cs, es) = unzip ces

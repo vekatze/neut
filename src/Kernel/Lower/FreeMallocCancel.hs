@@ -100,7 +100,7 @@ collectItems pos acc lowComp =
           collectItems (pos + 1) ((pos, AllocItem x op (fromInteger knownSize) stateRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainLet x op) : acc) cont
-    LC.Cont op cont ->
+    LC.Perform op cont ->
       case op of
         LC.Free (LC.VarLocal ptr) (Just size) _ -> do
           droppedRef <- newIORef False
@@ -145,7 +145,7 @@ fromSegment segment = do
       LC.Phi <$> readIORef valuesRef
   body <- foldM prependItem terminal (reverse (IntMap.elems (segmentItems segment)))
   frees <- readIORef (sunkFrees segment)
-  return $ foldr LC.Cont body frees
+  return $ foldr LC.Perform body frees
 
 prependItem :: LC.Comp -> Item -> IO LC.Comp
 prependItem cont item =
@@ -153,7 +153,7 @@ prependItem cont item =
     PlainLet x op ->
       return $ LC.Let x op cont
     PlainCont op ->
-      return $ LC.Cont op cont
+      return $ LC.Perform op cont
     AllocItem x op _ stateRef -> do
       state <- readIORef stateRef
       case state of
@@ -167,7 +167,7 @@ prependItem cont item =
       dropped <- readIORef droppedRef
       if dropped
         then return cont
-        else return $ LC.Cont op cont
+        else return $ LC.Perform op cont
     SwitchItem switch -> do
       defaultBranch <- fromSegment (switchDefault switch)
       ces <- forM (switchCases switch) $ \(c, e) -> do

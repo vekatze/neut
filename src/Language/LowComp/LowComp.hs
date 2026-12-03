@@ -83,9 +83,9 @@ data Comp
   = Return Value -- UpIntro
   | ReturnVoid
   | Let Ident Op Comp -- UpElim
-  -- `CompCont` is `CompLet` that discards the result of Op. This `CompCont` is required separately
+  -- `Perform` is `Let` that discards the result of Op. This `Perform` is required separately
   -- since LLVM doesn't allow us to write something like `%foo = store i32 3, i32* %ptr`.
-  | Cont Op Comp
+  | Perform Op Comp
   | Switch Value LowType Comp [(Integer, Comp)] [(Ident, LowType)] Comp
   | TailCall MustTail LowType Value [(LowType, Value)]
   | Unreachable -- for empty case analysis
@@ -265,7 +265,7 @@ getPhiList comp =
       Nothing
     Let _ _ cont ->
       getPhiList cont
-    Cont _ cont ->
+    Perform _ cont ->
       getPhiList cont
     Switch _ _ defaultBranch caseList _ cont -> do
       let branchList = defaultBranch : map snd caseList
@@ -294,7 +294,7 @@ getReturnValue comp =
       Nothing
     Let _ _ cont ->
       getReturnValue cont
-    Cont _ cont ->
+    Perform _ cont ->
       getReturnValue cont
     Switch _ _ _ _ _ cont ->
       getReturnValue cont

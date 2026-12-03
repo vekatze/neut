@@ -133,7 +133,7 @@ emitLowComp h lowComp =
             a <- emitLowComp (h {currentLabel = Just goalLabel}) cont
             return $ emitLabel (emitIdentAsLabel goalLabel) : phiOpStr <> a
       return $ switchOpStr <> concat blockAsmList <> goalBlock
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let lowOp = emitLowOp (emitOpHandle h) "" op
       a <- emitLowComp h cont
       return $ lowOp <> a

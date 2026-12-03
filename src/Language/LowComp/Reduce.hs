@@ -37,10 +37,10 @@ reduce' h sub lowComp = do
       let sub' = IntMap.insert (Ident.toInt x) (LC.VarLocal x') sub
       cont' <- reduce' h sub' cont
       return $ LC.Let x' op' cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let op' = substOp sub op
       cont' <- reduce' h sub cont
-      return $ LC.Cont op' cont'
+      return $ LC.Perform op' cont'
     LC.Switch d t defaultBranch ces phiList cont -> do
       let d' = substLowValue sub d
       let (cs, es) = unzip ces

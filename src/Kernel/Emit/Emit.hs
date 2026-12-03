@@ -468,7 +468,7 @@ hasNonTailSelfCall self =
     case comp of
       LC.Let _ (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
         callee == self
-      LC.Cont (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
+      LC.Perform (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
         callee == self
       _ ->
         False
@@ -482,7 +482,7 @@ subComps comp =
   case comp of
     LC.Let _ _ cont ->
       [cont]
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       [cont]
     LC.Switch _ _ defaultBranch branchList _ cont ->
       defaultBranch : map snd branchList ++ [cont]

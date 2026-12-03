@@ -31,7 +31,7 @@ renderComp level comp =
       line level "return"
     LC.Let x op cont ->
       line level ("let " <> toText' x <> " = " <> renderOp op) <> renderComp level cont
-    LC.Cont op cont ->
+    LC.Perform op cont ->
       line level (renderOp op) <> renderComp level cont
     LC.Switch value lowType defaultBranch caseList _ cont ->
       line level ("switch " <> renderValue value <> ": " <> renderLowType lowType <> " {")
