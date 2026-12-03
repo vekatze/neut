@@ -18,6 +18,6 @@ decodeHoisted =
 
 decodeBreaking :: C -> D.Doc
 decodeBreaking commentList =
-  if null commentList
+  if isBlank commentList
     then D.Nil
     else D.join [decode commentList, D.breakParent]
