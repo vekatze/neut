@@ -18,8 +18,8 @@ module Kernel.Common.Handle.Global.Path
     getSourceLocationCachePath,
     attachOutputPath,
     getOutputPathForEntryPoint,
-    getLastModifiedSup,
-    getLastModifiedInf,
+    getLatestModificationTime,
+    getEarliestModificationTime,
     unrollPath,
     ensureNotFile,
   )
@@ -293,12 +293,12 @@ ensureNotFile description path = do
     when exists $ do
       raiseError' $ description <> " is not a directory: " <> T.pack pathString
 
-getLastModifiedSup :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getLastModifiedSup =
+getLatestModificationTime :: [M.SomePath Abs] -> App (Maybe UTCTime)
+getLatestModificationTime =
   aggregateModificationTime maximum
 
-getLastModifiedInf :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getLastModifiedInf =
+getEarliestModificationTime :: [M.SomePath Abs] -> App (Maybe UTCTime)
+getEarliestModificationTime =
   aggregateModificationTime minimum
 
 aggregateModificationTime :: (NE.NonEmpty UTCTime -> UTCTime) -> [M.SomePath Abs] -> App (Maybe UTCTime)

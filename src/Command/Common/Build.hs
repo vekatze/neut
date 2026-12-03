@@ -423,8 +423,8 @@ compileForeign' h t startTime (m, foreignInfo) = do
   let linkedOutputPathList = map (foreignDir </>) $ M.linkedOutput foreignInfo
   for_ outputPathList $ \outputPath -> do
     ensureDir $ either parent parent outputPath
-  inputTime <- Path.getLastModifiedSup inputPathList
-  outputTime <- fmap concat (mapM (liftIO . Path.unrollPath) outputPathList) >>= Path.getLastModifiedInf
+  inputTime <- Path.getLatestModificationTime inputPathList
+  outputTime <- fmap concat (mapM (liftIO . Path.unrollPath) outputPathList) >>= Path.getEarliestModificationTime
   inputModTimeList <- mapM (fmap Cache.toRecordedModTime . either getModificationTime getModificationTime) inputPathList
   inputRecordPath <- Path.getForeignInputRecordPath (Global.pathHandle (globalHandle h)) t m
   recordedInputModTimeList <- liftIO $ readForeignInputRecord inputRecordPath
