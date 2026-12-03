@@ -244,7 +244,7 @@ getSysrootOption loggerHandle h =
 resolveMacOSSDK :: Logger.Handle -> IO (Maybe String)
 resolveMacOSSDK loggerHandle = do
   let spec = RunProcess.Spec {cmdspec = RawCommand "xcrun" ["--show-sdk-path"], cwd = Nothing}
-  output <- RunProcess.run01 (RunProcess.new loggerHandle) spec
+  output <- RunProcess.runForStdout (RunProcess.new loggerHandle) spec
   case output of
     Left _ ->
       return Nothing

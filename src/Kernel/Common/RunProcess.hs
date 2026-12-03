@@ -1,13 +1,11 @@
 module Kernel.Common.RunProcess
   ( Spec (..),
-    Input (..),
     Handle,
     new,
     run,
     runShellCommand,
-    run00,
-    run01,
-    run10,
+    runChecked,
+    runForStdout,
   )
 where
 
@@ -17,7 +15,6 @@ import Control.Concurrent.Async (wait, withAsync)
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Data.ByteString qualified as B
-import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8With)
 import Data.Text.Encoding.Error (lenientDecode)
@@ -43,10 +40,6 @@ data CommandError = CommandError
 data ProcessError
   = CommandExecutionError CommandError
   | SetupError T.Text
-
-data Input
-  = Strict B.ByteString
-  | Lazy L.ByteString
 
 type Output =
   B.ByteString
@@ -83,7 +76,7 @@ indent t =
 run :: Handle -> String -> [String] -> App ()
 run h procName optionList = do
   let spec = Spec {cmdspec = P.RawCommand procName optionList, cwd = Nothing}
-  value <- liftIO $ run00 h spec
+  value <- liftIO $ runChecked h spec
   case value of
     Right _ ->
       return ()
@@ -101,8 +94,8 @@ runSpec h spec = do
     \_ _ _ processHandle -> do
       waitForProcess processHandle
 
-run00 :: Handle -> Spec -> IO (Either ErrorText ())
-run00 h spec = do
+runChecked :: Handle -> Spec -> IO (Either ErrorText ())
+runChecked h spec = do
   reportCommand h spec
   P.withCreateProcess (fromSpec spec) {P.std_err = P.CreatePipe} $
     \_ _ mErrorHandler processHandle -> do
@@ -112,8 +105,8 @@ run00 h spec = do
         Just stdErr -> do
           receiveOutput spec processHandle stdErr $ return ()
 
-run01 :: Handle -> Spec -> IO (Either ErrorText Output)
-run01 h spec = do
+runForStdout :: Handle -> Spec -> IO (Either ErrorText Output)
+runForStdout h spec = do
   reportCommand h spec
   P.withCreateProcess (fromSpec spec) {P.std_out = P.CreatePipe, P.std_err = P.CreatePipe} $
     \_ mStdOut mErrorHandler processHandle -> do
@@ -124,29 +117,6 @@ run01 h spec = do
           return $ Left stderrError
         (Just stdOut, Just stdErr) -> do
           receiveOutput spec processHandle stdErr $ B.hGetContents stdOut
-
-run10 :: Handle -> Spec -> Input -> IO (Either ErrorText ())
-run10 h spec input = do
-  reportCommand h spec
-  P.withCreateProcess (fromSpec spec) {P.std_in = P.CreatePipe, P.std_err = P.CreatePipe} $
-    \mStdIn _ mErrorHandler processHandle -> do
-      case (mStdIn, mErrorHandler) of
-        (Nothing, _) ->
-          return $ Left stdinError
-        (_, Nothing) ->
-          return $ Left stderrError
-        (Just stdIn, Just stdErr) -> do
-          sendInput stdIn input
-          receiveOutput spec processHandle stdErr $ return ()
-
-sendInput :: GHC.Handle -> Input -> IO ()
-sendInput h input = do
-  case input of
-    Strict strictInput ->
-      B.hPut h strictInput
-    Lazy lazyInput ->
-      L.hPut h lazyInput
-  GHC.hClose h
 
 receiveOutput :: Spec -> P.ProcessHandle -> GHC.Handle -> IO a -> IO (Either ErrorText a)
 receiveOutput spec processHandle hErr resultReader = do
@@ -167,10 +137,6 @@ receiveOutput spec processHandle hErr resultReader = do
                     exitCode = failureCode,
                     errStr = errStr
                   }
-
-stdinError :: ErrorText
-stdinError =
-  "Could not obtain stdin"
 
 stdoutError :: ErrorText
 stdoutError =

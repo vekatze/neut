@@ -221,7 +221,7 @@ download h tempFilePath ma@(ModuleAlias alias) mirrorList = do
               { cmdspec = RawCommand (Platform.getCurl (platformHandle h)) curlOptions,
                 cwd = Nothing
               }
-      errOrUnit <- liftIO $ RunProcess.run00 (runProcessHandle h) spec
+      errOrUnit <- liftIO $ RunProcess.runChecked (runProcessHandle h) spec
       case errOrUnit of
         Right () ->
           return ()

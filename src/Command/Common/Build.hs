@@ -446,7 +446,7 @@ compileForeign' h t startTime (m, foreignInfo) = do
                 { cmdspec = ShellCommand (T.unpack cmd),
                   cwd = Just (toFilePath moduleRootDir)
                 }
-        result <- liftIO $ RunProcess.run00 (runProcessHandle h) spec
+        result <- liftIO $ RunProcess.runChecked (runProcessHandle h) spec
         case result of
           Right _ ->
             return ()
@@ -586,7 +586,7 @@ expandText h t = do
           { cmdspec = RawCommand "sh" ["-c", "printf '%s\\n' " ++ T.unpack t],
             cwd = Nothing
           }
-  output <- liftIO $ RunProcess.run01 h spec
+  output <- liftIO $ RunProcess.runForStdout h spec
   case output of
     Right value ->
       return $ filter (not . T.null) $ T.lines $ decodeUtf8With lenientDecode value

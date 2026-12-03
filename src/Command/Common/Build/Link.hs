@@ -202,7 +202,7 @@ checkIfLldIsAvailable h clang = do
           { RunProcess.cmdspec = RawCommand clang ["-print-prog-name=ld.lld"],
             RunProcess.cwd = Nothing
           }
-  value <- RunProcess.run01 runProcessHandle spec
+  value <- RunProcess.runForStdout runProcessHandle spec
   case value of
     Right output ->
       return $ "/" `T.isPrefixOf` T.strip (decodeUtf8Lenient output)

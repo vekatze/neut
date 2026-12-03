@@ -158,7 +158,7 @@ compileObjectBatch h clangOptions objectList = do
           { cmdspec = RawCommand clang optionList,
             cwd = Just $ toFilePath $ stagingDir h
           }
-  value <- liftIO $ RunProcess.run00 (runProcessHandle h) spec
+  value <- liftIO $ RunProcess.runChecked (runProcessHandle h) spec
   case value of
     Right _ -> do
       forM_ objectList $ \object -> do
