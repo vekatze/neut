@@ -35,5 +35,5 @@ singleton (HID.HoleID h) xs e =
 
 fillableType :: WeakType -> TypeHoleSubst -> Bool
 fillableType e (TypeHoleSubst sub) = do
-  let fmvs = holesType e
-  any (\(HID.HoleID fmv) -> IntMap.member fmv sub) fmvs
+  let holes = holesType e
+  any (\(HID.HoleID holeNumber) -> IntMap.member holeNumber sub) holes

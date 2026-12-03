@@ -191,9 +191,9 @@ simplify h susList constraintList =
               sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
               let fvs1 = freeVarsType t1
               let fvs2 = freeVarsType t2
-              let fmvs1 = holesType t1
-              let fmvs2 = holesType t2
-              case (lookupAnyType (S.toList fmvs1) sub, lookupAnyType (S.toList fmvs2) sub) of
+              let holes1 = holesType t1
+              let holes2 = holesType t2
+              case (lookupAnyType (S.toList holes1) sub, lookupAnyType (S.toList holes2) sub) of
                 (Just (hole1, (xs1, body1)), Just (hole2, (xs2, body2))) -> do
                   let s1 = THS.singleton hole1 xs1 body1
                   let s2 = THS.singleton hole2 xs2 body2
@@ -209,32 +209,32 @@ simplify h susList constraintList =
                   t2' <- fillType h s2 t2
                   simplify h susList $ (C.Eq t1 t2', orig) : cs
                 (Nothing, Nothing) -> do
-                  let fmvs = S.union fmvs1 fmvs2
+                  let holes = S.union holes1 holes2
                   defMap <- liftIO $ WeakTypeDef.read' (weakTypeDefHandle h)
                   case (Stuck.asStuckType t1, Stuck.asStuckType t2) of
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.Base), _)
                       | Just xss1 <- mapM asIdentType ies1,
                         Just argSet1 <- toLinearIdentSet xss1,
-                        hole1 `S.notMember` fmvs2,
+                        hole1 `S.notMember` holes2,
                         fvs2 `S.isSubsetOf` argSet1 ->
                           resolveHole h susList hole1 xss1 t2 cs
                     (_, Just (Stuck.Hole hole2 ies2, _ :< Stuck.Base))
                       | Just xss2 <- mapM asIdentType ies2,
                         Just argSet2 <- toLinearIdentSet xss2,
-                        hole2 `S.notMember` fmvs1,
+                        hole2 `S.notMember` holes1,
                         fvs1 `S.isSubsetOf` argSet2 ->
                           resolveHole h susList hole2 xss2 t1 cs
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.App (_ :< Stuck.Base) args1), _)
                       | Just xss1 <- mapM asIdentType ies1,
                         Just _ <- toLinearIdentSet xss1,
-                        hole1 `S.notMember` fmvs2,
+                        hole1 `S.notMember` holes2,
                         Just (typeCons, args2) <- asAppliedTypeConstructor t2,
                         length args1 == length args2 ->
                           resolveHole h susList hole1 xss1 typeCons $ map (,orig) (zipWith C.Eq args1 args2) ++ cs
                     (_, Just (Stuck.Hole hole2 ies2, _ :< Stuck.App (_ :< Stuck.Base) args2))
                       | Just xss2 <- mapM asIdentType ies2,
                         Just _ <- toLinearIdentSet xss2,
-                        hole2 `S.notMember` fmvs1,
+                        hole2 `S.notMember` holes1,
                         Just (typeCons, args1) <- asAppliedTypeConstructor t1,
                         length args1 == length args2 ->
                           resolveHole h susList hole2 xss2 typeCons $ map (,orig) (zipWith C.Eq args1 args2) ++ cs
@@ -256,7 +256,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                       | Just lam1 <- Map.lookup g1 defMap,
                         Just lam2 <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -266,7 +266,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     (Just (Stuck.VarGlobal g1, ctx1), _)
                       | Just lam <- Map.lookup g1 defMap -> do
                           let h' = increment h
@@ -275,7 +275,7 @@ simplify h susList constraintList =
                             Just t1' -> do
                               simplify h' susList $ (C.Eq t1' t2, orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     (_, Just (Stuck.VarGlobal g2, ctx2))
                       | Just lam <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -284,9 +284,9 @@ simplify h susList constraintList =
                             Just t2' -> do
                               simplify h' susList $ (C.Eq t1 t2', orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     _ -> do
-                      simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                      simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
 
 {-# INLINE resolveHole #-}
 resolveHole ::
