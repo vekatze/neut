@@ -72,7 +72,7 @@ run lspState h comp = do
 
 report :: LspState -> [L.Log] -> Lsp b ()
 report lspState logList = do
-  let uriDiagList = mapMaybe remarkToDignostic logList
+  let uriDiagList = mapMaybe logToDiagnostic logList
   let diagGroupList' = NE.groupBy ((==) `on` fst) $ sortBy (compare `on` fst) uriDiagList
   let diagGroups = map (\g -> (fst $ NE.head g, NE.map snd g)) diagGroupList'
   forM_ diagGroups $ \(uri, diags) -> do
@@ -80,7 +80,7 @@ report lspState logList = do
 
 reportForFile :: LspState -> NormalizedUri -> [L.Log] -> Lsp b ()
 reportForFile lspState uri logList = do
-  let diags = [diag | (uri', diag) <- mapMaybe remarkToDignostic logList, uri' == uri]
+  let diags = [diag | (uri', diag) <- mapMaybe logToDiagnostic logList, uri' == uri]
   publishForFile lspState uri diags
 
 publishForFile :: LspState -> NormalizedUri -> [Diagnostic] -> Lsp b ()
@@ -110,8 +110,8 @@ maxDiagNum :: Int
 maxDiagNum =
   100
 
-remarkToDignostic :: Log -> Maybe (NormalizedUri, Diagnostic)
-remarkToDignostic Log {position, logLevel, content} = do
+logToDiagnostic :: Log -> Maybe (NormalizedUri, Diagnostic)
+logToDiagnostic Log {position, logLevel, content} = do
   SavedHint (Hint {metaFileName = path, metaLocation = (line, col)}) <- position
   let pos = Position {_line = fromIntegral $ line - 1, _character = fromIntegral $ col - 1}
   let range = Range {_start = pos, _end = pos}
