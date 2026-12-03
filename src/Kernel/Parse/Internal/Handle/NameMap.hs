@@ -377,7 +377,7 @@ resourceTag isActual =
     then ResourceActual
     else Resource
 
-stmtKindTypeToNominalTag :: SK.BaseStmtKindType binder -> Maybe NominalTag
+stmtKindTypeToNominalTag :: SK.StmtKindTypeF binder -> Maybe NominalTag
 stmtKindTypeToNominalTag stmtKind =
   case stmtKind of
     SK.Alias ->

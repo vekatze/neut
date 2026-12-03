@@ -1,7 +1,7 @@
 module Language.RawTerm.RawStmt
-  ( BaseRawProgram (..),
+  ( RawProgramF (..),
     RawProgram,
-    BaseRawStmt (..),
+    RawStmtF (..),
     RawStmt,
     PostRawStmt (..),
     PostRawProgram (..),
@@ -44,11 +44,11 @@ import Logger.Hint
 import SyntaxTree.C
 import SyntaxTree.Series qualified as SE
 
-data BaseRawProgram a
-  = RawProgram Hint [(RawImport, C)] [(RawRequire, C)] [(BaseRawStmt a, C)]
+data RawProgramF a
+  = RawProgram Hint [(RawImport, C)] [(RawRequire, C)] [(RawStmtF a, C)]
 
 type RawProgram =
-  BaseRawProgram BN.BaseName
+  RawProgramF BN.BaseName
 
 data RawConsInfo a = RawConsInfo
   { hint :: Hint,
@@ -65,12 +65,12 @@ type RawTropeEntry =
   RT.RawNominalDef RawTropeTarget
 
 type RawStmtKindTerm a =
-  SK.BaseStmtKindTerm a (RawBinder RT.RawType) ()
+  SK.StmtKindTermF a (RawBinder RT.RawType) ()
 
 type RawStmtKindType =
-  SK.BaseStmtKindType (RawBinder RT.RawType)
+  SK.StmtKindTypeF (RawBinder RT.RawType)
 
-data BaseRawStmt name
+data RawStmtF name
   = RawStmtDefineTerm
       C
       (RawStmtKindTerm name)
@@ -108,10 +108,10 @@ data BaseRawStmt name
   | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
   | RawStmtForeign C (SE.Series RawForeignItem)
   | RawStmtExpose C (SE.Series RawExposeItem)
-  | RawStmtNamespace C Hint (name, C) C [(BaseRawStmt name, C)] Loc
+  | RawStmtNamespace C Hint (name, C) C [(RawStmtF name, C)] Loc
 
 type RawStmt =
-  BaseRawStmt BN.BaseName
+  RawStmtF BN.BaseName
 
 data RawImport
   = RawImport C Hint (SE.Series RawImportItem) Loc

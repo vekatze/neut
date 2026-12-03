@@ -111,4 +111,4 @@ fromBaseLowType m lt =
       m :< PrimType PT.Pointer
 
 type WeakForeign =
-  BaseForeign WeakType
+  ForeignF WeakType

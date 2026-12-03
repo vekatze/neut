@@ -1,5 +1,5 @@
 module Language.Common.Foreign
-  ( BaseForeign (..),
+  ( ForeignF (..),
     ForeignSignature (..),
     Foreign,
     FunctionSignature,
@@ -17,14 +17,14 @@ data ForeignSignature a
   | Variable a
   deriving (Eq, Functor, Foldable, Traversable)
 
-data BaseForeign a
+data ForeignF a
   = Foreign Hint EN.ExternalName (ForeignSignature a)
   deriving (Functor, Foldable, Traversable)
 
 type Foreign =
-  BaseForeign BLT.BaseLowType
+  ForeignF BLT.BaseLowType
 
 type FunctionSignature =
   ([BLT.BaseLowType], ForeignCodType BLT.BaseLowType)
 
-deriveBinary [''ForeignSignature, ''BaseForeign]
+deriveBinary [''ForeignSignature, ''ForeignF]
