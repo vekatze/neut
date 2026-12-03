@@ -211,7 +211,7 @@ simplify h susList constraintList =
                 (Nothing, Nothing) -> do
                   let fmvs = S.union fmvs1 fmvs2
                   defMap <- liftIO $ WeakTypeDef.read' (weakTypeDefHandle h)
-                  case (Stuck.asStuckedType t1, Stuck.asStuckedType t2) of
+                  case (Stuck.asStuckType t1, Stuck.asStuckType t2) of
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.Base), _)
                       | Just xss1 <- mapM asIdentType ies1,
                         Just argSet1 <- toLinearIdentSet xss1,

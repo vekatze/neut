@@ -528,7 +528,7 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
       return []
     _ -> do
       defMap <- liftIO $ WeakTypeDef.read' (Elaborate.weakTypeDefHandle (elaborateHandle h))
-      case Stuck.asStuckedType t of
+      case Stuck.asStuckType t of
         Just (Stuck.VarGlobal dd, evalCtx)
           | Just lam <- Map.lookup dd defMap -> do
               mt'' <- liftIO $ Stuck.resume (Elaborate.substHandle (elaborateHandle h)) lam evalCtx

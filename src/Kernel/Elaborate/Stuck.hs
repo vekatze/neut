@@ -3,7 +3,7 @@ module Kernel.Elaborate.Stuck
     EvalCtx,
     EvalCtxF (..),
     Stuck,
-    asStuckedType,
+    asStuckType,
     resume,
     asPairList,
   )
@@ -33,8 +33,8 @@ data EvalCtxF a
 
 type Stuck = (EvalBase, EvalCtx)
 
-asStuckedType :: WT.WeakType -> Maybe Stuck
-asStuckedType term =
+asStuckType :: WT.WeakType -> Maybe Stuck
+asStuckType term =
   case term of
     m :< WT.TyVar x ->
       Just (VarLocal x, m :< Base)
@@ -43,7 +43,7 @@ asStuckedType term =
     m :< WT.TypeHole h es ->
       Just (Hole h es, m :< Base)
     m :< WT.TyApp e args -> do
-      (base, ctx) <- asStuckedType e
+      (base, ctx) <- asStuckType e
       return (base, m :< App ctx args)
     _ ->
       Nothing
