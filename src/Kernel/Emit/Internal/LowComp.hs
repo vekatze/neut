@@ -35,7 +35,7 @@ type Label =
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
     emitOpHandle :: EmitOp.Handle,
-    baseSize :: DS.DataSize,
+    dataSize :: DS.DataSize,
     retType :: Builder,
     currentLabel :: Maybe Label,
     goalLabel :: Maybe Label,
@@ -47,8 +47,8 @@ new gensymHandle globalHandle retType allocatorSpec = do
   let currentLabel = Nothing
   let goalLabel = Nothing
   labelMapRef <- liftIO $ newIORef IntMap.empty
-  let baseSize = Platform.getDataSize (Global.platformHandle globalHandle)
-  let emitOpHandle = EmitOp.new baseSize allocatorSpec
+  let dataSize = Platform.getDataSize (Global.platformHandle globalHandle)
+  let emitOpHandle = EmitOp.new dataSize allocatorSpec
   return $ Handle {..}
 
 emitLowComp :: Handle -> LC.Comp -> IO [Builder]
@@ -57,7 +57,7 @@ emitLowComp h lowComp =
     LC.Return d -> do
       case goalLabel h of
         Nothing ->
-          return $ emitOp $ unwordsL ["ret", retType h, emitValue (baseSize h) d]
+          return $ emitOp $ unwordsL ["ret", retType h, emitValue (dataSize h) d]
         Just joinLabel ->
           return $ emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar joinLabel]
     LC.ReturnVoid -> do
@@ -78,11 +78,11 @@ emitLowComp h lowComp =
       let op =
             emitOp $
               unwordsL
-                [ emitValue (baseSize h) (LC.VarLocal tmp),
+                [ emitValue (dataSize h) (LC.VarLocal tmp),
                   "=",
                   tailMarker,
                   emitInternalReturnType codType,
-                  emitValue (baseSize h) f <> showInternalArgs (baseSize h) args
+                  emitValue (dataSize h) f <> showInternalArgs (dataSize h) args
                 ]
       ret <- emitLowComp (h {goalLabel = Nothing}) $ LC.Return (LC.VarLocal tmp)
       return $ op <> ret
@@ -95,7 +95,7 @@ emitLowComp h lowComp =
               unwordsL
                 [ "switch",
                   emitLowType lowType,
-                  emitValue (baseSize h) d <> ",",
+                  emitValue (dataSize h) d <> ",",
                   "label",
                   emitIdentAsLabelVar defaultLabel,
                   showBranchList lowType $ zip (map fst branchList) labelList
@@ -123,9 +123,9 @@ emitLowComp h lowComp =
         let phiValueListList = transpose phiValueLists
         let phiOpList =
               flip map (zip phiTargets phiValueListList) $ \((phiTarget, phiType), values) -> do
-                let phiList = emitPhiList (baseSize h) $ zip values reachableLabels
+                let phiList = emitPhiList (dataSize h) $ zip values reachableLabels
                 let phiOp = unwordsL ["phi", emitLowType phiType, phiList]
-                emitOp $ emitValue (baseSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
+                emitOp $ emitValue (dataSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
         if null phiBranchList && not (null phiTargets)
           then return $ emitLabel (emitIdentAsLabel goalLabel) : emitOp "unreachable"
           else do
@@ -138,7 +138,7 @@ emitLowComp h lowComp =
       a <- emitLowComp h cont
       return $ lowOp <> a
     LC.Let x op cont -> do
-      let lowOp = emitLowOp (emitOpHandle h) (emitValue (baseSize h) (LC.VarLocal x) <> " = ") op
+      let lowOp = emitLowOp (emitOpHandle h) (emitValue (dataSize h) (LC.VarLocal x) <> " = ") op
       a <- emitLowComp h cont
       return $ lowOp <> a
     LC.Unreachable -> do
@@ -179,18 +179,18 @@ emitLowOp ax prefix op =
       emitOp $ prefix <> EmitOp.emitLowOp ax op
 
 emitPhiList :: DS.DataSize -> [(LC.Value, Ident)] -> Builder
-emitPhiList baseSize valueLabelList =
+emitPhiList dataSize valueLabelList =
   case valueLabelList of
     [] ->
       ""
     [(value, label)] ->
-      showValueLabel baseSize value label
+      showValueLabel dataSize value label
     (value, label) : rest ->
-      showValueLabel baseSize value label <> ", " <> emitPhiList baseSize rest
+      showValueLabel dataSize value label <> ", " <> emitPhiList dataSize rest
 
 showValueLabel :: DS.DataSize -> LC.Value -> Ident -> Builder
-showValueLabel baseSize value label =
-  "[" <> emitValue baseSize value <> ", " <> emitIdentAsLabelVar label <> "]"
+showValueLabel dataSize value label =
+  "[" <> emitValue dataSize value <> ", " <> emitIdentAsLabelVar label <> "]"
 
 emitOp :: Builder -> [Builder]
 emitOp s =

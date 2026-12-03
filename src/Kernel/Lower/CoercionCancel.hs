@@ -36,10 +36,10 @@ data CoercionStep
   | StepIntConv ConvOp.ConvOp PT.PrimType PT.PrimType
 
 coercionCancel :: DS.DataSize -> LC.Comp -> LC.Comp
-coercionCancel baseSize =
+coercionCancel dataSize =
   rewriteComp
     Env
-      { pointerFillsSlot = DS.reify baseSize == slotBitSize,
+      { pointerFillsSlot = DS.reify dataSize == slotBitSize,
         historyMap = IntMap.empty
       }
 

@@ -34,7 +34,7 @@ import Numeric (showHex)
 import Numeric.Half
 
 emitValue :: DS.DataSize -> LC.Value -> Builder
-emitValue baseSize lowValue =
+emitValue dataSize lowValue =
   case lowValue of
     LC.VarLocal x ->
       "%" <> emitIdentAsVar x
@@ -52,7 +52,7 @@ emitValue baseSize lowValue =
       if a == 0
         then "null"
         else do
-          let bits = DS.reify baseSize
+          let bits = DS.reify dataSize
           let wordType = "i" <> intDec bits
           "inttoptr (" <> wordType <> " " <> integerDec (a .&. (bit bits - 1)) <> " to ptr)"
     LC.Null ->
@@ -156,22 +156,22 @@ emitIdentAsLabelVar x =
   "%" <> emitIdentAsLabel x
 
 showArgs :: DS.DataSize -> [(LT.LowType, LC.Value)] -> Builder
-showArgs baseSize tds =
-  showLocals $ map (showArg baseSize) tds
+showArgs dataSize tds =
+  showLocals $ map (showArg dataSize) tds
 
 showInternalArgs :: DS.DataSize -> [(LT.LowType, LC.Value)] -> Builder
-showInternalArgs baseSize tds =
-  showLocals $ map (showInternalArg baseSize) tds
+showInternalArgs dataSize tds =
+  showLocals $ map (showInternalArg dataSize) tds
 
 showArg :: DS.DataSize -> (LT.LowType, LC.Value) -> Builder
-showArg baseSize (t, d) =
-  emitLowType t <> " " <> emitValue baseSize d
+showArg dataSize (t, d) =
+  emitLowType t <> " " <> emitValue dataSize d
 
 showInternalArg :: DS.DataSize -> (LT.LowType, LC.Value) -> Builder
-showInternalArg baseSize (t, d) =
+showInternalArg dataSize (t, d) =
   attachAttributes (emitLowType t) (internalArgAttributes t)
     <> " "
-    <> emitValue baseSize d
+    <> emitValue dataSize d
 
 showLocals :: [Builder] -> Builder
 showLocals ds =

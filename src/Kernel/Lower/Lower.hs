@@ -77,7 +77,7 @@ import Logger.Handle qualified as Logger
 data Handle = Handle
   { allocator :: Allocator,
     modulePathHandle :: ModulePath.Handle,
-    baseSize :: DS.DataSize,
+    dataSize :: DS.DataSize,
     gensymHandle :: Gensym.Handle,
     envHandle :: Env.Handle,
     reduceHandle :: Reduce.Handle,
@@ -111,10 +111,10 @@ bindCont f =
 new :: Gensym.Handle -> Global.Handle -> Trace.Config -> Target -> C.DefMap -> App Handle
 new gensymHandle (Global.Handle {..}) traceConfig target defMap = do
   allocator <- Env.getAllocatorByTarget target
-  let baseSize = Platform.getDataSize platformHandle
+  let dataSize = Platform.getDataSize platformHandle
   let substHandle = Subst.new gensymHandle
   let reduceHandle = Reduce.new substHandle gensymHandle defMap
-  declEnv <- liftIO $ newIORef $ makeBaseDeclEnv baseSize (allocatorSpec allocator)
+  declEnv <- liftIO $ newIORef $ makeBaseDeclEnv dataSize (allocatorSpec allocator)
   globalEnv <- liftIO $ newIORef Map.empty
   staticTextList <- liftIO $ newIORef []
   staticTextCount <- liftIO $ newIORef 0
@@ -165,11 +165,11 @@ summarize h stmtList = do
 optimize :: Handle -> LC.Comp -> IO LC.Comp
 optimize h = do
   let freeMallocCancel matchMode leftover = FreeMallocCancel.freeMallocCancel matchMode leftover (gensymHandle h)
-  return . MallocFreeCancel.mallocFreeCancel (baseSize h)
+  return . MallocFreeCancel.mallocFreeCancel (dataSize h)
     >=> freeMallocCancel FreeMallocCancel.Exact FreeMallocCancel.KeepInPlace
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
-    >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (baseSize h)
-    >=> return . CoercionCancel.coercionCancel (baseSize h)
+    >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)
+    >=> return . CoercionCancel.coercionCancel (dataSize h)
     >=> return . DeadLetElim.deadLetElim
 
 lowerStmt :: Handle -> C.CompStmt -> App (Maybe LC.Def)
@@ -469,7 +469,7 @@ lowerCompPrimitive h codeOp k =
       (castSizeVar, castSizeValue) <- liftIO $ newValueLocal h "size"
       (castNumVar, castNumValue) <- liftIO $ newValueLocal h "num"
       (cellVar, cellValue) <- liftIO $ newValueLocal h "cell"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValue h numVarName num
@@ -490,7 +490,7 @@ lowerCompPrimitive h codeOp k =
           byteCountVarName <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "size"
           let byteCountValue = C.VarLocal byteCountVarName
           (castVar, castValue) <- liftIO $ newValueLocal h "size"
-          let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           lowerValue h byteCountVarName runtimeByteSize
             =<< lowerValueLetCast h castVar byteCountValue lowInt
             =<< return . LC.Let cellVar (LC.Alloc (Right castValue) allocID)
@@ -501,7 +501,7 @@ lowerCompPrimitive h codeOp k =
       byteCountVarName <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "size"
       let byteCountValue = C.VarLocal byteCountVarName
       (castVar, castValue) <- liftIO $ newValueLocal h "size"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValueLetCast h castVar byteCountValue lowInt
@@ -514,7 +514,7 @@ lowerCompPrimitive h codeOp k =
       (castVar, castValue) <- liftIO $ newValueLocal h "size"
       (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
       (cellVar, cellValue) <- liftIO $ newValueLocal h "cell"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValueLetCast h castVar byteCountValue lowInt
@@ -553,7 +553,7 @@ lowerCompPrimitive h codeOp k =
             =<< uncast h resultVar tmp valueLowType' rest
         LM.Shift pointer offset -> do
           let byteType = LT.PrimNum $ PT.Int IntSize8
-          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           (shiftedVar, shiftedValue) <- liftIO $ newValueLocal h "shifted"
           (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
@@ -565,7 +565,7 @@ lowerCompPrimitive h codeOp k =
             =<< uncast h resultVar shiftedValue LT.Pointer rest
         LM.Alloca t size -> do
           let t' = LT.fromBaseLowType t
-          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
           stackSlotID <- liftIO $ Gensym.newCount (gensymHandle h)
@@ -886,7 +886,7 @@ lowerStaticSigma h name layout ds = do
 lowerStaticCell :: Handle -> CL.CellLayout -> [C.Value] -> App [LC.StaticMember]
 lowerStaticCell h layout ds = do
   values <- mapM (lowerStaticValue h) ds
-  return $ fillStaticGaps (baseSize h) 0 (CL.cellByteSize layout) (zip (CL.cellSlots layout) values)
+  return $ fillStaticGaps (dataSize h) 0 (CL.cellByteSize layout) (zip (CL.cellSlots layout) values)
 
 fillStaticGaps :: DS.DataSize -> Int -> Int -> [((Int, CL.FieldWidth), LC.StaticData)] -> [LC.StaticMember]
 fillStaticGaps dataSize cursor byteSize members =
