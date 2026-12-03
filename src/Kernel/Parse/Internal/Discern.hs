@@ -41,7 +41,7 @@ import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
 import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
-import Kernel.Parse.NominalEnv
+import Kernel.Parse.NameEnv
 import Kernel.Parse.Pattern qualified as PAT
 import Kernel.Parse.Stage
 import Kernel.Parse.VarDefKind qualified as VDK
@@ -133,12 +133,12 @@ discernStmt h stmt = do
       let m = RT.loc geist
       let isConstLike = RT.isConstLike geist
       let isDestPassing = RT.isDestPassing geist
-      (impParams', nenv) <- discernTypeBinder h' impParams endLoc
-      (expParams', nenv') <- discernBinder nenv expParams endLoc
-      (defaultParams', nenv'') <- discernDefaultParams nenv' defaultParams endLoc
-      codType' <- discernType nenv'' codType
+      (impParams', hImp) <- discernTypeBinder h' impParams endLoc
+      (expParams', hExp) <- discernBinder hImp expParams endLoc
+      (defaultParams', hParams) <- discernDefaultParams hExp defaultParams endLoc
+      codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindTerm h' stmtKind m
-      body' <- discern nenv'' body
+      body' <- discern hParams body
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
       when (metaShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
@@ -158,12 +158,12 @@ discernStmt h stmt = do
       let isConstLike = RT.isConstLike typeGeist
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
       let h' = h {H.currentStage = 0, H.nameMapHandle = nameMapHandle'}
-      (impParams', nenv) <- discernTypeBinder h' impParams typeEndLoc
-      (expParams', nenv') <- discernTypeBinder nenv expParams typeEndLoc
-      (defaultParams', nenv'') <- discernTypeDefaultParams nenv' defaultParams typeEndLoc
-      codType' <- discernType nenv'' codType
+      (impParams', hImp) <- discernTypeBinder h' impParams typeEndLoc
+      (expParams', hExp) <- discernTypeBinder hImp expParams typeEndLoc
+      (defaultParams', hParams) <- discernTypeDefaultParams hExp defaultParams typeEndLoc
+      codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindType h' stmtKind
-      body' <- discernType nenv'' typeBody
+      body' <- discernType hParams typeBody
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
       when (metaShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
@@ -514,7 +514,7 @@ discern h term =
       let innerStage = H.currentStage h
       let xsInner = map (\((mx, _, x, _), _) -> (mx, x)) xets
       let innerAddition = map (\(mx, x) -> (Ident.toText x, (mx, x, innerLayer, innerStage))) xsInner
-      hInner <- liftIO $ H.extendByNominalEnv (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
+      hInner <- liftIO $ H.extendByNameBindings (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
       body' <- discern hInner body
       return $ m :< WT.BoxIntro xets body'
     m :< RT.BoxIntroLift _ _ (body, _) -> do
@@ -547,7 +547,7 @@ discern h term =
       let innerKinds = map (\(_, (_, k, _)) -> k) ysOuter
       let ysInner = zipWith (\k ((myUse, _, y, myDef :< _), _) -> (myDef, (myUse, k, y))) innerKinds yetsInner
       let innerAddition = map (\(_, (myUse, _, y)) -> (Ident.toText y, (myUse, y, innerLayer, innerStage))) ysInner
-      hInner <- liftIO $ H.extendByNominalEnv (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
+      hInner <- liftIO $ H.extendByNameBindings (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
       e1' <- discern hInner e1
       -- cont
       yetsCont <- liftIO $ discernNoeticVarList h False ysInner
@@ -555,7 +555,7 @@ discern h term =
       let contLayer = H.currentLayer h
       let contStage = H.currentStage h
       let contAddition = map (\(myUse, y) -> (Ident.toText y, (myUse, y, contLayer, contStage))) ysCont
-      hCont <- liftIO $ H.extendByNominalEnv h VDK.Relayed contAddition
+      hCont <- liftIO $ H.extendByNameBindings h VDK.Relayed contAddition
       -- A rebound `on`-variable is an ordinary owned value like any other.
       (mxt', e2'') <- discernBinderWithBody' hCont mxt startLoc endLoc e2'
       when mustIgnoreRelayedVars $ do
@@ -1774,8 +1774,8 @@ discernPatternRow h (patList, _, body) = do
 discernPatternRow' ::
   H.Handle ->
   [(Hint, RP.RawPattern)] ->
-  NominalEnv ->
-  NominalEnv ->
+  NameBindings ->
+  NameBindings ->
   RT.RawTerm ->
   App ([(Hint, PAT.Pattern)], ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm))
 discernPatternRow' h patList newVarList newTypeVarList body = do
@@ -1783,8 +1783,8 @@ discernPatternRow' h patList newVarList newTypeVarList body = do
     [] -> do
       ensureVariableLinearity newVarList
       ensureVariableLinearity newTypeVarList
-      h' <- liftIO $ H.extendByNominalEnv h VDK.Normal newVarList
-      h'' <- liftIO $ H.extendTypeByNominalEnv h' VDK.Normal newTypeVarList
+      h' <- liftIO $ H.extendByNameBindings h VDK.Normal newVarList
+      h'' <- liftIO $ H.extendTypeByNameBindings h' VDK.Normal newTypeVarList
       body' <- discern h'' body
       return ([], ([], [], body'))
     pat : rest -> do
@@ -1792,12 +1792,12 @@ discernPatternRow' h patList newVarList newTypeVarList body = do
       (rest', body') <- discernPatternRow' h rest (varsInPat ++ newVarList) (typeVarsInPat ++ newTypeVarList) body
       return (pat' : rest', body')
 
-ensureVariableLinearity :: NominalEnv -> App ()
+ensureVariableLinearity :: NameBindings -> App ()
 ensureVariableLinearity vars = do
   let linearityErrors = getNonLinearOccurrences vars S.empty []
   unless (null linearityErrors) $ throwError $ E.MakeError linearityErrors
 
-getNonLinearOccurrences :: NominalEnv -> S.Set T.Text -> [(Hint, T.Text)] -> [L.Log]
+getNonLinearOccurrences :: NameBindings -> S.Set T.Text -> [(Hint, T.Text)] -> [L.Log]
 getNonLinearOccurrences vars found nonLinear =
   case vars of
     [] -> do
@@ -1818,7 +1818,7 @@ discernPattern ::
   Layer ->
   Stage ->
   (Hint, RP.RawPattern) ->
-  App ((Hint, PAT.Pattern), NominalEnv, NominalEnv)
+  App ((Hint, PAT.Pattern), NameBindings, NameBindings)
 discernPattern h layer stage (m, pat) = do
   case pat of
     RP.Var k name -> do
@@ -1890,7 +1890,7 @@ discernConstantPattern ::
   Name ->
   ResolvedCons ->
   Maybe RP.ImpBinders ->
-  App ((Hint, PAT.Pattern), NominalEnv, NominalEnv)
+  App ((Hint, PAT.Pattern), NameBindings, NameBindings)
 discernConstantPattern h layer stage m cons resolvedCons@ResolvedCons {..} mImpBinders = do
   unless isConstLike $ do
     let consDD' = renderDD (H.modulePathMap h) consDD
@@ -1913,7 +1913,7 @@ discernPatternImpBinders ::
   Name ->
   ResolvedCons ->
   Maybe RP.ImpBinders ->
-  App ([Maybe (Hint, Ident)], NominalEnv)
+  App ([Maybe (Hint, Ident)], NameBindings)
 discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpParamNames} mImpBinders = do
   let typeParamNum = Arity.reify dataArity + length consImpParamNames
   case mImpBinders of

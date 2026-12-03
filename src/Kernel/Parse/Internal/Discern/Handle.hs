@@ -4,8 +4,8 @@ module Kernel.Parse.Internal.Discern.Handle
     extend',
     extendType',
     extendWithoutInsert,
-    extendByNominalEnv,
-    extendTypeByNominalEnv,
+    extendByNameBindings,
+    extendTypeByNameBindings,
     withSymbolOwner,
     getSymbolOwner,
     insertLocalKeys,
@@ -35,7 +35,7 @@ import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
 import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
-import Kernel.Parse.NominalEnv
+import Kernel.Parse.NameEnv
 import Kernel.Parse.Stage
 import Kernel.Parse.VarDefKind
 import Language.Common.BaseName qualified as BN
@@ -108,23 +108,23 @@ extendWithoutInsert :: Handle -> Hint -> Ident -> Handle
 extendWithoutInsert h m newVar = do
   h {nameEnv = Map.insert (Ident.toText newVar) (m, newVar, currentLayer h, currentStage h) (nameEnv h)}
 
-extendByNominalEnv :: Handle -> VarDefKind -> NominalEnv -> IO Handle
-extendByNominalEnv h k newNominalEnv = do
-  case newNominalEnv of
+extendByNameBindings :: Handle -> VarDefKind -> NameBindings -> IO Handle
+extendByNameBindings h k bindings = do
+  case bindings of
     [] ->
       return h
     (_, (m, x, l, s)) : rest -> do
       h' <- extend h m x l s k
-      extendByNominalEnv h' k rest
+      extendByNameBindings h' k rest
 
-extendTypeByNominalEnv :: Handle -> VarDefKind -> NominalEnv -> IO Handle
-extendTypeByNominalEnv h k newNominalEnv = do
-  case newNominalEnv of
+extendTypeByNameBindings :: Handle -> VarDefKind -> NameBindings -> IO Handle
+extendTypeByNameBindings h k bindings = do
+  case bindings of
     [] ->
       return h
     (_, (m, x, _, _)) : rest -> do
       h' <- extendType' h m x k
-      extendTypeByNominalEnv h' k rest
+      extendTypeByNameBindings h' k rest
 
 withSymbolOwner :: Handle -> Ident -> Ident -> Handle
 withSymbolOwner h x owner =

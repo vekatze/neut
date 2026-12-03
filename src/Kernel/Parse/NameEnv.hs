@@ -1,5 +1,5 @@
-module Kernel.Parse.NominalEnv
-  ( NominalEnv,
+module Kernel.Parse.NameEnv
+  ( NameBindings,
     NameEnv,
     emptyNameEnv,
   )
@@ -12,7 +12,7 @@ import Kernel.Parse.Stage
 import Language.Common.Ident
 import Logger.Hint
 
-type NominalEnv = [(T.Text, (Hint, Ident, Layer, Stage))]
+type NameBindings = [(T.Text, (Hint, Ident, Layer, Stage))]
 
 type NameEnv = Map.HashMap T.Text (Hint, Ident, Layer, Stage)
 

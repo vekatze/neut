@@ -31,7 +31,7 @@ import Kernel.Parse.Internal.Discern.Handle qualified as H
 import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.NominalEnv (NameEnv)
+import Kernel.Parse.NameEnv (NameEnv)
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.VarGlobal qualified as AttrVG
 import Language.Common.BaseName qualified as BN
