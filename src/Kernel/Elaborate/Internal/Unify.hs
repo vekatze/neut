@@ -210,7 +210,7 @@ simplify h susList constraintList =
                   simplify h susList $ (C.Eq t1 t2', orig) : cs
                 (Nothing, Nothing) -> do
                   let holes = S.union holes1 holes2
-                  defMap <- liftIO $ WeakTypeDef.read' (weakTypeDefHandle h)
+                  defMap <- liftIO $ WeakTypeDef.get (weakTypeDefHandle h)
                   case (Stuck.asStuckType t1, Stuck.asStuckType t2) of
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.Base), _)
                       | Just xss1 <- mapM asIdentType ies1,

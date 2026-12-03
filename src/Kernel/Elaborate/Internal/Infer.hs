@@ -142,7 +142,7 @@ inferTropeEntry h tropeEntry = do
   let m = weakTropeEntryHint tropeEntry
   targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakTropeEntryTargetArgs tropeEntry
   let targetArgs' = map fst targetArgsWithKinds
-  targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTargetName tropeEntry)
+  targetType <- Type.lookupOrCritical (typeHandle h) m (weakTropeEntryTargetName tropeEntry)
   targetType' <- resolveType h targetType
   (expectedKind, expectedExpParams, expectedDefaultParams, expectedCod) <-
     case targetType' of
@@ -187,13 +187,13 @@ inferGeist h (G.Geist {..}) = do
 
 insertType :: Handle -> DD.DefiniteDescription -> WT.WeakType -> IO ()
 insertType h dd t = do
-  typeOrNone <- Type.lookupMaybe' (typeHandle h) dd
+  typeOrNone <- Type.lookup (typeHandle h) dd
   case typeOrNone of
     Nothing ->
       return ()
     Just declaredType -> do
       Constraint.insert (constraintHandle h) declaredType t
-  Type.insert' (typeHandle h) dd t
+  Type.insert (typeHandle h) dd t
 
 inferStmtKindTerm :: Handle -> SK.StmtKindTerm WT.WeakType -> App (SK.StmtKindTerm WT.WeakType)
 inferStmtKindTerm h stmtKind =
@@ -294,10 +294,10 @@ infer :: Handle -> WT.WeakTerm -> App (WT.WeakTerm, WT.WeakType)
 infer h term =
   case term of
     m :< WT.Var x -> do
-      _ :< t <- WeakType.lookup (weakTypeHandle h) m x
+      _ :< t <- WeakType.lookupOrCritical (weakTypeHandle h) m x
       return (term, m :< t)
     m :< WT.VarGlobal _ name -> do
-      _ :< t <- Type.lookup' (typeHandle h) m name
+      _ :< t <- Type.lookupOrCritical (typeHandle h) m name
       return (term, m :< t)
     m :< WT.PiIntro attr impParams expParams defaultParams e ->
       inferPiIntro h m Nothing attr impParams expParams defaultParams e
@@ -412,7 +412,7 @@ infer h term =
               lt' <- inferType h lt
               return (m :< WT.Magic (M.WeakMagic $ M.LowMagic $ LM.Alloca lt' size'), m :< WT.PrimType PT.Pointer)
             LM.External _ _ funcName args varArgs -> do
-              (domList, cod) <- lookupForeignFunction h m funcName
+              (domList, cod) <- lookupForeignFunctionOrError h m funcName
               ensureArityCorrectness h term (length domList) (length args)
               args' <- zipWithM (check h) args domList
               varArgs' <- forM varArgs $ \(e, t) -> do
@@ -426,7 +426,7 @@ infer h term =
                   let voidType = m :< WT.Void
                   return (m :< WT.Magic (M.WeakMagic $ M.LowMagic $ LM.External domList FCT.Void funcName args' varArgs'), voidType)
             LM.Global name _ -> do
-              t <- lookupForeignVariable h m name
+              t <- lookupForeignVariableOrError h m name
               return (m :< WT.Magic (M.WeakMagic $ M.LowMagic $ LM.Global name t), t)
             LM.OpaqueValue e -> do
               (e', t) <- infer h e
@@ -764,7 +764,7 @@ inferTypeWithKind h ty =
       | Just t <- IntMap.lookup (Ident.toInt x) (typeAliases h) ->
           inferTypeWithKind h t
       | otherwise -> do
-          _ :< k <- WeakType.lookup (weakTypeHandle h) m x
+          _ :< k <- WeakType.lookupOrCritical (weakTypeHandle h) m x
           return (ty, m :< k)
     m :< WT.TyVarGlobal _ name -> do
       ensureAliasApplied h m name
@@ -839,12 +839,12 @@ inferTypeAppHead h ty =
 
 inferGlobalType :: Handle -> Hint -> DD.DefiniteDescription -> WT.WeakType -> App (WT.WeakType, WT.WeakType)
 inferGlobalType h m name ty = do
-  _ :< k <- Type.lookup' (typeHandle h) m name
+  _ :< k <- Type.lookupOrCritical (typeHandle h) m name
   return (ty, m :< k)
 
 ensureAliasApplied :: Handle -> Hint -> DD.DefiniteDescription -> App ()
 ensureAliasApplied h m name = do
-  typeDefOrNone <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
+  typeDefOrNone <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
   case typeDefOrNone of
     Just (WeakTypeDef.TypeDef {typeDefParams, typeDefBody})
       | not (null typeDefParams),
@@ -1098,7 +1098,7 @@ checkDecisionTree m h answerType tree =
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch (cursor, _) (fallbackClause, clauseList) -> do
-      cursorType <- WeakType.lookup (weakTypeHandle h) m cursor
+      cursorType <- WeakType.lookupOrCritical (weakTypeHandle h) m cursor
       clauseList' <- mapM (checkClause h cursorType answerType) clauseList
       fallbackClause' <- checkDecisionTree m h answerType fallbackClause
       return $ DT.Switch (cursor, cursorType) (fallbackClause', clauseList')
@@ -1159,7 +1159,7 @@ declareConsImpParams ::
   [BinderF WT.WeakType] ->
   App [BinderF WT.WeakType]
 declareConsImpParams h m consDD dataArity consImpParams = do
-  consType <- Type.lookup' (typeHandle h) m consDD
+  consType <- Type.lookupOrCritical (typeHandle h) m consDD
   case consType of
     _ :< WT.Pi _ impParams _ _ _ -> do
       let declaredConsImpParams = drop dataArity impParams
@@ -1192,7 +1192,7 @@ reduceWeakTypeWithin h holeSubst budget t = do
           | otherwise ->
               raiseError m "Arity mismatch"
     m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
-      mDef <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
+      mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
       case mDef of
         Just def
           | length args == length (WeakTypeDef.typeDefParams def) -> do
@@ -1208,18 +1208,18 @@ reduceWeakTypeWithin h holeSubst budget t = do
     _ ->
       return t
 
-lookupForeignFunction :: Handle -> Hint -> EN.ExternalName -> App ([WT.WeakType], FCT.ForeignCodType WT.WeakType)
-lookupForeignFunction h m name = do
-  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.External name)
+lookupForeignFunctionOrError :: Handle -> Hint -> EN.ExternalName -> App ([WT.WeakType], FCT.ForeignCodType WT.WeakType)
+lookupForeignFunctionOrError h m name = do
+  sig <- WeakDecl.lookupOrError (weakDeclHandle h) m (DN.External name)
   case sig of
     F.Function domList cod ->
       return (domList, cod)
     F.Variable _ ->
       raiseError m $ "`" <> EN.reify name <> "` is declared as a variable"
 
-lookupForeignVariable :: Handle -> Hint -> EN.ExternalName -> App WT.WeakType
-lookupForeignVariable h m name = do
-  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.External name)
+lookupForeignVariableOrError :: Handle -> Hint -> EN.ExternalName -> App WT.WeakType
+lookupForeignVariableOrError h m name = do
+  sig <- WeakDecl.lookupOrError (weakDeclHandle h) m (DN.External name)
   case sig of
     F.Variable t ->
       return t

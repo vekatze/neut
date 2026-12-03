@@ -2,7 +2,7 @@ module Kernel.Parse.Internal.Handle.GlobalNameMap
   ( Handle,
     new,
     insert,
-    lookup,
+    lookupOrCritical,
   )
 where
 
@@ -27,8 +27,8 @@ new = do
   globalNameMapRef <- newIORef Map.empty
   return $ Handle {..}
 
-lookup :: Handle -> Hint.Hint -> Path Abs File -> App TopNameMap
-lookup h m sourcePath = do
+lookupOrCritical :: Handle -> Hint.Hint -> Path Abs File -> App TopNameMap
+lookupOrCritical h m sourcePath = do
   smap <- liftIO $ readIORef (globalNameMapRef h)
   case Map.lookup sourcePath smap of
     Just topLevelNameInfo -> do

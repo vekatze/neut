@@ -77,7 +77,7 @@ evaluateInspectType h m moduleID typeExpr = do
     _ :< TM.Pi {} ->
       returnTypeValueIntValue m moduleID TypeValue.Function
     _ :< TM.Data _ dataName dataArgs -> do
-      DI.DataInfo {DI.dataParams = dataParamBinders, DI.consInfoList = consInfoListRaw} <- lookupDataInfo h m dataName
+      DI.DataInfo {DI.dataParams = dataParamBinders, DI.consInfoList = consInfoListRaw} <- lookupDataInfoOrError h m dataName
       consInfoList <- specializeConsInfoList h m dataName dataParamBinders dataArgs consInfoListRaw
       representation <- liftIO $ OptimizableData.lookup (optDataHandle h) dataName
       case (representation, consInfoList) of
@@ -341,8 +341,8 @@ constructConstructorTerm m moduleID (consName, isConstLike, existentialParamCoun
   let existentialParamCountTerm = constructIntTerm m existentialParamCount
   return $ m :< TM.DataIntro attr consDD [] [] [consNameText, boolTerm, existentialParamCountTerm, paramListTerm]
 
-lookupDataInfo :: Handle -> Hint -> DD.DefiniteDescription -> App (DI.DataInfo (BinderF TM.Type))
-lookupDataInfo h m dataName = do
+lookupDataInfoOrError :: Handle -> Hint -> DD.DefiniteDescription -> App (DI.DataInfo (BinderF TM.Type))
+lookupDataInfoOrError h m dataName = do
   dataInfoOrNone <- liftIO $ Data.lookup (dataHandle h) dataName
   case dataInfoOrNone of
     Just dataInfo ->
@@ -605,7 +605,7 @@ evaluateFreeVariables h normalizeType m moduleID code = do
   case code of
     _ :< TM.CodeIntro codeVariant body -> do
       variables <- forM (freeTermVarsWithHints body) $ \(_, x) -> do
-        t <- lookupVariableType h m x >>= normalizeType
+        t <- lookupVariableTypeOrError h m x >>= normalizeType
         return (x, t)
       let elemType = codeVariableType m moduleID
       let variableTerms = map (codeVariableTerm m moduleID codeVariant) variables
@@ -613,8 +613,8 @@ evaluateFreeVariables h normalizeType m moduleID code = do
     _ ->
       reportMacroError h m "free-variables requires its argument to reduce to a code literal"
 
-lookupVariableType :: Handle -> Hint -> Ident -> App TM.Type
-lookupVariableType h m x =
+lookupVariableTypeOrError :: Handle -> Hint -> Ident -> App TM.Type
+lookupVariableTypeOrError h m x =
   case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
     Just t ->
       return t

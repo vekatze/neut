@@ -2,9 +2,9 @@ module Kernel.Common.Handle.Global.Artifact
   ( Handle (..),
     new,
     insert,
-    lookup,
+    lookupOrCritical,
     insertInputModTimes,
-    lookupInputModTimes,
+    lookupInputModTimesOrCritical,
   )
 where
 
@@ -34,8 +34,8 @@ insertInputModTimes :: Handle -> Path Abs File -> [Int64] -> IO ()
 insertInputModTimes h path modTimes =
   atomicModifyIORef' (_inputModTimeMapRef h) (\mp -> (Map.insert path modTimes mp, ()))
 
-lookupInputModTimes :: Handle -> Path Abs File -> App [Int64]
-lookupInputModTimes h path = do
+lookupInputModTimesOrCritical :: Handle -> Path Abs File -> App [Int64]
+lookupInputModTimesOrCritical h path = do
   mp <- liftIO $ readIORef (_inputModTimeMapRef h)
   case Map.lookup path mp of
     Just modTimes ->
@@ -47,8 +47,8 @@ insert :: Handle -> Path Abs File -> A.ArtifactTime -> IO ()
 insert h path artifactTime =
   atomicModifyIORef' (_artifactMapRef h) (\mp -> (Map.insert path artifactTime mp, ()))
 
-lookup :: Handle -> Path Abs File -> App A.ArtifactTime
-lookup h path = do
+lookupOrCritical :: Handle -> Path Abs File -> App A.ArtifactTime
+lookupOrCritical h path = do
   amap <- liftIO $ readIORef (_artifactMapRef h)
   case Map.lookup path amap of
     Just artifactTime ->

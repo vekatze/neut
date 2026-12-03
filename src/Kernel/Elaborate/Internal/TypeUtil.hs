@@ -1,6 +1,6 @@
 module Kernel.Elaborate.Internal.TypeUtil
   ( inlineType,
-    lookupDataInfoFull,
+    lookupDataInfoFullOrError,
     getConsParamTypes,
   )
 where
@@ -26,8 +26,8 @@ inlineType h m t = do
   inlineHandle <- liftIO $ Inline.new env m False
   Inline.inlineType inlineHandle t
 
-lookupDataInfoFull :: Handle -> Hint -> DD.DefiniteDescription -> App (DI.DataInfo (BinderF TM.Type))
-lookupDataInfoFull h m dataName = do
+lookupDataInfoFullOrError :: Handle -> Hint -> DD.DefiniteDescription -> App (DI.DataInfo (BinderF TM.Type))
+lookupDataInfoFullOrError h m dataName = do
   dataInfoOrNone <- liftIO $ Data.lookup (dataHandle h) dataName
   case dataInfoOrNone of
     Just dataInfo ->
@@ -45,7 +45,7 @@ getConsParamTypes ::
   [TM.Type] ->
   App [DI.ConsInfo (BinderF TM.Type)]
 getConsParamTypes h m dataName dataArgs = do
-  dataInfo <- lookupDataInfoFull h m dataName
+  dataInfo <- lookupDataInfoFullOrError h m dataName
   let dataParams = DI.dataParams dataInfo
   if length dataParams == length dataArgs
     then do

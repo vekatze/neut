@@ -56,7 +56,7 @@ getSymbolInfo globalHandle params = do
           return $ toTextType $ weakenType t'
         LT.Global dd _ -> do
           let typeHandle = Global.typeHandle h
-          t <- lift (liftIO $ Type.lookupMaybe' typeHandle dd) >>= liftMaybe
+          t <- lift (liftIO $ Type.lookup typeHandle dd) >>= liftMaybe
           return $ toTextType t
         LT.Foreign {} -> do
           liftMaybe Nothing

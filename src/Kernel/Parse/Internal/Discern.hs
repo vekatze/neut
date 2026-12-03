@@ -834,7 +834,7 @@ discernExposeItem h (RawExposeItem m (name, _) asClause) = do
                     ext
                   Nothing ->
                     EN.ExternalName $ DD.localLocator dd
-          mDecl <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) extName
+          mDecl <- liftIO $ PreDecl.lookup (H.preDeclHandle h) extName
           when (isJust mDecl) $ do
             raiseError m $ "`" <> EN.reify extName <> "` is already declared as a foreign function"
           liftIO $ PreDecl.insertExposed (H.preDeclHandle h) extName m
@@ -1006,7 +1006,7 @@ discernMagic h m magic =
       return $ M.WeakMagic $ M.Free unitType ptr'
     RT.External _ mUse funcName _ args varArgsOrNone -> do
       ensureRuntimeStage m h "`magic external`"
-      mDef <- PreDecl.lookup (H.preDeclHandle h) m funcName
+      mDef <- PreDecl.lookupOrError (H.preDeclHandle h) m funcName
       liftIO $ Tag.insertExternalName (H.tagHandle h) mUse funcName mDef
       liftIO $ Unused.deleteForeign (H.unusedHandle h) funcName
       let domList = []
@@ -1023,7 +1023,7 @@ discernMagic h m magic =
       return $ M.WeakMagic $ M.LowMagic $ LM.External domList cod funcName args' varArgs'
     RT.Global _ mUse name -> do
       ensureRuntimeStage m h "`magic external`"
-      mDef <- PreDecl.lookup (H.preDeclHandle h) m name
+      mDef <- PreDecl.lookupOrError (H.preDeclHandle h) m name
       liftIO $ Tag.insertExternalName (H.tagHandle h) mUse name mDef
       liftIO $ Unused.deleteForeign (H.unusedHandle h) name
       return $ M.WeakMagic $ M.LowMagic $ LM.Global name (m :< WT.Tau)
@@ -1411,7 +1411,7 @@ discernKeyCallee h m name mImpArgs =
     _ -> do
       (dd, (_, gn)) <- resolveName h m name
       func <- interpretGlobalName h m dd (GN.disableConstLikeFlag gn)
-      keys <- ParamKey.lookup (H.paramKeyHandle h) m dd
+      keys <- ParamKey.lookupOrError (H.paramKeyHandle h) m dd
       case mImpArgs of
         Nothing ->
           return (func, ImpArgs.Unspecified, keys)
@@ -1432,7 +1432,7 @@ discernRecordUpdate h m name mImpArgs kvs (mRest, _, _, restValue) = do
   let m' = blur m
   ResolvedCons {consDD, consSourceFlags} <- resolveConstructor h m' name
   let specifiedKeys = map RT.kvKey $ SE.extract kvs
-  (_, expKeys, _) <- ParamKey.lookup (H.paramKeyHandle h) m' consDD
+  (_, expKeys, _) <- ParamKey.lookupOrError (H.paramKeyHandle h) m' consDD
   let sourceFlagMap = Map.fromList $ zip expKeys consSourceFlags
   let sourceFlagOf key = Map.lookupDefault False key sourceFlagMap
   missingPairs <- forM (expKeys \\ specifiedKeys) $ \key -> do
@@ -1872,7 +1872,7 @@ discernPattern h layer stage (m, pat) = do
           let (ks, mvcs) = unzip $ SE.extract mkvs
           let mvs = map (\(mv, _, v) -> (mv, v)) mvcs
           ensureFieldLinearity m ks S.empty S.empty
-          (_, expKeys, _) <- ParamKey.lookup (H.paramKeyHandle h) m consDD
+          (_, expKeys, _) <- ParamKey.lookupOrError (H.paramKeyHandle h) m consDD
           defaultKeyMap <- liftIO $ constructDefaultKeyMap h m $ zip expKeys consSourceFlags
           let specifiedKeyMap = Map.fromList $ zip ks mvs
           let kvs' = Map.union specifiedKeyMap defaultKeyMap
@@ -2083,7 +2083,7 @@ ensureNoDuplicateForeignName h foundNameSet itemList =
     [] ->
       return ()
     RawForeignItemF m name _ _ : rest -> do
-      mDef <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) name
+      mDef <- liftIO $ PreDecl.lookup (H.preDeclHandle h) name
       when (isJust mDef || S.member name foundNameSet) $ do
         raiseError m $ "`" <> EN.reify name <> "` is already declared"
       mExposed <- liftIO $ PreDecl.lookupExposed (H.preDeclHandle h) name

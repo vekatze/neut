@@ -1122,13 +1122,13 @@ makeInstanceKey :: Handle -> Hint -> [TM.Type] -> App (InstanceKey, [Ident])
 makeInstanceKey h m impArgs' = do
   let (instanceTypeKeys, callerTypeVars) = makeTypeKeys impArgs'
   instanceVarKeys <- forM callerTypeVars $ \x -> do
-    kind <- lookupLocalType h m x
+    kind <- lookupLocalTypeOrCritical h m x
     return (makeClosedTypeKey kind, lookupTypeVarAttrs h x)
   let instanceTropeKey = nubOrd $ map Stmt.tropeEntryHelperName $ getActiveTropeEntryList h
   return (InstanceKey {..}, callerTypeVars)
 
-lookupLocalType :: Handle -> Hint -> Ident -> App TM.Type
-lookupLocalType h m x =
+lookupLocalTypeOrCritical :: Handle -> Hint -> Ident -> App TM.Type
+lookupLocalTypeOrCritical h m x =
   case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
     Just t ->
       return t
@@ -1156,11 +1156,11 @@ retargetTag h mUse activeTropeEntry = do
 
 activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.TropeEntry]
 activateTropes h m tropeNames = do
-  tropeEntryLists <- mapM (lookupTrope h m) tropeNames
+  tropeEntryLists <- mapM (lookupTropeOrCritical h m) tropeNames
   return $ reverse $ concat tropeEntryLists
 
-lookupTrope :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.TropeEntry]
-lookupTrope h m tropeName = do
+lookupTropeOrCritical :: Handle -> Hint -> DD.DefiniteDescription -> App [Stmt.TropeEntry]
+lookupTropeOrCritical h m tropeName = do
   case Map.lookup tropeName (tropeMap h) of
     Just tropeEntryList ->
       return tropeEntryList
@@ -1190,7 +1190,7 @@ generalizeOverTypeVars ::
   App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
 generalizeOverTypeVars h m typeVars expParams codType body = do
   freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
-  kinds <- mapM (lookupLocalType h m) typeVars
+  kinds <- mapM (lookupLocalTypeOrCritical h m) typeVars
   let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
   (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
   codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
@@ -1312,7 +1312,7 @@ getCapturedVars h m templateTerm = do
   let enclosingTemplates = mapMaybe (`Map.lookup` templateMap) $ globalNames templateTerm
   let inheritedVars = map getBinderIdent $ concatMap templateCapturedVars enclosingTemplates
   let termVars = nubOrd $ map snd (freeTermVarsWithHints templateTerm) ++ inheritedVars
-  termVarTypes <- mapM (lookupLocalType h m) termVars
+  termVarTypes <- mapM (lookupLocalTypeOrCritical h m) termVars
   let inheritedTypeVars = S.fromList $ concatMap templateCapturedTypeVars enclosingTemplates
   let typeVars = S.difference (S.unions $ TM.freeVars templateTerm : inheritedTypeVars : map TM.freeVarsType termVarTypes) (S.fromList termVars)
   let capturedVars = zipWith (\x t -> (m, VK.normal, x, t)) termVars termVarTypes

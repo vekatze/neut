@@ -3,7 +3,7 @@ module Kernel.Elaborate.Internal.Handle.WeakType
     new,
     WeakTypeEnv,
     insert,
-    lookup,
+    lookupOrCritical,
     lookupBinderHint,
     get,
   )
@@ -36,8 +36,8 @@ insert :: Handle -> Hint -> Ident -> WT.WeakType -> IO ()
 insert h m k v =
   modifyIORef' (weakTypeEnvRef h) $ IntMap.insert (Ident.toInt k) (m, v)
 
-lookup :: Handle -> Hint -> Ident -> App WT.WeakType
-lookup h m k = do
+lookupOrCritical :: Handle -> Hint -> Ident -> App WT.WeakType
+lookupOrCritical h m k = do
   weakTypeEnv <- liftIO $ readIORef (weakTypeEnvRef h)
   case IntMap.lookup (Ident.toInt k) weakTypeEnv of
     Just (_, t) ->

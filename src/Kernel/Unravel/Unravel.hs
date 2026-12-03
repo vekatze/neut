@@ -409,7 +409,7 @@ unravel'' h t source = do
       activeSourceList <- liftIO $ readIORef (activeSourceListRef h)
       raiseCyclicPath path (map Source.sourceFilePath activeSourceList)
     Just VI.Finish -> do
-      artifactTime <- Artifact.lookup (Global.artifactHandle (globalHandle h)) path
+      artifactTime <- Artifact.lookupOrCritical (Global.artifactHandle (globalHandle h)) path
       return (artifactTime, Seq.empty)
     Nothing -> do
       when (M.moduleID (Source.sourceModule source) == MID.Main) $ do

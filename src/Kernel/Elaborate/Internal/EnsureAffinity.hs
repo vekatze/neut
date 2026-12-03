@@ -140,7 +140,7 @@ analyzeVar h m x = do
   if not (mustPerformExpCheck h)
     then return []
     else do
-      varKind <- lookupVarKind (varEnv h) m x
+      varKind <- lookupVarKindOrCritical (varEnv h) m x
       boolOrNone <- liftIO $ isExistingVar x h
       case boolOrNone of
         Nothing -> do
@@ -154,7 +154,7 @@ analyzeVar h m x = do
               if VK.canCopy varKind
                 then return []
                 else do
-                  _ :< t <- lookupTypeEnv (varEnv h) m x
+                  _ :< t <- lookupTypeEnvOrCritical (varEnv h) m x
                   return [(m :< t, m :< t)]
 
 analyze :: Handle -> TM.Term -> App [AffineConstraint]
@@ -403,25 +403,25 @@ analyzeLet h xtes =
       (cs', h') <- analyzeLet (extendHandle (m, k, x, t) h) rest
       return (cs0 ++ cs1 ++ cs', h')
 
-lookupTypeEnv :: VarEnv -> Hint -> Ident -> App TM.Type
-lookupTypeEnv varEnv m x =
+lookupTypeEnvOrCritical :: VarEnv -> Hint -> Ident -> App TM.Type
+lookupTypeEnvOrCritical varEnv m x =
   case IntMap.lookup (toInt x) varEnv of
     Just (_, t) ->
       return t
     Nothing ->
       raiseCritical m $
-        "Kernel.Elaborate.Internal.EnsureAffinity.lookupTypeEnv: the type of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupTypeEnvOrCritical: the type of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
-lookupVarKind :: VarEnv -> Hint -> Ident -> App VK.VarKind
-lookupVarKind varEnv m x =
+lookupVarKindOrCritical :: VarEnv -> Hint -> Ident -> App VK.VarKind
+lookupVarKindOrCritical varEnv m x =
   case IntMap.lookup (toInt x) varEnv of
     Just (k, _) ->
       return k
     Nothing ->
       raiseCritical m $
-        "Kernel.Elaborate.Internal.EnsureAffinity.lookupVarKind: the kind of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupVarKindOrCritical: the kind of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
@@ -527,7 +527,7 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
     _ :< WT.PrimType {} -> do
       return []
     _ -> do
-      defMap <- liftIO $ WeakTypeDef.read' (Elaborate.weakTypeDefHandle (elaborateHandle h))
+      defMap <- liftIO $ WeakTypeDef.get (Elaborate.weakTypeDefHandle (elaborateHandle h))
       case Stuck.asStuckType t of
         Just (Stuck.VarGlobal dd, evalCtx)
           | Just lam <- Map.lookup dd defMap -> do

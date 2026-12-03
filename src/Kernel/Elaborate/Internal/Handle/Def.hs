@@ -1,12 +1,12 @@
 module Kernel.Elaborate.Internal.Handle.Def
   ( Handle,
     new,
-    insert',
+    insert,
     insertMany,
     insertDeclaredExpanded,
     getDeclaredExpandedSet,
     makeEntry,
-    get',
+    get,
   )
 where
 
@@ -20,7 +20,6 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Term qualified as TM
-import Prelude hiding (lookup, read)
 
 data Handle = Handle
   { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo),
@@ -41,7 +40,7 @@ getDeclaredExpandedSet :: Handle -> IO (S.HashSet DD.DefiniteDescription)
 getDeclaredExpandedSet h =
   readIORef (declaredExpandedSetRef h)
 
-insert' ::
+insert ::
   Handle ->
   DD.DefiniteDescription ->
   [BinderF TM.Type] ->
@@ -52,7 +51,7 @@ insert' ::
   Maybe InlineHandle.DefKind ->
   IntSet.IntSet ->
   IO ()
-insert' h name impParams expParams defaultParams e typ mDefKind traceSiteIDs =
+insert h name impParams expParams defaultParams e typ mDefKind traceSiteIDs =
   insertMany h $ makeEntry name impParams expParams defaultParams e typ mDefKind traceSiteIDs
 
 makeEntry ::
@@ -84,6 +83,6 @@ insertMany :: Handle -> [(DD.DefiniteDescription, InlineHandle.DefInfo)] -> IO (
 insertMany h =
   insertEntries (defMapRef h)
 
-get' :: Handle -> IO (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo)
-get' h =
+get :: Handle -> IO (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo)
+get h =
   readIORef (defMapRef h)

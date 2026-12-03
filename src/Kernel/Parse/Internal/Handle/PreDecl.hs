@@ -4,7 +4,7 @@ module Kernel.Parse.Internal.Handle.PreDecl
     insert,
     insertExposed,
     lookup,
-    lookupMaybe,
+    lookupOrError,
     lookupExposed,
   )
 where
@@ -38,8 +38,8 @@ insertExposed :: Handle -> EN.ExternalName -> Hint -> IO ()
 insertExposed h k m =
   modifyIORef' (exposedNameEnvRef h) $ Map.insert k m
 
-lookupMaybe :: Handle -> EN.ExternalName -> IO (Maybe Hint)
-lookupMaybe h name = do
+lookup :: Handle -> EN.ExternalName -> IO (Maybe Hint)
+lookup h name = do
   preDeclEnv <- readIORef (preDeclEnvRef h)
   return $ Map.lookup name preDeclEnv
 
@@ -48,8 +48,8 @@ lookupExposed h name = do
   exposedNameEnv <- readIORef (exposedNameEnvRef h)
   return $ Map.lookup name exposedNameEnv
 
-lookup :: Handle -> Hint -> EN.ExternalName -> App Hint
-lookup h m name = do
+lookupOrError :: Handle -> Hint -> EN.ExternalName -> App Hint
+lookupOrError h m name = do
   preDeclEnv <- liftIO $ readIORef (preDeclEnvRef h)
   case Map.lookup name preDeclEnv of
     Just typeInfo ->

@@ -132,7 +132,7 @@ activateImport h m currentSource sourceInfoList = do
     case importItem of
       ImportItem liveness source importUseList -> do
         let path = Source.sourceFilePath source
-        namesInSource <- GlobalNameMap.lookup (globalNameMapHandle h) m path
+        namesInSource <- GlobalNameMap.lookupOrCritical (globalNameMapHandle h) m path
         if Import.isLive (importHandle h) liveness
           then do
             liftIO $ NameMap.activateTopLevelNames (nameMapHandle h) namesInSource

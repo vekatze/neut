@@ -2,7 +2,7 @@ module Kernel.Elaborate.Internal.Handle.WeakDecl
   ( Handle,
     new,
     insert,
-    lookup,
+    lookupOrError,
   )
 where
 
@@ -31,8 +31,8 @@ insert :: Handle -> DN.DeclarationName -> F.ForeignSignature WT.WeakType -> IO (
 insert h k sig =
   modifyIORef' (weakDeclEnvRef h) $ Map.insert k sig
 
-lookup :: Handle -> Hint -> DN.DeclarationName -> App (F.ForeignSignature WT.WeakType)
-lookup h m name = do
+lookupOrError :: Handle -> Hint -> DN.DeclarationName -> App (F.ForeignSignature WT.WeakType)
+lookupOrError h m name = do
   denv <- liftIO $ readIORef (weakDeclEnvRef h)
   case Map.lookup name denv of
     Just sig ->

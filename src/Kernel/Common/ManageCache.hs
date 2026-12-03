@@ -59,7 +59,7 @@ saveCache globalHandle h t source timeStamp cache = do
   cachePath <- Path.getSourceCachePath h t source
   ensureDir $ parent cachePath
   lowCache <- liftIO $ Cache.compress (Global.termTraceHandle globalHandle) cache
-  inputModTimes <- Artifact.lookupInputModTimes (Global.artifactHandle globalHandle) (Source.sourceFilePath source)
+  inputModTimes <- Artifact.lookupInputModTimesOrCritical (Global.artifactHandle globalHandle) (Source.sourceFilePath source)
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
     encodeFile (toFilePath stagingPath) (inputModTimes, lowCache)
 
@@ -101,7 +101,7 @@ loadCache h t source = do
       liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache file is missing)"
       return Nothing
     else do
-      artifactTime <- Artifact.lookup (artifactHandle h) (Source.sourceFilePath source)
+      artifactTime <- Artifact.lookupOrCritical (artifactHandle h) (Source.sourceFilePath source)
       case A.cacheTime artifactTime of
         Nothing -> do
           liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache is stale)"
@@ -158,7 +158,7 @@ loadLocationCache h t source = do
 
 needsCompilation :: Handle -> [OK.OutputKind] -> Source.Source -> App Bool
 needsCompilation h outputKindList source = do
-  artifactTime <- Artifact.lookup (artifactHandle h) (Source.sourceFilePath source)
+  artifactTime <- Artifact.lookupOrCritical (artifactHandle h) (Source.sourceFilePath source)
   return $ not $ isCompilationSkippable artifactTime outputKindList
 
 isEntryPointCompilationSkippable :: Path.Handle -> MainTarget -> [OK.OutputKind] -> App Bool

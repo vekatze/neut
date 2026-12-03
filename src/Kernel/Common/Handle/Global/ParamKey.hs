@@ -10,7 +10,7 @@ module Kernel.Common.Handle.Global.ParamKey
     Entry (..),
     new,
     insertMany,
-    lookup,
+    lookupOrError,
   )
 where
 
@@ -177,8 +177,8 @@ acceptEntry modulePathMap kmap accepted (Entry m funcName origin isConstLike imp
       | otherwise ->
           return $ Map.insert funcName value accepted
 
-lookup :: Handle -> Hint -> DD.DefiniteDescription -> App ([ImpKey], [ExpKey], [DefaultKey])
-lookup h m dataName = do
+lookupOrError :: Handle -> Hint -> DD.DefiniteDescription -> App ([ImpKey], [ExpKey], [DefaultKey])
+lookupOrError h m dataName = do
   modulePathMap <- liftIO $ ModulePath.get (_modulePathHandle h)
   paramKeyMap <- liftIO $ readIORef (_paramKeyMapRef h)
   case Map.lookup dataName paramKeyMap of

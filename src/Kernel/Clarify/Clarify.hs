@@ -264,7 +264,7 @@ inlineableTypeDef (sourceStmt, compStmt) = do
 
 clarifyImportedTypeDefList :: Handle -> [Stmt] -> App [C.CompStmt]
 clarifyImportedTypeDefList h stmtList = do
-  typeDefMap <- liftIO $ TypeDef.get' (typeDefHandle h)
+  typeDefMap <- liftIO $ TypeDef.get (typeDefHandle h)
   let currentTypeNameList = mapMaybe stmtTypeDefName stmtList
   let typeDefList = filter (not . isCurrentTypeDef currentTypeNameList) $ Map.toList typeDefMap
   stmtList' <- mapM (uncurry $ clarifyImportedTypeDefCached h) typeDefList
@@ -533,7 +533,7 @@ defaultEnvTypeName dd =
 
 hasDefaultParams :: Handle -> DD.DefiniteDescription -> IO Bool
 hasDefaultParams h name = do
-  mType <- Type.lookupMaybe' (typeHandle h) name
+  mType <- Type.lookup (typeHandle h) name
   return $ case mType of
     Just (_ :< WT.Pi _ _ _ defaultParams _) ->
       not (null defaultParams)
@@ -1207,7 +1207,7 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
         Just OD.Unary -> do
           return (getFirstClause fallbackClause'' clauseList'', newChain)
         _ -> do
-          (_, dataInfo) <- lookupDataEntryFromType h m cursorType
+          (_, dataInfo) <- lookupDataEntryFromTypeOrCritical h m cursorType
           let shape = DI.cellShape (dataSize h) dataInfo
           case DI.shapeHeader shape of
             Nothing ->
@@ -1259,18 +1259,18 @@ getConsInfoByDiscriminant h m discriminant consInfoList = do
         then return consInfo
         else getConsInfoByDiscriminant h m discriminant rest
 
-lookupDataEntryFromType ::
+lookupDataEntryFromTypeOrCritical ::
   Handle ->
   Hint ->
   TM.Type ->
   App (DD.DefiniteDescription, DI.DataInfo (BinderF TM.Type))
-lookupDataEntryFromType h m t =
+lookupDataEntryFromTypeOrCritical h m t =
   case t of
     _ :< TM.Data _ dataName _ -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return (dataName, dataInfo)
     _ :< TM.TyApp t' _ ->
-      lookupDataEntryFromType h m t'
+      lookupDataEntryFromTypeOrCritical h m t'
     _ :< TM.TyVarGlobal _ dataName -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return (dataName, dataInfo)
@@ -1366,7 +1366,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
           | otherwise ->
               raiseCritical' "Found a non-unary consArgs for unary ADT"
         _ -> do
-          (_, dataInfo) <- lookupDataEntryFromType h mCons cursorType
+          (_, dataInfo) <- lookupDataEntryFromTypeOrCritical h mCons cursorType
           layoutConsInfo <- getConsInfoByDiscriminant h mCons disc (DI.consInfoList dataInfo)
           when (length (DI.consParams layoutConsInfo) /= length consBinders) $
             raiseCritical mCons "Found a constructor layout arity mismatch"

@@ -4,7 +4,7 @@ module Kernel.Elaborate.Internal.Handle.TypeDef
     TypeDefMap,
     new,
     insertMany,
-    get',
+    get,
   )
 where
 
@@ -14,7 +14,6 @@ import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Term qualified as TM
-import Prelude hiding (lookup, read)
 
 data TypeDefInfo = TypeDefInfo
   { typeDefParams :: [BinderF TM.Type],
@@ -36,6 +35,6 @@ insertMany :: Handle -> [(DD.DefiniteDescription, TypeDefInfo)] -> IO ()
 insertMany h =
   insertEntries (typeDefMapRef h)
 
-get' :: Handle -> IO TypeDefMap
-get' h =
+get :: Handle -> IO TypeDefMap
+get h =
   readIORef (typeDefMapRef h)

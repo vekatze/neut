@@ -186,8 +186,8 @@ requireBranchAgreement :: Handle -> App ()
 requireBranchAgreement h = do
   obligationList <- liftIO $ BranchAgreement.get (branchAgreementHandle h)
   forM_ obligationList $ \obligation -> do
-    thenType <- liftIO $ Type.lookupMaybe' (typeHandle h) $ BranchAgreement.thenName obligation
-    elseType <- liftIO $ Type.lookupMaybe' (typeHandle h) $ BranchAgreement.elseName obligation
+    thenType <- liftIO $ Type.lookup (typeHandle h) $ BranchAgreement.thenName obligation
+    elseType <- liftIO $ Type.lookup (typeHandle h) $ BranchAgreement.elseName obligation
     case (thenType, elseType) of
       (Just t1, Just t2) ->
         liftIO $ Constraint.insert (constraintHandle h) t1 t2
@@ -311,7 +311,7 @@ elaborateStmt' h stmt = do
             value' <- inlineDefaultValue value
             return (binder, value')
           liftIO $
-            Definition.insert'
+            Definition.insert
               (defHandle h)
               x
               impParams'
@@ -803,7 +803,7 @@ resolveMixedOrError h visited m ty =
           if S.member dataName visited
             then return $ Left $ cannotMixRecursiveMessage h dataName
             else do
-              dataInfo <- TypeUtil.lookupDataInfoFull h m dataName
+              dataInfo <- TypeUtil.lookupDataInfoFullOrError h m dataName
               let shape = DI.cellShape (dataSizeOf h) dataInfo
               return $ Right $ StaticBytes (DI.shapeByteSize shape) (DI.shapeAlignment shape)
     _ :< TM.Resource dataName _ -> do
@@ -856,7 +856,7 @@ dataSizeOf h =
 
 specializeUnaryDataType :: Handle -> Hint -> DD.DefiniteDescription -> [TM.Type] -> App TM.Type
 specializeUnaryDataType h m dataName dataArgs = do
-  dataInfo <- TypeUtil.lookupDataInfoFull h m dataName
+  dataInfo <- TypeUtil.lookupDataInfoFullOrError h m dataName
   DataInfo.specializeUnary (termSubstHandle h) m dataName dataInfo dataArgs
 
 detectCyclicTypes :: Handle -> Stmt -> App ()
@@ -1316,7 +1316,7 @@ ensureExposableName h m extName = do
 
 getExposedSignature :: Handle -> Hint -> DD.DefiniteDescription -> App F.FunctionSignature
 getExposedSignature h m dd = do
-  t <- Type.lookup' (typeHandle h) m dd
+  t <- Type.lookupOrCritical (typeHandle h) m dd
   case t of
     _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
       unless (null impParams) $
@@ -1555,7 +1555,7 @@ elaborateDecisionTree h ctx mOrig m tree =
                 DT.Unreachable -> do
                   (rootIdent, tBase) <- makeTree mOrig ctx
                   uncoveredPatterns <- forM (S.toList diff) $ \(consDD, isConstLike) -> do
-                    (_, keys, _) <- ParamKey.lookup (paramKeyHandle h) m consDD
+                    (_, keys, _) <- ParamKey.lookupOrError (paramKeyHandle h) m consDD
                     let expArity = length keys
                     let args = map (const (holeIdent, Node (Just holeLiteral) True [])) [1 .. expArity]
                     let tBase' = graft cursor (Node (Just $ DD.localLocator consDD) isConstLike args) tBase
@@ -1732,7 +1732,7 @@ reduceWeakTypeWithin h budget t = do
       ensureUnfoldingBudget h m budget
       fillHole h m holeID args >>= reduceWeakTypeWithin h (budget - 1)
     m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
-      mDef <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
+      mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
       case mDef of
         Just def
           | length args == length (WeakTypeDef.typeDefParams def) -> do

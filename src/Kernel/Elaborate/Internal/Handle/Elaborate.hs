@@ -158,9 +158,9 @@ inline h m =
 
 inlineEnv :: Handle -> IO InlineEnv.Env
 inlineEnv h = do
-  dmap <- Definition.get' (defHandle h)
+  dmap <- Definition.get (defHandle h)
   declaredExpandedSet <- Definition.getDeclaredExpandedSet (defHandle h)
-  typeDefMap <- TypeDef.get' (typeDefHandle h)
+  typeDefMap <- TypeDef.get (typeDefHandle h)
   tropeMap <- Trope.get (tropeHandle h)
   let mainModule = Env.getMainModule (envHandle h)
   return $
