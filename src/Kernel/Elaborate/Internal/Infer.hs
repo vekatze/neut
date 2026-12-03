@@ -54,7 +54,7 @@ import Language.Common.Foreign qualified as F
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Geist qualified as G
 import Language.Common.HoleID qualified as HID
-import Language.Common.Ident (Ident, isHole)
+import Language.Common.Ident (Ident, isAnonymous)
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.LamKind qualified as LK
@@ -268,10 +268,10 @@ getMainUnitType stmtKind =
 
 makeResourceHandlerTypes :: Handle -> Hint -> WT.WeakType -> IO (WT.WeakType, WT.WeakType)
 makeResourceHandlerTypes h m unitType = do
-  valueForDiscard <- Gensym.newIdentForHole (gensymHandle h)
-  shouldRelease <- Gensym.newIdentForHole (gensymHandle h)
-  valueForCopy <- Gensym.newIdentForHole (gensymHandle h)
-  dest <- Gensym.newIdentForHole (gensymHandle h)
+  valueForDiscard <- Gensym.newAnonymousIdent (gensymHandle h)
+  shouldRelease <- Gensym.newAnonymousIdent (gensymHandle h)
+  valueForCopy <- Gensym.newAnonymousIdent (gensymHandle h)
+  dest <- Gensym.newAnonymousIdent (gensymHandle h)
   let intType = WT.intType m
   let pointerType = m :< WT.PrimType PT.Pointer
   let discardParams =
@@ -288,7 +288,7 @@ makeResourceHandlerTypes h m unitType = do
 
 extendHandle :: BinderF WT.WeakType -> Handle -> Handle
 extendHandle (mx, k, x, t) h =
-  if isHole x then h else h {varEnv = (mx, k, x, t) : varEnv h}
+  if isAnonymous x then h else h {varEnv = (mx, k, x, t) : varEnv h}
 
 infer :: Handle -> WT.WeakTerm -> App (WT.WeakTerm, WT.WeakType)
 infer h term =
@@ -1025,7 +1025,7 @@ ensureDestMarkAgreement m piKind isDestCall = do
 
 ensureSourceMarkAgreement :: BinderF WT.WeakType -> IsSourceArg -> WT.WeakTerm -> App ()
 ensureSourceMarkAgreement (_, k, x, _) isSourceArg (mArg :< _) = do
-  let name = if isHole x then "_" else Ident.toText x
+  let name = if isAnonymous x then "_" else Ident.toText x
   case (VK.isSource k, isSourceArg) of
     (True, False) ->
       raiseError mArg $

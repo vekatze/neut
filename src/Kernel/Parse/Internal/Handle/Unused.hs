@@ -110,7 +110,7 @@ getStaticFile h = do
 getVariable :: Handle -> IO [(Hint, Ident, VarDefKind)]
 getVariable h = do
   vars <- readIORef (unusedVariableMapRef h)
-  return $ filter (\(_, var, _) -> not (isHole var)) $ IntMap.elems vars
+  return $ filter (\(_, var, _) -> not (isAnonymous var)) $ IntMap.elems vars
 
 getForeign :: Handle -> IO [(EN.ExternalName, Hint)]
 getForeign h = do

@@ -952,7 +952,7 @@ elaborate' h term = do
       let (os, es, ts) = unzip3 oets
       es' <- mapM (elaborate' h) es
       ts' <- mapM (elaborateType h) ts
-      rootCursor <- liftIO $ Gensym.newIdentForHole (gensymHandle h)
+      rootCursor <- liftIO $ Gensym.newAnonymousIdent (gensymHandle h)
       let rootElem = (rootCursor, (Nothing, True, os))
       tree' <- elaborateDecisionTree h [rootElem] m m tree
       when (DT.isUnreachable tree') $ do

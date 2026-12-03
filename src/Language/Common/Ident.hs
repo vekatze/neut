@@ -1,6 +1,6 @@
 module Language.Common.Ident
   ( Ident (..),
-    isHole,
+    isAnonymous,
     isCartesian,
   )
 where
@@ -22,9 +22,9 @@ instance Show Ident where
   show (I (s, i)) =
     T.unpack s ++ "_" ++ show i
 
-isHole :: Ident -> Bool
-isHole (I (varName, _)) =
-  isHoleName varName
+isAnonymous :: Ident -> Bool
+isAnonymous (I (varName, _)) =
+  isAnonymousName varName
 
 isCartesian :: Ident -> Bool
 isCartesian (I (varName, _)) =

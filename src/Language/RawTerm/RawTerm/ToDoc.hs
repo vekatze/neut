@@ -24,7 +24,7 @@ import Data.Text qualified as T
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.CallSite (IsDestCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
-import Language.Common.Const (isHoleName)
+import Language.Common.Const (isAnonymousName)
 import Language.Common.DataInfo (FieldHint (..))
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
@@ -596,7 +596,7 @@ decodeParams' (series, c) =
 
 anyNamedBinder :: [RawBinder RawType] -> Bool
 anyNamedBinder =
-  any (\(_, _, x, _, _, _) -> not (isHoleName x))
+  any (\(_, _, x, _, _, _) -> not (isAnonymousName x))
 
 decodeBinder' :: SE.Series (RawBinder RawType) -> D.Doc
 decodeBinder' series =
@@ -624,10 +624,10 @@ decodeQuoteVarList vs =
 piParamToDoc :: Bool -> RawBinder RawType -> D.Doc
 piParamToDoc anyNamed (m, k, x, c1, c2, t) = do
   let t' = typeToDoc t
-  if isHoleName x && not anyNamed && not (VK.isMarkedCopy k)
+  if isAnonymousName x && not anyNamed && not (VK.isMarkedCopy k)
     then attachComment (c1 ++ c2) $ prefixVarKind k t'
     else do
-      let nameDoc = if isHoleName x then D.text "_" else D.text x
+      let nameDoc = if isAnonymousName x then D.text "_" else D.text x
       paramToDoc' (m, prefixVarKind k nameDoc, c1, c2, t')
 
 piIntroParamToDoc :: RawBinder RawType -> D.Doc
@@ -794,7 +794,7 @@ nameToDoc :: N.Name -> D.Doc
 nameToDoc varOrLocator =
   case varOrLocator of
     N.Bare var ->
-      if isHoleName var
+      if isAnonymousName var
         then D.text "_"
         else D.text var
     N.Dotted {} ->
@@ -843,7 +843,7 @@ decPiElimMarkedKeyItem kv = do
     Nothing ->
       (kText', c, rhymed, e')
     Just prevValue -> do
-      let nameText = if isHoleName (RT.prevValueName prevValue) then "_" else RT.prevValueName prevValue
+      let nameText = if isAnonymousName (RT.prevValueName prevValue) then "_" else RT.prevValueName prevValue
       let prevText = varKindPrefix (RT.prevValueKind prevValue) <> nameText
       let c' = RT.prevValueKeywordComment prevValue ++ RT.prevValueComment prevValue ++ c
       (kText' <> " as " <> prevText, c', False, e')
@@ -946,7 +946,7 @@ decodePattern pat = do
 decodePatternImpBinders :: RP.ImpBinders -> D.Doc
 decodePatternImpBinders impBinders =
   SE.decode $ flip fmap impBinders $ \(_, x) ->
-    if isHoleName x
+    if isAnonymousName x
       then D.text "_"
       else D.text x
 

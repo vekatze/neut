@@ -47,7 +47,7 @@ get h =
 
 insertLocalVar :: Handle -> Hint -> Ident -> Hint -> IO ()
 insertLocalVar h mUse ident@(I (var, varID)) mDef = do
-  unless (isHole ident) $ do
+  unless (isAnonymous ident) $ do
     let nameLength = T.length var
     let symbolName = LT.Local varID nameLength (hintFilePath mDef) (hintLocation mDef)
     insert h mUse symbolName nameLength mDef

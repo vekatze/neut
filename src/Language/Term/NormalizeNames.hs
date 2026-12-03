@@ -5,7 +5,7 @@ import Control.Monad.State.Strict
 import Data.IntMap qualified as IntMap
 import Data.Text qualified as T
 import Language.Common.Binder (BinderF)
-import Language.Common.Const (holeVarPrefix)
+import Language.Common.Const (anonymousVarPrefix)
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Term.Term qualified as TM
@@ -94,4 +94,4 @@ makePositionalName x = do
 
 hideName :: Ident -> Ident
 hideName x =
-  I (holeVarPrefix, Ident.toInt x)
+  I (anonymousVarPrefix, Ident.toInt x)

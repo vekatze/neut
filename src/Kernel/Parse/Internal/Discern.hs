@@ -53,7 +53,7 @@ import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsDestCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
-import Language.Common.Const (isHoleName)
+import Language.Common.Const (isAnonymousName)
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefaultArgs qualified as DefaultArgs
@@ -679,14 +679,14 @@ discern h term =
       let (ifCond, ifBody) = RT.extractFromKeywordClause ifClause
       discern h =<< desugarIf h m ifCond ifBody (getElseBranch m elseIfClauseList elseBody)
     m :< RT.Seq (e1, _) _ e2 -> do
-      hole <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      unusedVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       unit <- liftEither $ locatorToTypeVar m coreUnit
-      discern h $ bind fakeLoc fakeLoc (m, VK.normal, hole, [], [], unit) e1 e2
+      discern h $ bind fakeLoc fakeLoc (m, VK.normal, unusedVar, [], [], unit) e1 e2
     m :< RT.SeqEnd e1 -> do
-      hole <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      unusedVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       unit <- liftEither $ locatorToTypeVar m coreUnit
       unitUnit <- liftEither $ locatorToVarGlobal m coreUnitUnit
-      discern h $ bind fakeLoc fakeLoc (m, VK.normal, hole, [], [], unit) e1 unitUnit
+      discern h $ bind fakeLoc fakeLoc (m, VK.normal, unusedVar, [], [], unit) e1 unitUnit
     m :< RT.When whenClause -> do
       let (whenCond, whenBody) = RT.extractFromKeywordClause whenClause
       unitUnit <- liftEither $ locatorToVarGlobal m coreUnitUnit
@@ -746,7 +746,7 @@ discern h term =
           let e2' = withBody e2
           case letKind of
             RT.Bind -> do
-              tmpVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+              tmpVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
               (k, x, e2'') <- modifyLetContinuation h (mPat, pat) False e2'
               let m' = blur m
               dom <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
@@ -1104,7 +1104,7 @@ modifyLetContinuation h pat isNoetic cont@(mCont :< _) =
             raiseError m $ "`" <> x <> "` reads as a numeric literal and cannot be used as a name"
           return (k, x, cont)
     _ -> do
-      tmp <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      tmp <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       return
         ( VK.normal,
           tmp,
@@ -1519,7 +1519,7 @@ discernLet h m letKind (mx, pat, c1, c2, t) e1@(m1 :< _) e2 startLoc endLoc = do
       leftType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
       let eitherType = m' :< RT.TyApp eitherTypeInner [] (SE.fromList' [leftType, t])
       e1' <- discern h e1
-      tmpVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+      tmpVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       eitherCont <- constructEitherBinder h m mx m1 pat tmpVar e2
       (mxt', eitherCont') <- discernBinderWithBody' h (mx, VK.normal, tmpVar, c1, c2, eitherType) startLoc endLoc eitherCont
       return $ m :< WT.Let mxt' e1' eitherCont'
@@ -1537,7 +1537,7 @@ constructEitherBinder h m mx m1 pat tmpVar cont = do
   let m' = blur m
   let mx' = blur mx
   let m1' = blur m1
-  earlyRetVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+  earlyRetVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
   eitherL <- liftEither $ locatorToName m1 coreEitherLeft
   eitherR <- liftEither $ locatorToName m1 coreEitherRight
   eitherVarL <- liftEither $ locatorToVarGlobal m1 coreEitherLeft
@@ -1931,7 +1931,7 @@ discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpPa
             <> T.pack (show (length typeParams'))
             <> "."
       bindings <- forM typeParams' $ \(mx, x) -> do
-        if isHoleName x
+        if isAnonymousName x
           then return (Nothing, [])
           else do
             x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
@@ -1941,7 +1941,7 @@ discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpPa
 
 constructDefaultKeyMap :: H.Handle -> Hint -> [(Key, IsSourceArg)] -> IO (Map.HashMap Key (Hint, RP.MarkedPattern))
 constructDefaultKeyMap h m keyList = do
-  names <- mapM (const $ Gensym.newTextForHole (H.gensymHandle h)) keyList
+  names <- mapM (const $ Gensym.newAnonymousText (H.gensymHandle h)) keyList
   let entries = zipWith (\(k, isSourceArg) v -> (k, (m, (RP.Var VK.normal (Bare v), isSourceArg)))) keyList names
   return $ Map.fromList entries
 

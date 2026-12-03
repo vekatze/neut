@@ -461,7 +461,7 @@ collectPrintedTypeVars bound ty =
     _ :< WT.Tau ->
       []
     _ :< WT.TyVar x ->
-      if isHole x || IntSet.member (Ident.toInt x) bound
+      if isAnonymous x || IntSet.member (Ident.toInt x) bound
         then []
         else [x]
     _ :< WT.TyVarGlobal {} ->
@@ -688,7 +688,7 @@ showDomParam' h anyNamed (_, k, x, t) =
 
 anyNamedDomParam :: [BinderF WT.WeakType] -> Bool
 anyNamedDomParam =
-  any (\(_, _, x, _) -> not (isHole x))
+  any (\(_, _, x, _) -> not (isAnonymous x))
 
 showFnDomParam :: Bool -> BinderF WT.WeakType -> T.Text
 showFnDomParam distinct (_, k, x, t) =
@@ -714,7 +714,7 @@ showApp e es =
 
 showVariable :: Bool -> Ident -> T.Text
 showVariable distinct x =
-  if isHole x
+  if isAnonymous x
     then "_"
     else if distinct then Ident.toText' x else Ident.toText x
 

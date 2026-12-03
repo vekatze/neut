@@ -47,7 +47,7 @@ import Language.Common.BaseName qualified as BN
 import Language.Common.CallSite (IsDestCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (doubleColon, nsSepChar)
-import Language.Common.CreateSymbol (newTextForHole)
+import Language.Common.CreateSymbol (newAnonymousText)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.NumericLiteral (isNumericLike)
@@ -557,7 +557,7 @@ rawTermLetRec h kind m c0 = do
   let arrowMode = if LDK.isMeta kind then ArrowMeta else ArrowObject
   (defInfo, c1) <- parseDef arrowMode h $ do
     (name, c) <- baseName
-    name' <- liftIO $ adjustHoleVar h name
+    name' <- liftIO $ adjustAnonymousVar h name
     return (name', c)
   loc <- getCurrentLoc
   c2 <- delimiter ";"
@@ -968,12 +968,12 @@ parseLambdaArrow =
         return (False, c)
     ]
 
-adjustHoleVar :: Handle -> BN.BaseName -> IO T.Text
-adjustHoleVar h bn = do
+adjustAnonymousVar :: Handle -> BN.BaseName -> IO T.Text
+adjustAnonymousVar h bn = do
   let bn' = BN.reify bn
   if bn' /= "_"
     then return bn'
-    else newTextForHole (gensymHandle h)
+    else newAnonymousText (gensymHandle h)
 
 rawTermMagic :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagic h m c = do
@@ -1255,8 +1255,8 @@ rawTermPattern h = do
   (headSymbol', c') <-
     if headSymbol == "_"
       then do
-        hole <- liftIO $ newTextForHole (gensymHandle h)
-        return (hole, c)
+        unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
+        return (unusedVar, c)
       else extendLocatorSuffix headSymbol c
   let k =
         case mBang of
@@ -1329,7 +1329,7 @@ rawTermPatternImpBinder h = do
   if x /= "_"
     then return ((m, x), c)
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, unusedVar), c)
 
 rawTermPatternKeyValuePair :: Handle -> Parser ((Key, (Hint, C, RP.MarkedPattern)), C)
@@ -1576,13 +1576,13 @@ binderOrType h admission = do
       x <-
         if nameText /= "_"
           then return nameText
-          else liftIO $ newTextForHole (gensymHandle h)
+          else liftIO $ newAnonymousText (gensymHandle h)
       (t, c) <- rawType h
       return ((m, base, x, cSource ++ fromMaybe [] mBang ++ c1, c2, t), c)
     Nothing -> do
       when (isJust mBang) $ do
         lift $ raiseError m "`!` must be attached to a parameter that has a name"
-      x <- liftIO $ newTextForHole (gensymHandle h)
+      x <- liftIO $ newAnonymousText (gensymHandle h)
       (t, c) <- rawType' h m nameText c1
       return ((m, base, x, cSource, [], t), c)
 
@@ -1687,7 +1687,7 @@ var h = do
   if x /= "_"
     then return ((m, x), c)
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, unusedVar), c)
 
 binderName :: Handle -> Parser ((Hint, VK.VarKind, T.Text), C)
@@ -1702,7 +1702,7 @@ binderName h = do
   if x /= "_"
     then return ((m, k, x), c')
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, k, unusedVar), c')
 
 ascription :: Parser C

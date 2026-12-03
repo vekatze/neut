@@ -25,7 +25,7 @@ import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Module
-import Language.Common.Const (isHoleName)
+import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.IsConstLike
 import Language.RawTerm.Key
@@ -62,7 +62,7 @@ _eqKeys ks1 ks2 =
     ([], _ : _) ->
       False
     (k1 : rest1, k2 : rest2) ->
-      case (isHoleName k1, isHoleName k2) of
+      case (isAnonymousName k1, isAnonymousName k2) of
         (True, True) ->
           _eqKeys rest1 rest2
         (True, False) ->
@@ -87,7 +87,7 @@ _showKeys keys =
 
 showKey :: Key -> T.Text
 showKey k =
-  if isHoleName k
+  if isAnonymousName k
     then "_"
     else k
 

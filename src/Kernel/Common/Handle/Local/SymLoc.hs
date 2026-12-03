@@ -23,7 +23,7 @@ new = do
 
 insert :: Handle -> Ident -> Loc -> Loc -> IO ()
 insert h x startLoc endLoc = do
-  unless (isHole x) $ do
+  unless (isAnonymous x) $ do
     modifyIORef' (_localVarListRef h) ((startLoc, endLoc, x) :)
 
 get :: Handle -> IO LVT.LocalVarTree
