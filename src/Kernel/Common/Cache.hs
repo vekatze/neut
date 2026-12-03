@@ -25,7 +25,7 @@ import Language.Term.Compress qualified as TM
 import Language.Term.Extend qualified as TM
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Term qualified as Term
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Logger.Log
 
 data Cache = Cache
@@ -41,7 +41,7 @@ data LowCache = LowCache
     remarkList' :: [Log],
     topLevelReferences' :: TopLevelReferences,
     countSnapshot' :: Int,
-    termTraceSnapshot' :: Trace.Snapshot
+    termTraceSnapshot' :: TermTrace.Snapshot
   }
 
 data CompletionCache = CompletionCache
@@ -54,11 +54,11 @@ newtype LocationCache = LocationCache
   { locationTree :: LT.LocationTree
   }
 
-compress :: Trace.Handle -> Cache -> IO LowCache
+compress :: TermTrace.Handle -> Cache -> IO LowCache
 compress traceHandle cache = do
   let (results, traceIDs) = runState (mapM compressStmt $ stmtList cache) IntSet.empty
   let (stmtList', siteGroups) = unzip results
-  termTraceSnapshot' <- Trace.snapshot traceHandle traceIDs siteGroups
+  termTraceSnapshot' <- TermTrace.snapshot traceHandle traceIDs siteGroups
   return
     LowCache
       { stmtList',
@@ -68,9 +68,9 @@ compress traceHandle cache = do
         termTraceSnapshot'
       }
 
-extend :: Trace.Handle -> LowCache -> IO Cache
+extend :: TermTrace.Handle -> LowCache -> IO Cache
 extend traceHandle cache = do
-  (remapping, siteGroups) <- Trace.restore traceHandle $ termTraceSnapshot' cache
+  (remapping, siteGroups) <- TermTrace.restore traceHandle $ termTraceSnapshot' cache
   let stmtList = map (extendStmt remapping) (stmtList' cache)
   return
     Cache
@@ -130,7 +130,7 @@ compressDefaultParam (binder, value) = do
   value' <- TM.compressCollect value
   return (TM.compressBinder binder, value')
 
-extendStmt :: Trace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
+extendStmt :: TermTrace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
 extendStmt remapping stmt =
   case stmt of
     Stmt.StmtDefine isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
@@ -181,7 +181,7 @@ compressTropeEntry tropeEntry = do
       }
 
 extendTropeEntry ::
-  Trace.Remapping ->
+  TermTrace.Remapping ->
   Stmt.TropeEntryF (Cofree Term.TypeF ()) (Cofree Term.TermF ()) ->
   Stmt.TropeEntryF Term.Type Term.Term
 extendTropeEntry remapping tropeEntry =

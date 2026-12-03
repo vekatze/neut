@@ -37,7 +37,7 @@ import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.VarKind qualified as VK
 import Language.Term.Term qualified as TM
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites
 import Logger.Hint (Hint)
 
@@ -75,7 +75,7 @@ makeTypeSubst xs ts =
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
     shouldRefreshBinders :: Bool,
-    traceMapper :: Maybe Trace.Remapping
+    traceMapper :: Maybe TermTrace.Remapping
   }
 
 new :: Gensym.Handle -> Handle
@@ -192,7 +192,7 @@ buildTraced h m change node =
     Nothing ->
       build change (m :< node)
     Just remapping -> do
-      let node' = TraceSites.setTraceID (Trace.remapOrKeep remapping $ TraceSites.traceIDOf node) node
+      let node' = TraceSites.setTraceID (TermTrace.remapOrKeep remapping $ TraceSites.traceIDOf node) node
       case change of
         Changed _ renamedLevel ->
           Made (m :< node') True renamedLevel
@@ -212,7 +212,7 @@ substIfChanged h sub term = do
     Made e _ _ ->
       return $ Just e
 
-substAndRefresh :: Handle -> Maybe Trace.Remapping -> Subst -> TM.Term -> IO TM.Term
+substAndRefresh :: Handle -> Maybe TermTrace.Remapping -> Subst -> TM.Term -> IO TM.Term
 substAndRefresh h traceMapper =
   subst (h {shouldRefreshBinders = True, traceMapper})
 

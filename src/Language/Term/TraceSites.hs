@@ -28,11 +28,11 @@ import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Term.Children (termChildren)
 import Language.Term.Term qualified as TM
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceID
 import Logger.Hint
 
-annotate :: Trace.Handle -> TM.Term -> IO (TM.Term, IntSet.IntSet)
+annotate :: TermTrace.Handle -> TM.Term -> IO (TM.Term, IntSet.IntSet)
 annotate traceHandle term = do
   traceIDsRef <- newIORef IntSet.empty
   term' <- forTermM term $ \m node -> do
@@ -45,7 +45,7 @@ annotate traceHandle term = do
   traceIDs <- readIORef traceIDsRef
   return (term', traceIDs)
 
-annotateRoot :: Trace.Handle -> TM.Term -> IO TM.Term
+annotateRoot :: TermTrace.Handle -> TM.Term -> IO TM.Term
 annotateRoot traceHandle term@(m :< node) = do
   if isTraceRoot node
     then do
@@ -53,7 +53,7 @@ annotateRoot traceHandle term@(m :< node) = do
       return $ m :< node'
     else return term
 
-annotateNode :: Trace.Handle -> Hint -> TM.TermF TM.Term -> IO (TM.TermF TM.Term)
+annotateNode :: TermTrace.Handle -> Hint -> TM.TermF TM.Term -> IO (TM.TermF TM.Term)
 annotateNode traceHandle m node = do
   if traceIDOf node /= noTrace
     then return node
@@ -61,7 +61,7 @@ annotateNode traceHandle m node = do
       if null $ hintFilePath m
         then return node
         else do
-          traceID <- Trace.registerSourceSite traceHandle m
+          traceID <- TermTrace.registerSourceSite traceHandle m
           return $ setTraceID traceID node
 
 traceIDOf :: TM.TermF a -> TraceID

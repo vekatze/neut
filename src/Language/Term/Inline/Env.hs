@@ -15,7 +15,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Term.Inline.Handle
 import Language.Term.Stmt qualified as Stmt
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 
 data Env = Env
   { gensymHandle :: GensymHandle.Handle,
@@ -32,5 +32,5 @@ data Env = Env
     instanceOwner :: SGL.StrictGlobalLocator,
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
-    traceHandle :: Trace.Handle
+    traceHandle :: TermTrace.Handle
   }

@@ -38,7 +38,7 @@ import Language.Common.VarKind qualified as VK
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as Subst
 import Language.Term.Term qualified as TM
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Language.Term.TypeKey (TypeKey)
 import Logger.Hint
 
@@ -57,7 +57,7 @@ data PendingTerm
   | RenamedTerm Ident
 
 newtype Instantiation = Instantiation
-  { traceRemapping :: Maybe Trace.Remapping
+  { traceRemapping :: Maybe TermTrace.Remapping
   }
 
 data DefKind
@@ -142,7 +142,7 @@ data Handle = Handle
     emittedBinders :: IORef IntSet.IntSet,
     mainModule :: Module.MainModule,
     modulePathMap :: ModulePath.ModulePathMap,
-    traceHandle :: Trace.Handle,
+    traceHandle :: TermTrace.Handle,
     localTypeEnv :: TM.TypeEnv,
     localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr)
   }

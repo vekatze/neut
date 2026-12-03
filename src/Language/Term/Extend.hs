@@ -14,7 +14,7 @@ import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.StmtKind
 import Language.Term.Term qualified as TM
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Logger.Hint (Hint, internalHint)
 
 {-# INLINE _m #-}
@@ -22,7 +22,7 @@ _m :: Hint
 _m =
   internalHint
 
-extend :: Trace.Remapping -> Cofree TM.TermF () -> TM.Term
+extend :: TermTrace.Remapping -> Cofree TM.TermF () -> TM.Term
 extend remapping term =
   case term of
     () :< TM.Var x ->
@@ -34,7 +34,7 @@ extend remapping term =
       let e' = extend remapping e
       _m :< TM.PiIntro attr impParams expParams defaultParams' e'
     () :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let e' = extend remapping e
       let expArgs' = map (extend remapping) expArgs
       let defaultArgs' = map (fmap (extend remapping)) defaultArgs
@@ -43,13 +43,13 @@ extend remapping term =
       let consArgs' = map (extend remapping) consArgs
       _m :< TM.DataIntro attr consName dataArgs consImpArgs consArgs'
     () :< TM.DataElim traceID isNoetic oets tree -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let (os, es, ts) = unzip3 oets
       let es' = map (extend remapping) es
       let tree' = extendDecisionTree remapping tree
       _m :< TM.DataElim traceID' isNoetic (zip3 os es' ts) tree'
     () :< TM.BoxIntro traceID letSeq e -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let letSeq' = map (extendLet remapping) letSeq
       let e' = extend remapping e
       _m :< TM.BoxIntro traceID' letSeq' e'
@@ -60,7 +60,7 @@ extend remapping term =
       let e' = extend remapping e
       _m :< TM.EmbedIntro e'
     () :< TM.BoxElim traceID castSeq mxt e1 uncastSeq e2 -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let castSeq' = map (extendLet remapping) castSeq
       let e1' = extend remapping e1
       let uncastSeq' = map (extendLet remapping) uncastSeq
@@ -70,13 +70,13 @@ extend remapping term =
       let e' = extend remapping e
       _m :< TM.CodeIntro codeVariant e'
     () :< TM.CodeElim traceID e -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let e' = extend remapping e
       _m :< TM.CodeElim traceID' e'
     () :< TM.TauIntro ty ->
       _m :< TM.TauIntro ty
     () :< TM.TauElim traceID (mx, k, x) e1 e2 -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let e1' = extend remapping e1
       let e2' = extend remapping e2
       _m :< TM.TauElim traceID' (mx, k, x) e1' e2'
@@ -90,7 +90,7 @@ extend remapping term =
     () :< TM.Prim prim ->
       _m :< TM.Prim prim
     () :< TM.Magic traceID der -> do
-      let traceID' = Trace.remapOrDrop remapping traceID
+      let traceID' = TermTrace.remapOrDrop remapping traceID
       let der' = fmap (extend remapping) der
       _m :< TM.Magic traceID' der'
 
@@ -128,15 +128,15 @@ extendBinder :: BinderF (Cofree TM.TypeF ()) -> BinderF TM.Type
 extendBinder (m, k, x, t) =
   (m, k, x, extendType t)
 
-extendDefaultParam :: Trace.Remapping -> (BinderF TM.Type, Cofree TM.TermF ()) -> (BinderF TM.Type, TM.Term)
+extendDefaultParam :: TermTrace.Remapping -> (BinderF TM.Type, Cofree TM.TermF ()) -> (BinderF TM.Type, TM.Term)
 extendDefaultParam remapping (binder, e) =
   (binder, extend remapping e)
 
-extendLet :: Trace.Remapping -> (BinderF TM.Type, Cofree TM.TermF ()) -> (BinderF TM.Type, TM.Term)
+extendLet :: TermTrace.Remapping -> (BinderF TM.Type, Cofree TM.TermF ()) -> (BinderF TM.Type, TM.Term)
 extendLet =
   extendDefaultParam
 
-extendDecisionTree :: Trace.Remapping -> DT.DecisionTree TM.Type (Cofree TM.TermF ()) -> DT.DecisionTree TM.Type TM.Term
+extendDecisionTree :: TermTrace.Remapping -> DT.DecisionTree TM.Type (Cofree TM.TermF ()) -> DT.DecisionTree TM.Type TM.Term
 extendDecisionTree remapping tree =
   case tree of
     DT.Leaf xs letSeq e -> do
@@ -149,13 +149,13 @@ extendDecisionTree remapping tree =
       let caseList' = extendCaseList remapping caseList
       DT.Switch cursor caseList'
 
-extendCaseList :: Trace.Remapping -> DT.CaseList TM.Type (Cofree TM.TermF ()) -> DT.CaseList TM.Type TM.Term
+extendCaseList :: TermTrace.Remapping -> DT.CaseList TM.Type (Cofree TM.TermF ()) -> DT.CaseList TM.Type TM.Term
 extendCaseList remapping (fallbackClause, clauseList) = do
   let fallbackClause' = extendDecisionTree remapping fallbackClause
   let clauseList' = map (extendCase remapping) clauseList
   (fallbackClause', clauseList')
 
-extendCase :: Trace.Remapping -> DT.Case TM.Type (Cofree TM.TermF ()) -> DT.Case TM.Type TM.Term
+extendCase :: TermTrace.Remapping -> DT.Case TM.Type (Cofree TM.TermF ()) -> DT.Case TM.Type TM.Term
 extendCase remapping decisionCase =
   case decisionCase of
     DT.LiteralCase mPat i cont -> do
