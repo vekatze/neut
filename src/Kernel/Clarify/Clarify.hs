@@ -256,7 +256,7 @@ inlineableTypeDef (sourceStmt, compStmt) = do
   case sourceStmt of
     StmtDefineType {} -> do
       (opacity, _, _) <- C.fromCompStmt compStmt
-      if opacity == O.Clear
+      if opacity == O.Transparent
         then return compStmt
         else Nothing
     _ ->
@@ -350,7 +350,7 @@ clarifyAliasTypeDef h name typeDefInfo = do
   switchParam <- liftIO $ makeSwitchParam h
   let params'' = params' ++ [envParam, switchParam]
   body' <- clarifyStmtDefineTypeBody h (extendContext params context) params'' body
-  return $ C.Def name O.Clear (map fst params'') body'
+  return $ C.Def name O.Transparent (map fst params'') body'
 
 data MainHandle = MainHandle
   { mainAuxEnvHandle :: AuxEnv.Handle,
@@ -442,8 +442,8 @@ clarifyStmt h stmt =
       discard <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal discarder [] resourceArgs [])
       copy <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal copier [] resourceArgs [])
       let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues = []}
-      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Clear liftedName resourceSpec
-      return $ C.Def dd O.Clear [] (C.UpIntro $ C.VarGlobal liftedName Arity.arityS4 (FCT.Cod BLT.Pointer))
+      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Transparent liftedName resourceSpec
+      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.arityS4 (FCT.Cod BLT.Pointer))
     StmtTrope {} -> do
       return $ C.Foreign [] -- nop
     StmtRule {} -> do
@@ -572,7 +572,7 @@ registerDefaultEnvType h name defaultValues = do
       let copy = C.UpIntro argVar
       let size = Utility.returnIntComp Switcher.directSize
       let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues}
-      Utility.registerSwitcher (utilityHandle h) O.Clear envTypeName resourceSpec
+      Utility.registerSwitcher (utilityHandle h) O.Transparent envTypeName resourceSpec
 
 registerDefaultFunctions ::
   Handle ->
@@ -617,7 +617,7 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
       unless isAlreadyRegistered $ do
         body <- clarifyTerm h labelContext value
         let slots = map (const False) params
-        liftIO $ registerClosure h labelName O.Clear False codType' slots params envLayout fvs body
+        liftIO $ registerClosure h labelName O.Transparent False codType' slots params envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
       let labelValue = C.VarGlobal labelName arity (FCT.Cod BLT.Pointer)
       let context' = extendContext [binder] context
@@ -659,7 +659,7 @@ clarifyStmtDefineBody' ::
   App C.CompStmt
 clarifyStmtDefineBody' h name xts' dataType = do
   dataType' <- liftIO $ Linearize.linearize (linearizeHandle h) xts' dataType
-  return $ C.Def name O.Clear (map fst xts') dataType'
+  return $ C.Def name O.Transparent (map fst xts') dataType'
 
 clarifyTerm :: Handle -> Context -> TM.Term -> App C.Comp
 clarifyTerm h context term =
@@ -1113,7 +1113,7 @@ clarifyDataTypeDef h name dataParams consInfoList = do
   od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
   case od of
     Just OD.Enum ->
-      liftIO (Sigma.returnSigmaEnumS4 (sigmaHandle h) name O.Clear)
+      liftIO (Sigma.returnSigmaEnumS4 (sigmaHandle h) name O.Transparent)
         >>= clarifyStmtDefineBody' h name xts
     Just OD.Unary -> do
       case consInfoList of
@@ -1564,7 +1564,7 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
       let lambdaContext =
             setCurrentFunction name $ extendContext (catMaybes [AttrL.fromAttr attrL] ++ mxts) context
       e' <- clarifyTerm h lambdaContext e
-      returnClosure h context closureID mName O.Clear isDestPassing codType fvs mxts slots defaultValues e'
+      returnClosure h context closureID mName O.Transparent isDestPassing codType fvs mxts slots defaultValues e'
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
 argumentConventionOfBinder (_, k, _, t) =
@@ -1614,7 +1614,7 @@ clarifyPrimOp h context op m = do
   let codType' = fromPrimNum m codType
   let slots = map (const False) mxts
   let body = C.Primitive (C.PrimOp op varList)
-  returnClosure h context closureID (Just "primOp") O.Clear False codType' [] mxts slots [] body
+  returnClosure h context closureID (Just "primOp") O.Transparent False codType' [] mxts slots [] body
 
 freshLocalNameID :: Handle -> DD.DefiniteDescription -> IO Int
 freshLocalNameID h owner = do

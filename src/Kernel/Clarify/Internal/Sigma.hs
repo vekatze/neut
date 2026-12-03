@@ -79,7 +79,7 @@ makeImmediateS4 h = do
   extra <- Gensym.createVar (gensymHandle h) "extra"
   let discard = C.UpIntro C.null
   let copy = C.UpIntro argVar
-  Utility.makeSwitcherStmt (utilityHandle h) O.Clear DD.imm $
+  Utility.makeSwitcherStmt (utilityHandle h) O.Transparent DD.imm $
     ResourceSpec
       { switch,
         arg,
@@ -97,7 +97,7 @@ makeClosureS4 h = do
   hole2 <- Gensym.newIdentFromText (gensymHandle h) "unused-sigarg"
   let xts = [(env, returnImmediateS4), (hole1, C.UpIntro envVar), (hole2, returnImmediateS4)]
   resourceSpec <- makeResourceSpecWithLayout h (DI.closureLayout (dataSize h)) xts
-  Utility.makeSwitcherStmt (utilityHandle h) O.Clear DD.cls resourceSpec
+  Utility.makeSwitcherStmt (utilityHandle h) O.Transparent DD.cls resourceSpec
 
 returnImmediateS4 :: C.Comp
 returnImmediateS4 =
@@ -257,7 +257,7 @@ closureEnvS4 h closureName layout mxts defaultValues =
       let name = DD.getClosureEnvDD closureName
       resourceSpec <- makeResourceSpecWithLayout h layout mxts
       let resourceSpec' = resourceSpec {defaultValues}
-      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Clear name resourceSpec'
+      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Transparent name resourceSpec'
       return $ globalPointer name Arity.arityS4
 
 returnSigmaDataS4 ::

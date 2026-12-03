@@ -26,11 +26,11 @@ toOpacity k =
     Define ->
       O.Opaque
     Inline ->
-      O.Clear
+      O.Transparent
     Template ->
       O.Opaque
     DefineMeta ->
-      O.Clear
+      O.Transparent
 
 isMeta :: LocalDefKind -> Bool
 isMeta k =

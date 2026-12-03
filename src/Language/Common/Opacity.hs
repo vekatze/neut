@@ -8,7 +8,7 @@ import Binary.Derive (deriveBinary)
 
 data Opacity
   = Opaque
-  | Clear
+  | Transparent
   deriving (Show, Eq)
 
 isOpaque :: Opacity -> Bool

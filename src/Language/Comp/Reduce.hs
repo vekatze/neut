@@ -52,7 +52,7 @@ reduce h term = do
         C.VarGlobal x _ _ -> do
           case Map.lookup x (defMap h) of
             Just (opacity, xs, body)
-              | (forceInline || opacity == O.Clear) && S.notMember x (unfolding h) -> do
+              | (forceInline || opacity == O.Transparent) && S.notMember x (unfolding h) -> do
                   instantiate (h {unfolding = S.insert x (unfolding h)}) xs ds' body
             _ ->
               return $ C.PiElimDownElim forceInline v' ds'

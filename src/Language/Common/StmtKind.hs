@@ -49,17 +49,17 @@ toOpacityTerm stmtKind =
     Define ->
       O.Opaque
     Inline ->
-      O.Clear
+      O.Transparent
     Constant ->
-      O.Clear
+      O.Transparent
     Template ->
-      O.Clear
+      O.Transparent
     DefineMeta ->
-      O.Clear
+      O.Transparent
     Main _ ->
       O.Opaque
     DataIntro {} ->
-      O.Clear
+      O.Transparent
 
 toLowOpacityTerm :: BaseStmtKindTerm name x t -> O.Opacity
 toLowOpacityTerm stmtKind =
@@ -77,13 +77,13 @@ toLowOpacityTerm stmtKind =
     Main _ ->
       O.Opaque
     DataIntro {} ->
-      O.Clear
+      O.Transparent
 
 toLowOpacityType :: BaseStmtKindType x -> O.Opacity
 toLowOpacityType stmtKind =
   case stmtKind of
     Alias ->
-      O.Clear
+      O.Transparent
     Data {} ->
       O.Opaque
 
