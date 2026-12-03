@@ -44,7 +44,7 @@ import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.NominalTag
 import Language.Common.NominalTag qualified as NT
 import Language.Common.PrimOp.FromText qualified as PrimOp
@@ -113,7 +113,7 @@ registerGeist h tag RT.RawGeist {..} = do
   liftIO $ insertToGeistMap h name' hint isConstLike
   liftIO $ insertToNameMap h name' hint (Just tag) $ do
     if isTermTag tag
-      then tagToGlobalName tag arity isConstLike isDestPassing
+      then tagToGlobalName tag arity isConstLike isDestinationPassing
       else GN.TopLevelFuncType arity isConstLike False
 
 lookup ::
@@ -269,12 +269,12 @@ getGlobalNamesFromDefTerm stmtKind geist = do
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
-  let isDestPassing = RT.isDestPassing geist
+  let isDestinationPassing = RT.isDestinationPassing geist
   let m = RT.hint geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   case SK.toNominalTag stmtKind of
     Just tag -> do
-      let gn = tagToGlobalName tag arity isConstLike isDestPassing
+      let gn = tagToGlobalName tag arity isConstLike isDestinationPassing
       [(name, (m, Just tag, gn))]
     Nothing ->
       []
@@ -307,12 +307,12 @@ getGlobalNames' stmtList = do
 _getGlobalNames' :: Stmt -> [NameEntry]
 _getGlobalNames' stmt = do
   case stmt of
-    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
       case SK.toNominalTag stmtKind of
         Just tag -> do
-          let gn = tagToGlobalName tag arity isConstLike isDestPassing
+          let gn = tagToGlobalName tag arity isConstLike isDestinationPassing
           [(name, (m, Just tag, gn))]
         Nothing ->
           []
@@ -364,13 +364,13 @@ stripTag :: NameEntry -> (DD.DefiniteDescription, (Hint, GN.GlobalName))
 stripTag (dd, (m, _tag, gn)) =
   (dd, (m, gn))
 
-tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestPassing -> GN.GlobalName
-tagToGlobalName tag arity isConstLike isDestPassing =
+tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestinationPassing -> GN.GlobalName
+tagToGlobalName tag arity isConstLike isDestinationPassing =
   case tag of
     DefineMeta ->
       GN.TopLevelMetaTerm arity
     _ ->
-      GN.TopLevelFuncTerm arity isConstLike isDestPassing
+      GN.TopLevelFuncTerm arity isConstLike isDestinationPassing
 
 resourceTag :: IsActual -> NominalTag
 resourceTag isActual =

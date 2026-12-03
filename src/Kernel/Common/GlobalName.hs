@@ -12,14 +12,14 @@ import Language.Common.CallSite (IsSourceArg)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.PrimOp
 import Language.Common.PrimType qualified as PT
 import Language.Common.RuleKind (RuleKind)
 import Logger.Hint
 
 data GlobalName
-  = TopLevelFuncTerm Arity IsConstLike IsDestPassing
+  = TopLevelFuncTerm Arity IsConstLike IsDestinationPassing
   | TopLevelMetaTerm Arity
   | TopLevelFuncType Arity IsConstLike Bool
   | PrimType PT.PrimType
@@ -73,8 +73,8 @@ isNullary gn =
 disableConstLikeFlag :: GlobalName -> GlobalName
 disableConstLikeFlag gn =
   case gn of
-    TopLevelFuncTerm arity _ isDestPassing ->
-      TopLevelFuncTerm arity False isDestPassing
+    TopLevelFuncTerm arity _ isDestinationPassing ->
+      TopLevelFuncTerm arity False isDestinationPassing
     TopLevelFuncType arity _ isMacro ->
       TopLevelFuncType arity False isMacro
     Data arity consInfo _ ->

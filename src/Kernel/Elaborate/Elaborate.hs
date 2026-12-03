@@ -91,7 +91,7 @@ import Language.Common.HoleID qualified as HID
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsConstLike (IsConstLike)
-import Language.Common.IsDestPassing (IsDestPassing)
+import Language.Common.IsDestinationPassing (IsDestinationPassing)
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
@@ -207,38 +207,38 @@ reportTrace :: Handle -> Report.TracePhase -> T.Text -> WeakStmt -> IO ()
 reportTrace h phase stage stmt = do
   modulePathMap <- ModulePath.get $ Global.modulePathHandle (globalHandle h)
   case stmt of
-    WeakStmtDefineTerm _ isDestPassing stmtKind _ name _ expParams _ cod body
+    WeakStmtDefineTerm _ isDestinationPassing stmtKind _ name _ expParams _ cod body
       | Trace.matches (traceConfig h) modulePathMap phase name ->
           Logger.trace (Global.loggerHandle $ globalHandle h) $
-            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestPassing name expParams cod body
+            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing name expParams cod body
     _ ->
       return ()
 
 toTextDefinition ::
   SK.StmtKindTerm WT.WeakType ->
-  IsDestPassing ->
+  IsDestinationPassing ->
   DD.DefiniteDescription ->
   [BinderF WT.WeakType] ->
   WT.WeakType ->
   WT.WeakTerm ->
   T.Text
-toTextDefinition stmtKind isDestPassing name expParams cod body =
+toTextDefinition stmtKind isDestinationPassing name expParams cod body =
   SK.toText stmtKind
     <> " "
     <> DD.localLocator name
     <> "("
     <> T.intercalate ", " (map toTextBinder expParams)
     <> ") "
-    <> toTextCodArrow isDestPassing
+    <> toTextCodArrow isDestinationPassing
     <> " "
     <> Weak.toTextType cod
     <> " {\n"
     <> Weak.toTextIndented (Weak.Kit 1 True) body
     <> "\n}"
 
-toTextCodArrow :: IsDestPassing -> T.Text
-toTextCodArrow isDestPassing =
-  if isDestPassing
+toTextCodArrow :: IsDestinationPassing -> T.Text
+toTextCodArrow isDestinationPassing =
+  if isDestinationPassing
     then "->>"
     else "->"
 
@@ -289,7 +289,7 @@ elaborateStmt h stmt = do
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt' h stmt = do
   case stmt of
-    WeakStmtDefineTerm isConstLike isDestPassing stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind m x impParams expParams defaultParams codType e -> do
       stmtKind' <- elaborateStmtKindTerm h stmtKind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
@@ -344,9 +344,9 @@ elaborateStmt' h stmt = do
         forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
           reportConstantEvaluationFailure h x mBody blocker
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
-        StmtDefineTerm isConstLike isDestPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
+        StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefineTerm isConstLike isDestPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
+            StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -445,7 +445,7 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
             tropeEntryTargetArgs = targetArgs,
             tropeEntryExpParams = expParams,
             tropeEntryDefaultParams = defaultParams,
-            tropeEntryIsDestPassing = weakTropeEntryIsDestPassing,
+            tropeEntryIsDestinationPassing = weakTropeEntryIsDestinationPassing,
             tropeEntryCodType = codType,
             tropeEntryBody = body,
             tropeEntryHelperName = weakTropeEntryHelperName
@@ -643,9 +643,9 @@ makeRegistration knownTraceSiteIDs stmt =
 makeTermRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeTermRegistration knownTraceSiteIDs stmt =
   case stmt of
-    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
+    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
       let traceSiteIDs = fromMaybe (TraceSites.traceIDSet e) knownTraceSiteIDs
-      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) impParams expParams (map fst defaultParams) t
       let defKind = stmtKindToDefKind stmtKind defaultParams
       mempty
         { typeEntries = [(f, weakenType piType)],
@@ -1326,7 +1326,7 @@ getExposedSignature h m dd = do
       when (any (\(_, k, _, _) -> VK.isSource k) expParams) $
         raiseError m "An exposed function cannot have source-passing parameters"
       case piKind of
-        PK.DestPass _ ->
+        PK.DestinationPassing _ ->
           raiseError m "An exposed function cannot be destination-passing"
         _ ->
           return ()
@@ -1450,12 +1450,12 @@ elaborateLet h (xt, e) = do
 elaborateLamAttr :: Handle -> AttrL.Attr WT.WeakType -> App (AttrL.Attr TM.Type)
 elaborateLamAttr h (AttrL.Attr {lamKind, identity}) =
   case lamKind of
-    LK.Normal name isDestPassing codType -> do
+    LK.Normal name isDestinationPassing codType -> do
       codType' <- elaborateType h codType
-      return $ AttrL.Attr {lamKind = LK.Normal name isDestPassing codType', identity}
-    LK.Fix kind isDestPassing xt -> do
+      return $ AttrL.Attr {lamKind = LK.Normal name isDestinationPassing codType', identity}
+    LK.Fix kind isDestinationPassing xt -> do
       xt' <- elaborateWeakBinder h xt
-      return $ AttrL.Attr {lamKind = LK.Fix kind isDestPassing xt', identity}
+      return $ AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing xt', identity}
 
 type ClauseContext =
   [(Ident, (Maybe DD.DefiniteDescription, IsConstLike, [Ident]))]

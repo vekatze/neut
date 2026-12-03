@@ -58,7 +58,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.HoleID
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Noema qualified as N
 import Language.Common.Rune qualified as R
@@ -83,7 +83,7 @@ type IntrospectClauseKey =
 
 data RawPiKind
   = PiNormal
-  | PiDestPass
+  | PiDestinationPassing
   | PiDataIntro
 
 data RawTypeF a
@@ -132,9 +132,9 @@ data RawTermF a
   | VarGlobal DD.DefiniteDescription GN.GlobalName
   | PiIntro C FuncInfo
   | PiIntroFunction C FuncInfo
-  | PiElim a C (Maybe (SE.Series RawType)) IsDestCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
+  | PiElim a C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimImplicit Name C (SE.Series RawType)
-  | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
+  | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
   | PiElimRule Name C (SE.Series a)
   | PiElimMeta Name C (Maybe (SE.Series RawType)) C (SE.Series a) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimMetaByKey Name C (Maybe (SE.Series RawType)) C (SE.Series (Hint, Key, C, C, a))
@@ -214,7 +214,7 @@ data RawGeistF v a = RawGeist
   { hint :: Hint,
     name :: (a, C),
     isConstLike :: IsConstLike,
-    isDestPassing :: IsDestPassing,
+    isDestinationPassing :: IsDestinationPassing,
     impParams :: (SE.Series (RawBinder RawType), C),
     expParams :: Params RawType,
     defaultParams :: (SE.Series (RawBinder RawType, v), C),
@@ -315,7 +315,7 @@ lam loc m varList codType e =
                 { hint = m,
                   name = (Nothing, []),
                   isConstLike = False,
-                  isDestPassing = False,
+                  isDestinationPassing = False,
                   impParams = (SE.emptySeries (Just SE.Angle) SE.Comma, []),
                   defaultParams = (SE.emptySeries (Just SE.Bracket) SE.Comma, []),
                   expParams = (SE.assoc $ SE.fromList SE.Paren SE.Comma varList, []),

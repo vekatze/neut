@@ -394,7 +394,7 @@ makeBaseAuxEnv sigmaHandle = do
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
   case stmt of
-    StmtDefineTerm _ isDestPassing stmtKind _ f impParams expParams defaultParams codType e -> do
+    StmtDefineTerm _ isDestinationPassing stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues
@@ -408,10 +408,10 @@ clarifyStmt h stmt =
       let opacity = SK.toLowOpacityTerm stmtKind
       e' <- clarifyTerm h context' e
       (destParam, e'') <-
-        if isDestPassing
+        if isDestinationPassing
           then do
             codType' <- clarifyType h context' codType
-            liftIO $ toDestPassing h codType' e'
+            liftIO $ toDestinationPassing h codType' e'
           else return (Nothing, e')
       liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' xts'' [fst envParam, fst switchParam] id e''
     StmtDefineType _ stmtKind (SavedHint _) f impParams expParams defaultParams _ body -> do
@@ -521,11 +521,11 @@ getSizeComp h codType = do
   let sizeQuery = C.PiElimDownElim True typeVar [Selector.selectorValue Selector.sizeSelector, C.null, C.null]
   return $ C.UpElim True typeName codType sizeQuery
 
-toDestPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
-toDestPassing h codType e = do
+toDestinationPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
+toDestinationPassing h codType e = do
   dest <- Gensym.newIdentFromText (gensymHandle h) "dest"
   sizeComp <- getSizeComp h codType
-  return (Just dest, C.OutputProvide (C.VarLocal dest) sizeComp e)
+  return (Just dest, C.DestinationReturn (C.VarLocal dest) sizeComp e)
 
 defaultEnvTypeName :: DD.DefiniteDescription -> DD.DefiniteDescription
 defaultEnvTypeName dd =
@@ -551,8 +551,8 @@ envTypeForGlobal h name = do
       else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity (FCT.Cod BLT.Pointer)
 
 getGlobalRefInfo :: AttrVG.Attr -> (Arity.Arity, FCT.ForeignCodType BLT.BaseLowType)
-getGlobalRefInfo AttrVG.Attr {arity, isDestPassing} = do
-  let extraArity = if isDestPassing then 3 else 2
+getGlobalRefInfo AttrVG.Attr {arity, isDestinationPassing} = do
+  let extraArity = if isDestinationPassing then 3 else 2
   (Arity.add arity (Arity.fromInt extraArity), FCT.Cod BLT.Pointer)
 
 defaultLabelName :: DD.DefiniteDescription -> Int -> DD.DefiniteDescription
@@ -1517,19 +1517,19 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
   let mxts = impParams ++ expParams ++ map fst defaultParams
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   case lamKind of
-    LK.Fix _ isDestPassing (_, _k, recFuncName, codType) -> do
+    LK.Fix _ isDestinationPassing (_, _k, recFuncName, codType) -> do
       let liftedName = DD.getMuDD (currentFunction context) recFuncName closureID
       let appParams = fvs ++ mxts
       let appArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) appParams
       let argumentConventions = map argumentConventionOfBinder appParams
-      let baseConv = if isDestPassing then CC.destination codType else CC.normal
+      let baseConv = if isDestinationPassing then CC.destination codType else CC.normal
       let conv = CC.withArguments argumentConventions baseConv
       let arity = Arity.fromInt $ length appArgs
-      let attr = AttrVG.Attr {arity, isConstLike = False, isDestPassing}
+      let attr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing}
       lamAttr <- do
         c <- liftIO $ Gensym.newCount (gensymHandle h)
         return $
-          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestPassing codType, identity = c}
+          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, identity = c}
       let lamApp =
             m
               :< TM.PiIntro
@@ -1548,23 +1548,23 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
         switchParam <- liftIO $ makeSwitchParam h
         let suffixParams = [fst envParam, fst switchParam]
         (destParam, liftedBody'') <-
-          if isDestPassing
+          if isDestinationPassing
             then do
               codType' <- clarifyType h (extendContext appParams $ newContext liftedName) codType
-              liftIO $ toDestPassing h codType' liftedBody'
+              liftIO $ toDestinationPassing h codType' liftedBody'
             else return (Nothing, liftedBody')
         stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSourceFlags liftedParams liftedParams suffixParams id liftedBody''
         liftIO $ AuxEnv.insert (auxEnvHandle h) liftedName stmt
       liftIO $ registerDefaultEnvType h liftedName []
       clarifyTerm h context lamApp
-    LK.Normal mName isDestPassing codType -> do
+    LK.Normal mName isDestinationPassing codType -> do
       let name = DD.getLambdaDD (currentFunction context) mName closureID
       defaultValues <- registerDefaultFunctions h context name fvs impParams expParams defaultParams
       let sourceFlags = getSourceFlags mxts
       let lambdaContext =
             setCurrentFunction name $ extendContext (catMaybes [AttrL.fromAttr attrL] ++ mxts) context
       e' <- clarifyTerm h lambdaContext e
-      returnClosure h context closureID mName O.Transparent isDestPassing codType fvs mxts sourceFlags defaultValues e'
+      returnClosure h context closureID mName O.Transparent isDestinationPassing codType fvs mxts sourceFlags defaultValues e'
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
 argumentConventionOfBinder (_, k, _, t) =
@@ -1638,19 +1638,19 @@ returnClosure ::
   [C.Value] -> -- default argument labels
   C.Comp -> -- the `e` in `lam (x1, ..., xn). e`
   App C.Comp
-returnClosure h context lamID mName opacity isDestPassing codType fvs xts sourceFlags defaultValues e = do
+returnClosure h context lamID mName opacity isDestinationPassing codType fvs xts sourceFlags defaultValues e = do
   fvs'' <- dropFst <$> clarifyBinder h context fvs
   xts'' <- dropFst <$> clarifyBinder h context xts
   envLayout <- closureEnvLayout h fvs
   let name = DD.getLambdaDD (currentFunction context) mName lamID
   fvEnvSigma <- liftIO $ Sigma.closureEnvMux (sigmaHandle h) name envLayout fvs'' defaultValues
   let fvEnv = C.SigmaIntro envLayout (map (C.VarLocal . fst) fvs'')
-  let arity = Arity.fromInt $ length xts'' + if isDestPassing then 3 else 2
+  let arity = Arity.fromInt $ length xts'' + if isDestinationPassing then 3 else 2
   isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
   unless isAlreadyRegistered $ do
     let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
     codType' <- clarifyType h codTypeContext codType
-    liftIO $ registerClosure h name opacity isDestPassing codType' sourceFlags xts'' envLayout fvs'' e
+    liftIO $ registerClosure h name opacity isDestinationPassing codType' sourceFlags xts'' envLayout fvs'' e
   return $
     C.UpIntro $
       C.SigmaIntro
@@ -1678,15 +1678,15 @@ registerClosure ::
   [(Ident, C.Comp)] ->
   C.Comp ->
   IO ()
-registerClosure h name opacity isDestPassing codType sourceFlags xts envLayout fvs e = do
+registerClosure h name opacity isDestinationPassing codType sourceFlags xts envLayout fvs e = do
   (envVarName, envVar) <- Gensym.createVar (gensymHandle h) "env"
   (switchVarName, switchVar) <- Gensym.createVar (gensymHandle h) "switch"
   let envEntries = fvs
   (slotNameList, slotVarList) <- mapAndUnzipM (const $ Gensym.createVar (gensymHandle h) "slot") envEntries
   hole <- Gensym.newIdentFromText (gensymHandle h) "_"
   (destParam, e') <-
-    if isDestPassing
-      then toDestPassing h codType e
+    if isDestinationPassing
+      then toDestinationPassing h codType e
       else return (Nothing, e)
   normalPrefix <- lambdaPrefixNormal h envLayout envEntries slotVarList envVar
   noeticPrefix <- lambdaPrefixNoetic h envLayout envEntries slotVarList envVar
@@ -1803,7 +1803,7 @@ buildCall h kind lamVar args =
   case CC.destinationType kind of
     Just codType -> do
       sizeComp <- getSizeComp h codType
-      return $ C.OutputRequest sizeComp lamVar args
+      return $ C.DestinationCall sizeComp lamVar args
     Nothing ->
       return $ C.PiElimDownElim False lamVar args
 

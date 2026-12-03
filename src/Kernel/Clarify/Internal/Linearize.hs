@@ -227,16 +227,16 @@ distinguishCompAcc h activeSet term !occMap =
           (occMap3, defaultBranch') <- distinguishCompAcc h activeSet' defaultBranch occMap2
           (occMap4, branchList') <- distinguishBranchListAcc h activeSet' branchList occMap3
           return (occMap4, C.EnumElim fvInfo' d' defaultBranch' branchList')
-    C.OutputProvide dest sizeComp result -> do
+    C.DestinationReturn dest sizeComp result -> do
       (occMap1, dest') <- distinguishValueAcc h activeSet dest occMap
       (occMap2, sizeComp') <- distinguishCompAcc h activeSet sizeComp occMap1
       (occMap3, result') <- distinguishCompAcc h activeSet result occMap2
-      return (occMap3, C.OutputProvide dest' sizeComp' result')
-    C.OutputRequest sizeComp f ds -> do
+      return (occMap3, C.DestinationReturn dest' sizeComp' result')
+    C.DestinationCall sizeComp f ds -> do
       (occMap1, sizeComp') <- distinguishCompAcc h activeSet sizeComp occMap
       (occMap2, f') <- distinguishValueAcc h activeSet f occMap1
       (occMap3, ds') <- distinguishValuesAcc h activeSet ds occMap2
-      return (occMap3, C.OutputRequest sizeComp' f' ds')
+      return (occMap3, C.DestinationCall sizeComp' f' ds')
     C.Primitive theta -> do
       (occMap', theta') <- distinguishPrimitiveAcc h activeSet theta occMap
       return (occMap', C.Primitive theta')

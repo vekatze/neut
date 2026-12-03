@@ -45,7 +45,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.PiKind qualified as PK
@@ -432,9 +432,9 @@ interpretGlobalName :: H.Handle -> Hint -> DD.DefiniteDescription -> GN.GlobalNa
 interpretGlobalName h m dd gn = do
   let dd' = renderDD (H.modulePathMap h) dd
   case gn of
-    GN.TopLevelFuncTerm arity isConstLike isDestPassing -> do
+    GN.TopLevelFuncTerm arity isConstLike isDestinationPassing -> do
       ensureRuntimeTermStage m h dd
-      return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing
+      return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestinationPassing
     GN.TopLevelMetaTerm arity -> do
       ensureMetaTermStage m h dd
       return $ interpretTopLevelFuncTerm m dd arity False False
@@ -448,7 +448,7 @@ interpretGlobalName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a type name and cannot appear in term position"
     GN.DataIntro dataArity consImpParamNames consSourceFlags _ isConstLike -> do
       let arity = Arity.fromInt $ Arity.reify dataArity + length consImpParamNames + length consSourceFlags
-      let isDestPassing = False
+      let isDestinationPassing = False
       let attr = AttrVG.Attr {..}
       return $ makeNullaryCall m attr dd
     GN.PrimType _ ->
@@ -492,9 +492,9 @@ interpretTopLevelFuncTerm ::
   DD.DefiniteDescription ->
   Arity.Arity ->
   IsConstLike ->
-  IsDestPassing ->
+  IsDestinationPassing ->
   WT.WeakTerm
-interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing = do
+interpretTopLevelFuncTerm m dd arity isConstLike isDestinationPassing = do
   let attr = AttrVG.Attr {..}
   if isConstLike
     then makeNullaryCall m attr dd
@@ -511,7 +511,7 @@ interpretTopLevelFuncType ::
   IsConstLike ->
   WT.WeakType
 interpretTopLevelFuncType m dd arity isConstLike = do
-  let isDestPassing = False
+  let isDestinationPassing = False
   let attr = AttrVG.Attr {..}
   if isConstLike
     then m :< WT.TyApp (m :< WT.TyVarGlobal attr dd) []

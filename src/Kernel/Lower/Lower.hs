@@ -375,13 +375,13 @@ lowerComp h term k =
       (castVar, castValue) <- liftIO $ newValueLocal h "cast"
       lowerValueLetCast h castVar v LT.slotLowType
         =<< return (LC.Switch castValue LT.slotLowType defaultCase caseList [(phiName, LT.slotLowType)] rest)
-    C.OutputProvide dest sizeComp result ->
-      liftIO (placeResult h dest sizeComp result)
+    C.DestinationReturn dest sizeComp result ->
+      liftIO (lowerDestinationReturn h dest sizeComp result)
         >>= liftIO . Reduce.reduce (reduceHandle h)
         >>= \e -> lowerComp h e k
-    C.OutputRequest sizeComp f ds -> do
+    C.DestinationCall sizeComp f ds -> do
       sizeComp' <- liftIO $ Reduce.reduce (reduceHandle h) sizeComp
-      liftIO (materializeOutputRequest h (inTailPosition k) sizeComp' f ds)
+      liftIO (lowerDestinationCall h (inTailPosition k) sizeComp' f ds)
         >>= liftIO . Reduce.reduce (reduceHandle h)
         >>= \e -> lowerComp h e k
     C.Primitive theta ->
@@ -414,8 +414,8 @@ withSizeValue h sizeComp k =
       body <- k sizeVar
       return $ C.UpElim True sizeName sizeComp body
 
-materializeOutputRequest :: Handle -> Bool -> C.Comp -> C.Value -> [C.Value] -> IO C.Comp
-materializeOutputRequest h isTail sizeComp f ds = do
+lowerDestinationCall :: Handle -> Bool -> C.Comp -> C.Value -> [C.Value] -> IO C.Comp
+lowerDestinationCall h isTail sizeComp f ds = do
   withSizeValue h sizeComp $ \size -> do
     (destName, destVar) <- createVar (gensymHandle h) "dest"
     let call = C.PiElimDownElim False f (destVar : ds)
@@ -429,8 +429,8 @@ materializeOutputRequest h isTail sizeComp f ds = do
               C.UpIntro destVar
     return $ C.UpElim True destName (C.Primitive $ C.Alloc size) body
 
-placeResult :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
-placeResult h dest sizeComp result = do
+lowerDestinationReturn :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
+lowerDestinationReturn h dest sizeComp result = do
   (valueName, valueVar) <- createVar (gensymHandle h) "value"
   (ignored, _) <- createVar (gensymHandle h) "_"
   body <- withSizeValue h sizeComp $ \size ->

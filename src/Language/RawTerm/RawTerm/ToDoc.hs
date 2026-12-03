@@ -22,7 +22,7 @@ import Control.Comonad.Cofree
 import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
 import Language.Common.Attr.Data qualified as AttrD
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
@@ -59,9 +59,9 @@ toDoc term =
       docFromLambda c def
     _ :< PiIntroFunction c def -> do
       docFromDef (maybe D.Nil D.text) docFromDefaultParam "function" c def
-    _ :< PiElim e c1 mImpArgs isDestCall c2 expArgs c3 mDefaultArgs -> do
+    _ :< PiElim e c1 mImpArgs isDestinationCall c2 expArgs c3 mDefaultArgs -> do
       PI.arrange
-        [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, docFromDestMark isDestCall],
+        [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, docFromDestinationMark isDestinationCall],
           PI.inject $ docFromImpArgs mImpArgs,
           PI.inject $ SE.toDoc $ fmap docFromMarkedArg expArgs,
           PI.inject $ maybe D.Nil docFromPiElimKeyArgs mDefaultArgs
@@ -71,9 +71,9 @@ toDoc term =
         [ PI.inject $ attachComment c $ docFromName name,
           PI.inject $ docFromImpArgs $ Just impArgs
         ]
-    _ :< PiElimByKey name c mImpArgs isDestCall c2 kvs restArg -> do
+    _ :< PiElimByKey name c mImpArgs isDestinationCall c2 kvs restArg -> do
       PI.arrange
-        [ PI.inject $ attachComment (c ++ c2) $ D.join [docFromName name, docFromDestMark isDestCall],
+        [ PI.inject $ attachComment (c ++ c2) $ D.join [docFromName name, docFromDestinationMark isDestinationCall],
           PI.inject $ docFromImpArgs mImpArgs,
           PI.inject $ docFromPiElimKeyArgsWithRest kvs restArg
         ]
@@ -459,7 +459,7 @@ docFromType ty =
         [ PI.container $ docFromImpParams impParams,
           PI.container expParamsWithImp,
           PI.container defaultParamsWithExpComment,
-          PI.delimiter $ attachComment cArrow $ D.text (codArrow (isDestPassingPiKind piKind)),
+          PI.delimiter $ attachComment cArrow $ D.text (codArrow (isDestinationPassingPiKind piKind)),
           PI.inject $ attachComment c $ docFromType cod
         ]
     _ :< Data (AttrD.Attr {isConstLike}) dataName es -> do
@@ -513,7 +513,7 @@ docFromLambda c def = do
   attachComment c $
     PI.arrange
       [ PI.horizontal $ docFromSimpleGeist (const D.Nil) docFromDefaultParam geist,
-        PI.horizontal $ D.text (lambdaArrow (RT.isDestPassing geist)),
+        PI.horizontal $ D.text (lambdaArrow (RT.isDestinationPassing geist)),
         PI.inject $ docFromBlock (RT.leadingComment def, (toDoc $ RT.body def, RT.trailingComment def))
       ]
 
@@ -673,12 +673,12 @@ prefixVarKind k doc = do
   let attrPrefixes = map (\attr -> D.text (VK.reifyAttr attr <> " ")) (VK.attrList k)
   D.join $ attrPrefixes ++ [marked]
 
-isDestPassingPiKind :: RT.RawPiKind -> Bool
-isDestPassingPiKind piKind =
+isDestinationPassingPiKind :: RT.RawPiKind -> Bool
+isDestinationPassingPiKind piKind =
   case piKind of
     RT.PiNormal ->
       False
-    RT.PiDestPass ->
+    RT.PiDestinationPassing ->
       True
     RT.PiDataIntro ->
       False
@@ -694,13 +694,13 @@ docFromGeist
               expParams = (expParams, _),
               cod = (_, cod),
               isConstLike,
-              isDestPassing
+              isDestinationPassing
             }
           ) = do
     let codDelim =
           if isConstLike
             then PI.horizontal $ D.text ":"
-            else PI.delimiterArrow $ D.text (codArrow isDestPassing)
+            else PI.delimiterArrow $ D.text (codArrow isDestinationPassing)
     attachComment (geistComments geist) $
       PI.arrange
         [ PI.inject $ docFromGeistName name,
@@ -802,17 +802,17 @@ docFromMetaName :: N.Name -> D.Doc
 docFromMetaName name =
   D.join [docFromName name, D.text "::"]
 
-docFromDestMark :: IsDestCall -> D.Doc
-docFromDestMark isDestCall =
-  if isDestCall then D.text "@" else D.Nil
+docFromDestinationMark :: IsDestinationCall -> D.Doc
+docFromDestinationMark isDestinationCall =
+  if isDestinationCall then D.text "@" else D.Nil
 
 codArrow :: Bool -> T.Text
-codArrow isDestPassing =
-  if isDestPassing then "->>" else "->"
+codArrow isDestinationPassing =
+  if isDestinationPassing then "->>" else "->"
 
 lambdaArrow :: Bool -> T.Text
-lambdaArrow isDestPassing =
-  if isDestPassing then "=>>" else "=>"
+lambdaArrow isDestinationPassing =
+  if isDestinationPassing then "=>>" else "=>"
 
 docFromMarkedArg :: RT.MarkedArg RT.RawTerm -> D.Doc
 docFromMarkedArg (e, isSourceArg) =

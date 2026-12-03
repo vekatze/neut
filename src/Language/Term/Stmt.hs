@@ -21,7 +21,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind (isEmittedStmtKind)
 import Language.Common.StmtKind qualified as SK
@@ -36,7 +36,7 @@ data TropeEntryF t a = TropeEntry
     tropeEntryTargetArgs :: [t],
     tropeEntryExpParams :: [BinderF t],
     tropeEntryDefaultParams :: [BinderF t],
-    tropeEntryIsDestPassing :: IsDestPassing,
+    tropeEntryIsDestinationPassing :: IsDestinationPassing,
     tropeEntryCodType :: t,
     tropeEntryBody :: a,
     tropeEntryHelperName :: DD.DefiniteDescription
@@ -47,7 +47,7 @@ type TropeEntry = TropeEntryF TM.Type TM.Term
 data StmtF t a
   = StmtDefineTerm
       IsConstLike
-      IsDestPassing
+      IsDestinationPassing
       (SK.StmtKindTerm t)
       SavedHint
       DD.DefiniteDescription

@@ -35,14 +35,14 @@ import Logger.Hint
 weakenStmt :: Stmt -> WeakStmt
 weakenStmt stmt = do
   case stmt of
-    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
+    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
       let stmtKind' = weakenStmtKindTerm stmtKind
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
       let defaultParams' = map (bimap weakenTypeBinder weaken) defaultParams
       let codType' = weakenType codType
       let e' = weaken e
-      WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m name impParams' expParams' defaultParams' codType' e'
+      WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m name impParams' expParams' defaultParams' codType' e'
     StmtDefineType isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType body -> do
       let stmtKind' = weakenStmtKindType stmtKind
       let impParams' = map weakenTypeBinder impParams
@@ -77,7 +77,7 @@ weakenTropeEntry tropeEntry = do
       weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
       weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,
       weakTropeEntryDefaultParams = map weakenTypeBinder $ tropeEntryDefaultParams tropeEntry,
-      weakTropeEntryIsDestPassing = tropeEntryIsDestPassing tropeEntry,
+      weakTropeEntryIsDestinationPassing = tropeEntryIsDestinationPassing tropeEntry,
       weakTropeEntryCodType = weakenType $ tropeEntryCodType tropeEntry,
       weakTropeEntryBody = weaken $ tropeEntryBody tropeEntry,
       weakTropeEntryHelperName = tropeEntryHelperName tropeEntry
@@ -250,10 +250,10 @@ weakenLet ((m, k, x, t), e) =
 weakenAttr :: AttrL.Attr TM.Type -> AttrL.Attr WT.WeakType
 weakenAttr AttrL.Attr {lamKind, identity} =
   case lamKind of
-    LK.Normal name isDestPassing codType ->
-      AttrL.Attr {lamKind = LK.Normal name isDestPassing (weakenType codType), identity}
-    LK.Fix kind isDestPassing xt ->
-      AttrL.Attr {lamKind = LK.Fix kind isDestPassing (weakenTypeBinder xt), identity}
+    LK.Normal name isDestinationPassing codType ->
+      AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (weakenType codType), identity}
+    LK.Fix kind isDestinationPassing xt ->
+      AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (weakenTypeBinder xt), identity}
 
 weakenPrimValue :: PV.PrimValue TM.Type -> WPV.WeakPrimValue WT.WeakType
 weakenPrimValue prim =

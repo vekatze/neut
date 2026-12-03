@@ -192,9 +192,9 @@ renderIndentedApplication kit function impArgs spec expArgs =
 
 renderArgs :: Kit -> CCS.CallConvSpec WT.WeakType -> [WT.WeakTerm] -> T.Text
 renderArgs kit spec expArgs = do
-  let (isDestCall, sourceArgs) = CCS.marks (length expArgs) spec
-  let destMark = if isDestCall then "@" else ""
-  destMark <> inParen (T.intercalate ", " (zipWith (renderArg kit) expArgs sourceArgs))
+  let (isDestinationCall, sourceArgs) = CCS.marks (length expArgs) spec
+  let destinationMark = if isDestinationCall then "@" else ""
+  destinationMark <> inParen (T.intercalate ", " (zipWith (renderArg kit) expArgs sourceArgs))
 
 renderArg :: Kit -> WT.WeakTerm -> IsSourceArg -> T.Text
 renderArg kit arg isSourceArg = do
@@ -235,20 +235,20 @@ renderPiIntroHeader ::
   T.Text
 renderPiIntroHeader distinct attr impParams expParams defaultParams =
   case AttrL.lamKind attr of
-    LK.Fix kind isDestPassing (_, k, x, codType) ->
+    LK.Fix kind isDestinationPassing (_, k, x, codType) ->
       LDK.toText kind
         <> " "
         <> showVarWithKind distinct k x
         <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
-        <> (if isDestPassing then " ->> " else " -> ")
+        <> (if isDestinationPassing then " ->> " else " -> ")
         <> toTextType codType
-    LK.Normal _ isDestPassing _ ->
+    LK.Normal _ isDestinationPassing _ ->
       showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
-        <> (if isDestPassing then " =>>" else " =>")
+        <> (if isDestinationPassing then " =>>" else " =>")
 
 showSourceImpParams :: Bool -> [BinderF WT.WeakType] -> T.Text
 showSourceImpParams distinct impParams =
@@ -533,7 +533,7 @@ collectPrintedHoles ty =
 showArrow :: PK.PiKind -> T.Text
 showArrow piKind =
   case piKind of
-    PK.DestPass _ ->
+    PK.DestinationPassing _ ->
       " ->> "
     _ ->
       " -> "
@@ -543,7 +543,7 @@ isForAllShaped piKind =
   case piKind of
     PK.Normal isConstLike ->
       isConstLike
-    PK.DestPass isConstLike ->
+    PK.DestinationPassing isConstLike ->
       isConstLike
     PK.DataIntro _ ->
       True

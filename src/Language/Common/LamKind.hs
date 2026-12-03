@@ -2,19 +2,19 @@ module Language.Common.LamKind
   ( LamKindF (..),
     fromLamKind,
     getCodType,
-    getIsDestPassing,
+    getIsDestinationPassing,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
 import Language.Common.Binder
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.LocalDefKind (LocalDefKind)
 
 data LamKindF a
-  = Normal (Maybe T.Text) IsDestPassing a
-  | Fix LocalDefKind IsDestPassing (BinderF a)
+  = Normal (Maybe T.Text) IsDestinationPassing a
+  | Fix LocalDefKind IsDestinationPassing (BinderF a)
   deriving (Show, Functor, Foldable, Traversable)
 
 fromLamKind :: LamKindF a -> Maybe (BinderF a)
@@ -33,12 +33,12 @@ getCodType k =
     Fix _ _ (_, _, _, codType) ->
       codType
 
-getIsDestPassing :: LamKindF a -> IsDestPassing
-getIsDestPassing k =
+getIsDestinationPassing :: LamKindF a -> IsDestinationPassing
+getIsDestinationPassing k =
   case k of
-    Normal _ isDestPassing _ ->
-      isDestPassing
-    Fix _ isDestPassing _ ->
-      isDestPassing
+    Normal _ isDestinationPassing _ ->
+      isDestinationPassing
+    Fix _ isDestinationPassing _ ->
+      isDestinationPassing
 
 deriveBinary [''LamKindF]

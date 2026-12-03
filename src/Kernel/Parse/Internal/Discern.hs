@@ -51,7 +51,7 @@ import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.BaseName qualified as BN
 import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (isAnonymousName)
 import Language.Common.CreateSymbol qualified as Gensym
@@ -134,7 +134,7 @@ discernStmt h stmt = do
       let (_, codType) = RT.cod geist
       let m = RT.hint geist
       let isConstLike = RT.isConstLike geist
-      let isDestPassing = RT.isDestPassing geist
+      let isDestinationPassing = RT.isDestinationPassing geist
       (impParams', hImp) <- discernTypeBinder h' impParams endLoc
       (expParams', hExp) <- discernBinder hImp expParams endLoc
       (defaultParams', hParams) <- discernDefaultParams hExp defaultParams endLoc
@@ -148,7 +148,7 @@ discernStmt h stmt = do
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
-      return [WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
+      return [WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
     PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
       registerTopLevelName h stmt
       let impParams = RT.extractParams $ RT.impParams typeGeist
@@ -227,7 +227,7 @@ discernStmt h stmt = do
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
 discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
-  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestPassing} = geist
+  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestinationPassing} = geist
   targetName <- resolveTropeEntryTargetName h m target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
   (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
@@ -241,7 +241,7 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
         weakTropeEntryDefaultParams = defaultParams,
-        weakTropeEntryIsDestPassing = isDestPassing,
+        weakTropeEntryIsDestinationPassing = isDestinationPassing,
         weakTropeEntryCodType = cod,
         weakTropeEntryBody = body,
         weakTropeEntryHelperName = helperName
@@ -275,7 +275,7 @@ discernGeist h endLoc geist = do
       { hint = m,
         name = dd,
         isConstLike = RT.isConstLike geist,
-        isDestPassing = RT.isDestPassing geist,
+        isDestinationPassing = RT.isDestinationPassing geist,
         impParams = impParams',
         defaultParams = defaultParams',
         expParams = expParams',
@@ -404,8 +404,8 @@ discern h term =
       discernLambda h m def
     m :< RT.PiIntroFunction _ def -> do
       discernLambda h m def
-    m :< RT.PiElim e _ mImpArgs isDestCall _ expArgs _ mDefaultArgs -> do
-      discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs
+    m :< RT.PiElim e _ mImpArgs isDestinationCall _ expArgs _ mDefaultArgs -> do
+      discernPiElim h m isDestinationCall e mImpArgs expArgs mDefaultArgs
     m :< RT.PiElimImplicit name _ impArgs -> do
       if isLocalVar h name
         then do
@@ -423,12 +423,12 @@ discern h term =
               return cons
             Nothing ->
               return $ makeImplicitApplication m func impArgs'
-    m :< RT.PiElimByKey name _ mImpArgs isDestCall _ kvs restArg -> do
+    m :< RT.PiElimByKey name _ mImpArgs isDestinationCall _ kvs restArg -> do
       case restArg of
         Nothing ->
-          discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs
+          discernPiElimByKeyPlain h m isDestinationCall name mImpArgs kvs
         Just restArg' -> do
-          when isDestCall $
+          when isDestinationCall $
             raiseError m "A record update builds a constructor, so it takes no `@`"
           discernRecordUpdate h m name mImpArgs kvs restArg'
     m :< RT.PiElimRule name _ es -> do
@@ -885,8 +885,8 @@ discernType h ty =
             case rawPiKind of
               RT.PiNormal ->
                 PK.normal
-              RT.PiDestPass ->
-                PK.DestPass False
+              RT.PiDestinationPassing ->
+                PK.DestinationPassing False
               RT.PiDataIntro ->
                 PK.normal
       return $ m :< WT.Pi piKind impParams' expParams' defaultParams' t'
@@ -1301,13 +1301,13 @@ getHeadOnlyNoun kind =
 discernPiElim ::
   H.Handle ->
   Hint ->
-  IsDestCall ->
+  IsDestinationCall ->
   RT.RawTerm ->
   Maybe (SE.Series RT.RawType) ->
   SE.Series (RT.MarkedArg RT.RawTerm) ->
   Maybe (SE.Series (Hint, Key, C, C, RT.RawTerm)) ->
   App WT.WeakTerm
-discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs = do
+discernPiElim h m isDestinationCall e mImpArgs expArgs mDefaultArgs = do
   e' <- discernHead h e
   (e'', impArgs') <- case mImpArgs of
     Nothing ->
@@ -1327,7 +1327,7 @@ discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs = do
       ensureFieldLinearity m ks S.empty S.empty
       vs' <- mapM (discern h) vs
       return $ DefaultArgs.ByKey (zip ks vs')
-  return $ m :< WT.PiElim (CCS.AsMarked isDestCall sourceArgs) e'' impArgs' expArgs' defaultArgs'
+  return $ m :< WT.PiElim (CCS.AsMarked isDestinationCall sourceArgs) e'' impArgs' expArgs' defaultArgs'
 
 makeImplicitApplication :: Hint -> WT.WeakTerm -> [WT.WeakType] -> WT.WeakTerm
 makeImplicitApplication m func impArgs =
@@ -1358,12 +1358,12 @@ specifyConstructorImpArgs h func impArgs =
 discernPiElimByKeyPlain ::
   H.Handle ->
   Hint ->
-  IsDestCall ->
+  IsDestinationCall ->
   Name ->
   Maybe (SE.Series RT.RawType) ->
   SE.Series (RT.KeyValueArg RT.RawTerm) ->
   App WT.WeakTerm
-discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
+discernPiElimByKeyPlain h m isDestinationCall name mImpArgs kvs = do
   let (ks, vs) = unzip $ map (\kv -> (RT.kvKey kv, RT.kvValue kv)) $ SE.extract kvs
   ensureFieldLinearity m ks S.empty S.empty
   (func', impArgs', (impKeys, expKeys, defaultKeys)) <- discernKeyCallee h m name mImpArgs
@@ -1383,7 +1383,7 @@ discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
   markedExpArgs <- resolveExpKeys h m expKeys expKvs
   let (expArgs, sourceArgs) = unzip markedExpArgs
   let defaultArgs = selectDefaultKeyArgs defaultKeys (Map.map fst expKvs)
-  return $ m :< WT.PiElim (CCS.AsMarked isDestCall sourceArgs) func' impArgs' expArgs defaultArgs
+  return $ m :< WT.PiElim (CCS.AsMarked isDestinationCall sourceArgs) func' impArgs' expArgs defaultArgs
 
 discernKeyCallee ::
   H.Handle ->
@@ -1486,8 +1486,8 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
   (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
   body' <- discern h''' body
-  let isDestPassing = RT.isDestPassing geist
-  let lam = m :< WT.PiIntro (AttrL.normal' name isDestPassing lamID codType') impParams' expParams' defaultParams' body'
+  let isDestinationPassing = RT.isDestinationPassing geist
+  let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing lamID codType') impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h lam
   return lam
 
@@ -1575,7 +1575,7 @@ discernLetRec ::
   App WT.WeakTerm
 discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc cont endLoc = do
   ensureLocalDefStage m h kind
-  let isDestPassing = RT.isDestPassing geist
+  let isDestinationPassing = RT.isDestinationPassing geist
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
@@ -1594,7 +1594,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let hBody = H.withSymbolOwner hSelf self name
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (mx, VK.normal, self, codType'), identity = lamID}
+  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), identity = lamID}
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h

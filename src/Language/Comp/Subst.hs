@@ -85,16 +85,16 @@ substComp h sub term =
         branch' <- substComp h sub' branch
         return (tag, branch')
       return $ C.EnumElim (zip (map Ident.toInt xs) ds') v' defaultBranch' branchList'
-    C.OutputProvide dest sizeComp result -> do
+    C.DestinationReturn dest sizeComp result -> do
       let dest' = substValue sub dest
       sizeComp' <- substComp h sub sizeComp
       result' <- substComp h sub result
-      return $ C.OutputProvide dest' sizeComp' result'
-    C.OutputRequest sizeComp f vs -> do
+      return $ C.DestinationReturn dest' sizeComp' result'
+    C.DestinationCall sizeComp f vs -> do
       sizeComp' <- substComp h sub sizeComp
       let f' = substValue sub f
       let vs' = map (substValue sub) vs
-      return $ C.OutputRequest sizeComp' f' vs'
+      return $ C.DestinationCall sizeComp' f' vs'
     C.Primitive theta -> do
       let theta' = substPrimitive sub theta
       return $ C.Primitive theta'

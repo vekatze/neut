@@ -245,7 +245,7 @@ getTermDefKind isInNamespace kind def = do
       let m = RT.hint geist
       case kind of
         SK.Define
-          | RT.isDestPassing geist ->
+          | RT.isDestinationPassing geist ->
               raiseError m "`main` and `zen` cannot be destination-passing"
           | otherwise ->
               return $ SK.Main ()
@@ -351,7 +351,7 @@ parseNominalData h = do
           { hint = m,
             name = (name, c1),
             isConstLike = isConstLike,
-            isDestPassing = False,
+            isDestinationPassing = False,
             impParams = RT.emptyImpParams,
             defaultParams = RT.emptyDefaultParams,
             expParams = expParams,

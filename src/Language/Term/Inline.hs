@@ -41,7 +41,7 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
-import Language.Common.IsDestPassing (IsDestPassing)
+import Language.Common.IsDestinationPassing (IsDestinationPassing)
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LocalDefKind qualified as LDK
@@ -843,10 +843,10 @@ enterSelf ::
   App (LK.LamKindF TM.Type, Handle)
 enterSelf h impParams expParams defaultParams lamKind =
   case lamKind of
-    LK.Fix kind isDestPassing (mx, k, x, codType) -> do
-      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestPassing) impParams expParams (map fst defaultParams) codType
+    LK.Fix kind isDestinationPassing (mx, k, x, codType) -> do
+      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestinationPassing) impParams expParams (map fst defaultParams) codType
       ((_, _, x', _), h') <- enterBinder h (mx, k, x, selfType)
-      return (LK.Fix kind isDestPassing (mx, k, x', codType), h')
+      return (LK.Fix kind isDestinationPassing (mx, k, x', codType), h')
     LK.Normal {} ->
       return (lamKind, h)
 
@@ -1239,13 +1239,13 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   let capturedTypeArgs = map (\x -> m :< TM.TyVar x) templateCapturedTypeVars
   (instanceKey, callerTypeVars) <- makeInstanceKey h m (impArgs ++ capturedTypeArgs)
   (instanceTemplate, instanceSubType) <- getInstanceTemplate h mUse subType impArgs template
-  instanceName <- findOrCreateInstance h m (CC.isDestPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
+  instanceName <- findOrCreateInstance h m (CC.isDestinationPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
   let typeArgs = map (\x -> m :< TM.TyVar x) callerTypeVars
   let capturedTerms = map (\(_, _, x, _) -> m :< TM.Var x) templateCapturedVars
   bindParameters h subType Nothing params $ \values _ -> do
     let args = capturedTerms ++ map normalTerm values
     let argConvs = replicate (length capturedTerms) CC.Plain ++ CC.argumentsFor (length values) conv
-    let attr = (AttrVG.new (Arity.fromInt $ length args)) {AttrVG.isDestPassing = CC.isDestPassing conv}
+    let attr = (AttrVG.new (Arity.fromInt $ length args)) {AttrVG.isDestinationPassing = CC.isDestinationPassing conv}
     let instanceVar = m :< TM.VarGlobal attr instanceName
     registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs args []
 
@@ -1277,13 +1277,13 @@ getInstanceTemplate h mUse subType impArgs template = do
 findOrCreateInstance ::
   Handle ->
   Hint ->
-  IsDestPassing ->
+  IsDestinationPassing ->
   TemplateDef ->
   InstanceKey ->
   [Ident] ->
   Subst.TypeSubst ->
   App DD.DefiniteDescription
-findOrCreateInstance h m isDestPassing template instanceKey callerTypeVars subType = do
+findOrCreateInstance h m isDestinationPassing template instanceKey callerTypeVars subType = do
   let TemplateDef {..} = template
   mInstanceName <- lookupInstance h templateName instanceKey
   case mInstanceName of
@@ -1302,7 +1302,7 @@ findOrCreateInstance h m isDestPassing template instanceKey callerTypeVars subTy
       body''' <- withMacroHint h templateName Template m $ inline' hBody body''
       (impParams, expParams, codType''', body'''') <-
         generalizeOverTypeVars h m callerTypeVars instanceParams codType'' body'''
-      let stmt = Stmt.StmtDefineTerm False isDestPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
+      let stmt = Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
       completeInstance h stmt
       return instanceName
 

@@ -13,7 +13,7 @@ module Language.Common.CallConv
     traverseTypes,
     isNormal,
     isNoetic,
-    isDestPassing,
+    isDestinationPassing,
     destinationType,
   )
 where
@@ -59,7 +59,7 @@ fromNoeticPiKind piKind t =
 resultFromPiKind :: PK.PiKind -> t -> Result t
 resultFromPiKind piKind t =
   case piKind of
-    PK.DestPass _ ->
+    PK.DestinationPassing _ ->
       Destination t
     _ ->
       Return
@@ -117,8 +117,8 @@ isNoetic (CallConv evaluation _ _) =
     Noetic ->
       True
 
-isDestPassing :: CallConv t -> Bool
-isDestPassing (CallConv _ result _) =
+isDestinationPassing :: CallConv t -> Bool
+isDestinationPassing (CallConv _ result _) =
   case result of
     Destination _ ->
       True

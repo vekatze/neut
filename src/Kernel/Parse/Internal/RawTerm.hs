@@ -44,7 +44,7 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Handle qualified as Gensym
 import Language.Common.BaseName qualified as BN
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (doubleColon, nsSepChar)
 import Language.Common.CreateSymbol (newAnonymousText)
@@ -271,8 +271,8 @@ rawTermBase mode h m headSymbol c = do
           let parseByKey = do
                 (fieldsWithRest, cArgs) <- keyValueArgs $ rawTermMarkedKeyValuePair h
                 (fields, restArg) <- lift $ extractRestArg fieldsWithRest
-                let ArgPrefix {destMark, impArgs, prefixComment} = prefix
-                let byKeyTerm = RT.PiElimByKey name nameC impArgs (isJust destMark) prefixComment fields restArg
+                let ArgPrefix {destinationMark, impArgs, prefixComment} = prefix
+                let byKeyTerm = RT.PiElimByKey name nameC impArgs (isJust destinationMark) prefixComment fields restArg
                 return (m :< byKeyTerm, cArgs)
           let parseCont =
                 rawTermPiElimCont h m name nameC prefix
@@ -283,7 +283,7 @@ rawTermBase mode h m headSymbol c = do
               parseCont
 
 data ArgPrefix = ArgPrefix
-  { destMark :: Maybe C,
+  { destinationMark :: Maybe C,
     impArgs :: Maybe (SE.Series RT.RawType),
     prefixComment :: C
   }
@@ -292,7 +292,7 @@ argPrefix :: Handle -> Parser ArgPrefix
 argPrefix h = do
   mDest <- optional $ delimiter "@"
   (mImpArgs, cImpArgs) <- parseImplicitArgsMaybe h
-  return $ ArgPrefix {destMark = mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
+  return $ ArgPrefix {destinationMark = mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
 
 optionalArgList :: Handle -> Hint -> ArgPrefix -> Parser (Maybe PiElimArgList)
 optionalArgList h m prefix = do
@@ -301,7 +301,7 @@ optionalArgList h m prefix = do
     Just _ ->
       return mArgs
     Nothing -> do
-      when (isJust (destMark prefix)) $
+      when (isJust (destinationMark prefix)) $
         lift $
           raiseError m "`@` must introduce the argument list of a call"
       return Nothing
@@ -340,7 +340,7 @@ type PiElimDefaultArgs =
 type PiElimArgs =
   ( Maybe (SE.Series RT.RawType),
     C,
-    IsDestCall,
+    IsDestinationCall,
     SE.Series (RT.MarkedArg RT.RawTerm),
     C,
     Maybe PiElimDefaultArgs
@@ -359,14 +359,14 @@ rawTermPiElimArgs ::
   Handle ->
   ArgPrefix ->
   Parser PiElimArgList
-rawTermPiElimArgs h (ArgPrefix {destMark, impArgs, prefixComment}) = do
+rawTermPiElimArgs h (ArgPrefix {destinationMark, impArgs, prefixComment}) = do
   (expArgs, c2) <- seriesParen (rawTermMarkedArg h)
   mDefaultArgs <- optional $ seriesBracket $ rawTermKeyValuePair h
   case mDefaultArgs of
     Nothing ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, [], Nothing), c2)
+      return ((impArgs, prefixComment, isJust destinationMark, expArgs, [], Nothing), c2)
     Just (defaultArgs, c3) ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Just defaultArgs), c3)
+      return ((impArgs, prefixComment, isJust destinationMark, expArgs, c2, Just defaultArgs), c3)
 
 rawTypeTyAppCont :: Handle -> (RT.RawType, C) -> Parser (RT.RawType, C)
 rawTypeTyAppCont h (t@(m :< _), c) = do
@@ -380,8 +380,8 @@ rawTypePi h = do
   expParams <- seriesParen $ binderOrType h SourceAdmissible
   defaultParams <- parseDefaultTypeParams h
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract (fst expParams) ++ SE.extract (fst defaultParams)
-  (isDestPassing, cArrow) <- parseCodArrow ArrowObject
-  let piKind = if isDestPassing then RT.PiDestPass else RT.PiNormal
+  (isDestinationPassing, cArrow) <- parseCodArrow ArrowObject
+  let piKind = if isDestinationPassing then RT.PiDestinationPassing else RT.PiNormal
   (cod, c) <- rawType h
   loc <- getCurrentLoc
   return (m :< RT.Pi impParams expParams defaultParams piKind cArrow cod loc, c)
@@ -394,14 +394,14 @@ rawTermLambda h = do
   defaultParams <- parseDefaultParams h
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   cod <- liftIO $ RT.createTypeHole (gensymHandle h) m
-  (isDestPassing, cArrow) <- parseLambdaArrow
+  (isDestinationPassing, cArrow) <- parseLambdaArrow
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   let geist =
         RT.RawGeist
           { hint = m,
             name = (Nothing, []),
             isConstLike = False,
-            isDestPassing,
+            isDestinationPassing,
             impParams,
             defaultParams,
             expParams,
@@ -753,8 +753,8 @@ parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
   defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
-  (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
-  return (RT.RawGeist {hint = m, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
+  (isDestinationPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
+  return (RT.RawGeist {hint = m, name, isConstLike, isDestinationPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
 parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
@@ -771,13 +771,13 @@ parseAliasGeist h nameParser = do
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries
   mCod <- getCurrentHint
   let cod = mCod :< RT.Tau
-  let isDestPassing = False
+  let isDestinationPassing = False
   return
     ( RT.RawGeist
         { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams,
@@ -791,14 +791,14 @@ parseResourceGeist nameParser = do
   m <- getCurrentHint
   (name', c1) <- nameParser
   let isConstLike = True
-  let isDestPassing = False
+  let isDestinationPassing = False
   let cod = m :< RT.Tau
   return
     ( RT.RawGeist
         { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams = RT.emptyImpParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
@@ -831,13 +831,13 @@ parseConstantGeist h nameParser = do
   let isConstLike = True
   c2 <- delimiter ":"
   (cod, c) <- rawType h
-  let isDestPassing = False
+  let isDestinationPassing = False
   return
     ( RT.RawGeist
         { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
@@ -939,9 +939,9 @@ ensureDistinctNames foundVarSet vs =
 
 parseDefInfoCod :: ArrowMode -> Handle -> Parser (Bool, C, (RT.RawType, C))
 parseDefInfoCod arrowMode h = do
-  (isDestPassing, c) <- parseCodArrow arrowMode
+  (isDestinationPassing, c) <- parseCodArrow arrowMode
   t <- rawType h
-  return (isDestPassing, c, t)
+  return (isDestinationPassing, c, t)
 
 parseCodArrow :: ArrowMode -> Parser (Bool, C)
 parseCodArrow arrowMode =
@@ -1496,8 +1496,8 @@ foldPiElim m (e, c) argListList =
   case argListList of
     [] ->
       (e, c)
-    ((mImpArgs, c2, isDestCall, expArgs, c3, mDefaultArgs), c1) : rest ->
-      foldPiElim m (m :< RT.PiElim e c mImpArgs isDestCall c2 expArgs c3 mDefaultArgs, c1) rest
+    ((mImpArgs, c2, isDestinationCall, expArgs, c3, mDefaultArgs), c1) : rest ->
+      foldPiElim m (m :< RT.PiElim e c mImpArgs isDestinationCall c2 expArgs c3 mDefaultArgs, c1) rest
 
 foldTyApp ::
   Hint ->

@@ -361,17 +361,17 @@ substTerm h env term =
       let defaultParams'' = valueOr defaultParams defaultParams'
       let lam attr body = m :< TM.PiIntro attr impParams'' expParams'' defaultParams'' body
       case lamKind of
-        LK.Fix kind isDestPassing xt -> do
+        LK.Fix kind isDestinationPassing xt -> do
           (xt', env4) <- substTermBinder h env3 xt
           e' <- substTerm h env4 e
           let change' = release env $ change <> changeOf xt' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (valueOr xt xt'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), identity = newLamID}
           return $ build change' $ lam attr (valueOr e e')
-        LK.Normal name isDestPassing codType -> do
+        LK.Normal name isDestinationPassing codType -> do
           codType' <- substTy h env3 codType
           e' <- substTerm h env3 e
           let change' = release env $ change <> changeOf codType' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Normal name isDestPassing (valueOr codType codType'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), identity = newLamID}
           return $ build change' $ lam attr (valueOr e e')
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b

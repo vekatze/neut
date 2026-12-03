@@ -12,7 +12,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Geist qualified as G
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.NominalTag
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind qualified as SK
@@ -28,7 +28,7 @@ type WeakStmtKindType =
 data WeakStmt
   = WeakStmtDefineTerm
       IsConstLike
-      IsDestPassing
+      IsDestinationPassing
       WeakStmtKindTerm
       Hint
       DD.DefiniteDescription
@@ -72,7 +72,7 @@ data WeakTropeEntry = WeakTropeEntry
     weakTropeEntryTargetArgs :: [WT.WeakType],
     weakTropeEntryExpParams :: [BinderF WT.WeakType],
     weakTropeEntryDefaultParams :: [BinderF WT.WeakType],
-    weakTropeEntryIsDestPassing :: IsDestPassing,
+    weakTropeEntryIsDestinationPassing :: IsDestinationPassing,
     weakTropeEntryCodType :: WT.WeakType,
     weakTropeEntryBody :: WT.WeakTerm,
     weakTropeEntryHelperName :: DD.DefiniteDescription

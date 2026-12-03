@@ -42,7 +42,7 @@ import Language.Common.BaseName qualified as BN
 import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
 import Language.Common.CallConvSpec qualified as CCS
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
@@ -82,15 +82,15 @@ type BoundVarEnv = [BinderF WT.WeakType]
 inferStmt :: Handle -> WeakStmt -> App WeakStmt
 inferStmt h stmt =
   case stmt of
-    WeakStmtDefineTerm isConstLike isDestPassing stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind m x impParams expParams defaultParams codType e -> do
       (impParams', h') <- inferImpBinder h impParams
       expParams' <- inferBinder' h' expParams
       defaultParams' <- inferBinderWithDefaults h' defaultParams
       let defaultParamBinders = map fst defaultParams'
       codType' <- inferType h' codType
-      when isDestPassing $ do
+      when isDestinationPassing $ do
         require h VK.Sized DestinationPassingResult m codType'
-      liftIO $ insertType h' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams' expParams' defaultParamBinders codType'
+      liftIO $ insertType h' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) impParams' expParams' defaultParamBinders codType'
       stmtKind' <- inferStmtKindTerm h' stmtKind
       e' <- check (h' {currentDefinition = Just x}) e codType'
       case getMainUnitType stmtKind of
@@ -100,7 +100,7 @@ inferStmt h stmt =
           liftIO $ Constraint.insert (constraintHandle h') expected actual
         Nothing ->
           return ()
-      return $ WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m x impParams' expParams' defaultParams' codType' e'
+      return $ WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m x impParams' expParams' defaultParams' codType' e'
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
       (impParams', h') <- inferImpBinder h impParams
       expParams' <- inferBinder' h' expParams
@@ -160,7 +160,7 @@ inferTropeEntry h tropeEntry = do
   expParams' <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   defaultParams' <- inferBinder' h $ weakTropeEntryDefaultParams tropeEntry
   cod' <- inferType h $ weakTropeEntryCodType tropeEntry
-  let actualKind = PK.makeFunctionKind False $ weakTropeEntryIsDestPassing tropeEntry
+  let actualKind = PK.makeFunctionKind False $ weakTropeEntryIsDestinationPassing tropeEntry
   let expectedHelperType = m :< WT.Pi expectedKind [] expectedExpParams expectedDefaultParams expectedCod
   let actualHelperType = m :< WT.Pi actualKind [] expParams' defaultParams' cod'
   liftIO $ Constraint.insert (constraintHandle h) expectedHelperType actualHelperType
@@ -180,7 +180,7 @@ inferGeist h (G.Geist {..}) = do
   expParams' <- inferBinder' h' expParams
   defaultParams' <- inferBinder' h' defaultParams
   cod' <- inferType h' cod
-  let kind = PK.makeFunctionKind isConstLike isDestPassing
+  let kind = PK.makeFunctionKind isConstLike isDestinationPassing
   requireSizedForDestinationPassingResult h kind hint cod'
   liftIO $ insertType h' name $ hint :< WT.Pi kind impParams' expParams' defaultParams' cod'
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
@@ -241,7 +241,7 @@ makeWeakCoreType ::
 makeWeakCoreType m moduleID sourceLocator baseName arity args = do
   let sgl = SGL.new moduleID sourceLocator
   let typeName = DD.newByGlobalLocator sgl baseName
-  let attr = AttrVG.Attr {arity, isConstLike = False, isDestPassing = False}
+  let attr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing = False}
   let typeVar = m :< WT.TyVarGlobal attr typeName
   m :< WT.TyApp typeVar args
 
@@ -619,15 +619,15 @@ expandPiElimExact h m e = do
       let expArgs'' = map (\(mx, _, x, _) -> mx :< WT.Var x) expParams'
       codType' <- liftIO $ Subst.substType (substHandle h) subType codType
       lamID <- liftIO $ Gensym.newCount (gensymHandle h)
-      let isDestPassing =
+      let isDestinationPassing =
             case piKind of
-              PK.DestPass _ ->
+              PK.DestinationPassing _ ->
                 True
               _ ->
                 False
-      let attr = AttrL.Attr {lamKind = LK.Normal Nothing isDestPassing codType', identity = lamID}
+      let attr = AttrL.Attr {lamKind = LK.Normal Nothing isDestinationPassing codType', identity = lamID}
       let sourceArgs = map (\(_, k, _, _) -> VK.isSource k) expParams'
-      let spec = CCS.AsMarked isDestPassing sourceArgs
+      let spec = CCS.AsMarked isDestinationPassing sourceArgs
       let body = m :< WT.PiElim spec e' (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
       return $ m :< WT.PiIntro attr [] expParams' [] body
     _ -> do
@@ -699,7 +699,7 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   let defaultParamBinders = map fst defaultParams'
   lamKind' <- traverse (inferType h') lamKind
   let codType = LK.getCodType lamKind'
-  let piKind = PK.makeFunctionKind False $ LK.getIsDestPassing lamKind'
+  let piKind = PK.makeFunctionKind False $ LK.getIsDestinationPassing lamKind'
   let piType = m :< WT.Pi piKind impParams' expParams' defaultParamBinders codType
   case lamKind' of
     LK.Fix _ _ (mx, _, x, _) -> do
@@ -724,8 +724,8 @@ inferApplication ::
 inferApplication h m expected spec e impArgs expArgs defaultArgs = do
   etl <- infer h e
   impArgs' <- traverse (fmap fst . inferTypeWithKind h) impArgs
-  let (isDestCall, sourceArgs) = CCS.marks (length expArgs) spec
-  inferPiElim h m expected etl impArgs' defaultArgs (map Unelaborated expArgs) sourceArgs isDestCall
+  let (isDestinationCall, sourceArgs) = CCS.marks (length expArgs) spec
+  inferPiElim h m expected etl impArgs' defaultArgs (map Unelaborated expArgs) sourceArgs isDestinationCall
 
 data Argument
   = Elaborated WT.WeakTerm WT.WeakType
@@ -952,16 +952,16 @@ inferPiElim ::
   DefaultArgs.DefaultArgs WT.WeakTerm ->
   [Argument] ->
   [IsSourceArg] ->
-  IsDestCall ->
+  IsDestinationCall ->
   App (WT.WeakTerm, WT.WeakType)
-inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDestCall = do
+inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDestinationCall = do
   t' <- resolveType h t
   case t' of
     _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
-      ensureDestMarkAgreement m piKind isDestCall
+      ensureDestinationMarkAgreement m piKind isDestinationCall
       inferCore (CC.fromPiKind piKind) impParams expParams defaultParams cod
     _ :< WT.BoxNoema (_ :< WT.Pi piKind impParams expParams defaultParams cod) -> do
-      ensureDestMarkAgreement m piKind isDestCall
+      ensureDestinationMarkAgreement m piKind isDestinationCall
       inferCore (CC.fromNoeticPiKind piKind) impParams expParams defaultParams cod
     _ -> do
       typeText <- liftIO $ showTypeInMessage h t'
@@ -1008,14 +1008,14 @@ sourceArgumentConvention (_, k, _, slotType) =
     then CC.Source slotType
     else CC.Plain
 
-ensureDestMarkAgreement :: Hint -> PK.PiKind -> IsDestCall -> App ()
-ensureDestMarkAgreement m piKind isDestCall = do
-  let isDestPassing = case piKind of
-        PK.DestPass _ ->
+ensureDestinationMarkAgreement :: Hint -> PK.PiKind -> IsDestinationCall -> App ()
+ensureDestinationMarkAgreement m piKind isDestinationCall = do
+  let isDestinationPassing = case piKind of
+        PK.DestinationPassing _ ->
           True
         _ ->
           False
-  case (isDestPassing, isDestCall) of
+  case (isDestinationPassing, isDestinationCall) of
     (True, False) ->
       raiseError m "This function passes its result through a destination, so its argument list must be introduced with `@`"
     (False, True) ->
@@ -1127,7 +1127,7 @@ checkClause h cursorType answerType decisionCase =
       (consImpBinders'', h') <- inferImpBinder h consImpBinders'
       consBinders' <- inferBinder' h' consBinders
       let arity = Arity.fromInt $ length dataArgs + length consImpBinders + length consBinders
-      let isDestPassing = False
+      let isDestinationPassing = False
       let attr = AttrVG.Attr {..}
       let consImpTypes = map (\(mx, _, x, _) -> mx :< WT.TyVar x) consImpBinders''
       let impArgs = ImpArgs.FullySpecified $ map fst typedDataArgs' ++ consImpTypes
@@ -1336,7 +1336,7 @@ requirePromotable h codeVariant m t =
 requireSizedForDestinationPassingResult :: Handle -> PK.PiKind -> Hint -> WT.WeakType -> App ()
 requireSizedForDestinationPassingResult h piKind m cod =
   case piKind of
-    PK.DestPass _ ->
+    PK.DestinationPassing _ ->
       require h VK.Sized DestinationPassingResult m cod
     _ ->
       return ()

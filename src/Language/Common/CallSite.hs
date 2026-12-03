@@ -1,11 +1,11 @@
 module Language.Common.CallSite
   ( IsSourceArg,
-    IsDestCall,
+    IsDestinationCall,
   )
 where
 
 type IsSourceArg =
   Bool
 
-type IsDestCall =
+type IsDestinationCall =
   Bool

@@ -90,8 +90,8 @@ data Comp
   | UpIntro Value
   | UpElim IsReducible Ident Comp Comp
   | EnumElim [(Int, Value)] Value Comp [(EnumCase, Comp)]
-  | OutputProvide Value Comp Comp -- dest, size, result
-  | OutputRequest Comp Value [Value] -- size, callee, args
+  | DestinationReturn Value Comp Comp -- dest, size, result
+  | DestinationCall Comp Value [Value] -- size, callee, args
   | Primitive Primitive
   | Free Value (Maybe Int) Comp -- pointer, number of bytes to deallocate
   | Unreachable
@@ -150,18 +150,18 @@ renderCompBuilder level comp =
         <> btext "\n"
         <> indent level
         <> btext "}"
-    OutputProvide dest sizeComp result ->
+    DestinationReturn dest sizeComp result ->
       indent level
-        <> btext "output-provide "
+        <> btext "destination-return "
         <> bshow dest
         <> btext " {\n"
         <> renderCompSection (level + 1) "size-comp" sizeComp
         <> renderCompSection (level + 1) "result" result
         <> indent level
         <> btext "}"
-    OutputRequest sizeComp f vs ->
+    DestinationCall sizeComp f vs ->
       indent level
-        <> btext "output-request "
+        <> btext "destination-call "
         <> bshow f
         <> btext "("
         <> bintercalate (map bshow vs)
@@ -361,9 +361,9 @@ isUnreachable comp =
       isUnreachable e1 || isUnreachable e2
     EnumElim _ _ defaultBranch branchList ->
       isUnreachable defaultBranch && all (isUnreachable . snd) branchList
-    OutputProvide _ _ result ->
+    DestinationReturn _ _ result ->
       isUnreachable result
-    OutputRequest {} ->
+    DestinationCall {} ->
       False
     Primitive {} ->
       False
