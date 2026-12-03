@@ -99,10 +99,10 @@ extendType ty =
   case ty of
     () :< TM.Tau ->
       _m :< TM.Tau
-    () :< TM.TVar x ->
-      _m :< TM.TVar x
-    () :< TM.TVarGlobal attr g ->
-      _m :< TM.TVarGlobal attr g
+    () :< TM.TyVar x ->
+      _m :< TM.TyVar x
+    () :< TM.TyVarGlobal attr g ->
+      _m :< TM.TyVarGlobal attr g
     () :< TM.TyApp t args ->
       _m :< TM.TyApp (extendType t) (map extendType args)
     () :< TM.Pi piKind impParams expParams defaultParams cod ->

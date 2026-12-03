@@ -120,9 +120,9 @@ collectTypeDDs typ =
   case typ of
     _ :< TM.Tau ->
       []
-    _ :< TM.TVar {} ->
+    _ :< TM.TyVar {} ->
       []
-    m :< TM.TVarGlobal _ name ->
+    m :< TM.TyVarGlobal _ name ->
       [(m, name)]
     _ :< TM.TyApp t args ->
       concatMap collectTypeDDs (t : args)

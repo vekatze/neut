@@ -10,11 +10,11 @@ eqType (_ :< ty1) (_ :< ty2)
   | WT.Tau <- ty1,
     WT.Tau <- ty2 =
       True
-  | WT.TVar x1 <- ty1,
-    WT.TVar x2 <- ty2 =
+  | WT.TyVar x1 <- ty1,
+    WT.TyVar x2 <- ty2 =
       x1 == x2
-  | WT.TVarGlobal _ dd1 <- ty1,
-    WT.TVarGlobal _ dd2 <- ty2 =
+  | WT.TyVarGlobal _ dd1 <- ty1,
+    WT.TyVarGlobal _ dd2 <- ty2 =
       dd1 == dd2
   | WT.TyApp t1 args1 <- ty1,
     WT.TyApp t2 args2 <- ty2 = do

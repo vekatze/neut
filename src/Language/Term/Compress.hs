@@ -127,10 +127,10 @@ compressType ty =
   case ty of
     _ :< TM.Tau ->
       () :< TM.Tau
-    _ :< TM.TVar x ->
-      () :< TM.TVar x
-    _ :< TM.TVarGlobal attr g ->
-      () :< TM.TVarGlobal attr g
+    _ :< TM.TyVar x ->
+      () :< TM.TyVar x
+    _ :< TM.TyVarGlobal attr g ->
+      () :< TM.TyVarGlobal attr g
     _ :< TM.TyApp t args ->
       () :< TM.TyApp (compressType t) (map compressType args)
     _ :< TM.Pi piKind impParams expParams defaultParams cod ->

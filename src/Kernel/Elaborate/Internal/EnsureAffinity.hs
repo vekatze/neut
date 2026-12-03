@@ -331,9 +331,9 @@ analyzeType h ty =
   case ty of
     _ :< TM.Tau ->
       return []
-    _ :< TM.TVar {} ->
+    _ :< TM.TyVar {} ->
       return []
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return []
     _ :< TM.TyApp t args -> do
       cs0 <- analyzeType h t

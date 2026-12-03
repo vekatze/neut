@@ -513,8 +513,8 @@ interpretTopLevelFuncType m dd arity isConstLike = do
   let isDestPassing = False
   let attr = AttrVG.Attr {..}
   if isConstLike
-    then m :< WT.TyApp (m :< WT.TVarGlobal attr dd) []
-    else m :< WT.TVarGlobal attr dd
+    then m :< WT.TyApp (m :< WT.TyVarGlobal attr dd) []
+    else m :< WT.TyVarGlobal attr dd
 
 ensureRuntimeTermStage :: Hint -> H.Handle -> DD.DefiniteDescription -> App ()
 ensureRuntimeTermStage m h dd = do

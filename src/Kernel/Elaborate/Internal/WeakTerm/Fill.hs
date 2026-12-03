@@ -30,9 +30,9 @@ fillType h holeSubst ty =
   case ty of
     _ :< WT.Tau ->
       return ty
-    _ :< WT.TVar {} ->
+    _ :< WT.TyVar {} ->
       return ty
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       return ty
     m :< WT.TyApp t args -> do
       t' <- fillType h holeSubst t

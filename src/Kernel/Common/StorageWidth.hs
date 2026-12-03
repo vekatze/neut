@@ -39,9 +39,9 @@ resolveWidth h ty =
   case ty of
     _ :< TM.Tau ->
       return CL.WidthPointer
-    _ :< TM.TVar _ ->
+    _ :< TM.TyVar _ ->
       return defaultWidth
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return defaultWidth
     _ :< TM.TyApp inner _ ->
       resolveWidth h inner

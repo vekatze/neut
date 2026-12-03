@@ -87,9 +87,9 @@ chainOfType tenv ty =
   case ty of
     _ :< TM.Tau ->
       []
-    m :< TM.TVar x -> do
+    m :< TM.TyVar x -> do
       chainOfVar tenv m x
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       []
     _ :< TM.TyApp t args ->
       concatMap (chainOfType tenv) (t : args)

@@ -774,9 +774,9 @@ clarifyType h context ty =
   case ty of
     _ :< TM.Tau -> do
       return Sigma.returnImmediateS4
-    _ :< TM.TVar x -> do
+    _ :< TM.TyVar x -> do
       return $ C.UpIntro $ C.VarLocal x
-    _ :< TM.TVarGlobal (AttrVG.Attr {..}) x -> do
+    _ :< TM.TyVarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
       let (globalArity, globalCodType) = getGlobalRefInfo AttrVG.Attr {..}
       return $
@@ -1069,11 +1069,11 @@ staticTypeRep h context ty =
       return Sigma.immediateS4
     _ :< TM.Resource dd resourceID ->
       return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.arityS4 (FCT.Cod BLT.Pointer)
-    m :< TM.TVarGlobal {} ->
+    m :< TM.TyVarGlobal {} ->
       clarifyType h context ty >>= staticClosureOf h m
     _ :< TM.TyApp {} ->
       registerTypeStub h context ty
-    m :< TM.TVar {} ->
+    m :< TM.TyVar {} ->
       raiseCritical m "Found a type variable inside an embedded value"
 
 registerTypeStub :: Handle -> Context -> TM.Type -> App C.Value
@@ -1136,7 +1136,7 @@ getDataCellByteSizeFromType h t =
       return $ DI.shapeByteSize $ DI.cellShape (dataSize h) dataInfo
     _ :< TM.TyApp t' _ ->
       getDataCellByteSizeFromType h t'
-    m :< TM.TVarGlobal _ dataName -> do
+    m :< TM.TyVarGlobal _ dataName -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return $ DI.shapeByteSize $ DI.cellShape (dataSize h) dataInfo
     m :< _ ->
@@ -1235,7 +1235,7 @@ getClauseDataGroup h term =
       liftIO $ OptimizableData.lookup (optDataHandle h) dataName
     _ :< TM.TyApp t _ -> do
       getClauseDataGroup h t
-    _ :< TM.TVarGlobal _ dataName -> do
+    _ :< TM.TyVarGlobal _ dataName -> do
       liftIO $ OptimizableData.lookup (optDataHandle h) dataName
     _ :< TM.PrimType (PT.Int _) -> do
       return $ Just OD.Enum
@@ -1271,7 +1271,7 @@ lookupDataEntryFromType h m t =
       return (dataName, dataInfo)
     _ :< TM.TyApp t' _ ->
       lookupDataEntryFromType h m t'
-    _ :< TM.TVarGlobal _ dataName -> do
+    _ :< TM.TyVarGlobal _ dataName -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return (dataName, dataInfo)
     _ ->

@@ -460,11 +460,11 @@ collectPrintedTypeVars bound ty =
   case ty of
     _ :< WT.Tau ->
       []
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       if isHole x || IntSet.member (Ident.toInt x) bound
         then []
         else [x]
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       []
     _ :< WT.TyApp t args ->
       collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
@@ -498,9 +498,9 @@ collectPrintedHoles ty =
   case ty of
     _ :< WT.Tau ->
       []
-    _ :< WT.TVar _ ->
+    _ :< WT.TyVar _ ->
       []
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       []
     _ :< WT.TyApp t args ->
       collectPrintedHoles t ++ concatMap collectPrintedHoles args
@@ -553,13 +553,13 @@ toTextType' h ty =
   case ty of
     _ :< WT.Tau ->
       "type"
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       showTypeVar h x
-    _ :< WT.TVarGlobal _ x ->
+    _ :< WT.TyVarGlobal _ x ->
       showDD h x
     _ :< WT.TyApp t args -> do
       case t of
-        _ :< WT.TVarGlobal attr _
+        _ :< WT.TyVarGlobal attr _
           | AttrVG.isConstLike attr ->
               toTextType' h t
         _ ->

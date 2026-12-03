@@ -261,7 +261,7 @@ lookupPendingType h m x =
         Subst.TypeValue t ->
           return $ Just t
         Subst.TypeRenaming x' ->
-          return $ Just $ m :< TM.TVar x'
+          return $ Just $ m :< TM.TyVar x'
 
 toTermSubstEntry :: PendingTerm -> Subst.TermEntry
 toTermSubstEntry entry =
@@ -736,14 +736,14 @@ inlineType' h ty = do
   case ty of
     _ :< TM.Tau ->
       return ty
-    m :< TM.TVar x ->
+    m :< TM.TyVar x ->
       fromMaybe ty <$> liftIO (lookupPendingType h m x)
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return ty
     m :< TM.TyApp t args -> do
       t' <- inlineType' h t
       case t' of
-        _ :< TM.TVarGlobal _ dd
+        _ :< TM.TyVarGlobal _ dd
           | Just typeDefInfo <- Map.lookup dd (typeDefMap h),
             TypeDef.TypeDefInfo {TypeDef.typeDefParams = params, TypeDef.typeDefBody = body} <- typeDefInfo,
             length params == length args -> do
@@ -1236,11 +1236,11 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   let (subType, params) = makeParameters templateImpParams templateExpParams templateDefaultParams impArgs expArgs defaultArgs
   liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs))
   detectPossibleInfiniteLoop h
-  let capturedTypeArgs = map (\x -> m :< TM.TVar x) templateCapturedTypeVars
+  let capturedTypeArgs = map (\x -> m :< TM.TyVar x) templateCapturedTypeVars
   (instanceKey, callerTypeVars) <- makeInstanceKey h m (impArgs ++ capturedTypeArgs)
   (instanceTemplate, instanceSubType) <- getInstanceTemplate h mUse subType impArgs template
   instanceName <- findOrCreateInstance h m (CC.isDestPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
-  let typeArgs = map (\x -> m :< TM.TVar x) callerTypeVars
+  let typeArgs = map (\x -> m :< TM.TyVar x) callerTypeVars
   let capturedTerms = map (\(_, _, x, _) -> m :< TM.Var x) templateCapturedVars
   bindParameters h subType Nothing params $ \values _ -> do
     let args = capturedTerms ++ map normalTerm values

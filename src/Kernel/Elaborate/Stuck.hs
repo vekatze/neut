@@ -36,9 +36,9 @@ type Stuck = (EvalBase, EvalCtx)
 asStuckedType :: WT.WeakType -> Maybe Stuck
 asStuckedType term =
   case term of
-    m :< WT.TVar x ->
+    m :< WT.TyVar x ->
       Just (VarLocal x, m :< Base)
-    m :< WT.TVarGlobal _ g ->
+    m :< WT.TyVarGlobal _ g ->
       Just (VarGlobal g, m :< Base)
     m :< WT.TypeHole h es ->
       Just (Hole h es, m :< Base)

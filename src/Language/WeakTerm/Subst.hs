@@ -42,15 +42,15 @@ substType h sub ty =
   case ty of
     _ :< WT.Tau ->
       return ty
-    m :< WT.TVar x ->
+    m :< WT.TyVar x ->
       case IntMap.lookup (Ident.toInt x) sub of
         Just (TypeRenaming x') ->
-          return $ m :< WT.TVar x'
+          return $ m :< WT.TyVar x'
         Just (TypeValue t) ->
           return t
         Nothing ->
           return ty
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       return ty
     m :< WT.TyApp t args -> do
       t' <- substType h sub t

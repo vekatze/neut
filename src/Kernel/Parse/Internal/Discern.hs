@@ -862,7 +862,7 @@ discernType h ty =
           | Just (mDef, name', _, _) <- Map.lookup s (H.typeNameEnv h) -> do
               liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
               liftIO $ Tag.insertLocalVar (H.tagHandle h) m name' mDef
-              return $ m :< WT.TVar name'
+              return $ m :< WT.TyVar name'
         _ -> do
           (dd, (_, gn)) <- resolveTypeName h m name
           interpretGlobalTypeName h m dd gn

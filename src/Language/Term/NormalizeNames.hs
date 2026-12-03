@@ -27,10 +27,10 @@ normalizeType bound (m :< t) = do
   t' <- case t of
     TM.Tau ->
       return TM.Tau
-    TM.TVar x ->
-      TM.TVar <$> lookupName bound x
-    TM.TVarGlobal attr dd ->
-      return $ TM.TVarGlobal attr dd
+    TM.TyVar x ->
+      TM.TyVar <$> lookupName bound x
+    TM.TyVarGlobal attr dd ->
+      return $ TM.TyVarGlobal attr dd
     TM.TyApp t1 args ->
       TM.TyApp <$> normalizeType bound t1 <*> mapM (normalizeType bound) args
     TM.Pi piKind impParams expParams defaultParams cod -> do

@@ -242,7 +242,7 @@ makeWeakCoreType m moduleID sourceLocator baseName arity args = do
   let sgl = SGL.new moduleID sourceLocator
   let typeName = DD.newByGlobalLocator sgl baseName
   let attr = AttrVG.Attr {arity, isConstLike = False, isDestPassing = False}
-  let typeVar = m :< WT.TVarGlobal attr typeName
+  let typeVar = m :< WT.TyVarGlobal attr typeName
   m :< WT.TyApp typeVar args
 
 makeWeakListType :: Hint -> MID.ModuleID -> WT.WeakType -> WT.WeakType
@@ -256,7 +256,7 @@ makeWeakPairType m moduleID leftType rightType =
 makeWeakCodeVariableType :: Hint -> MID.ModuleID -> WT.WeakType
 makeWeakCodeVariableType m moduleID = do
   let codeVariableTypeDD = DD.newByGlobalLocator (SGL.new moduleID SL.codeLocator) BN.codeVariableType
-  m :< WT.TyApp (m :< WT.TVarGlobal AttrVG.constLike codeVariableTypeDD) []
+  m :< WT.TyApp (m :< WT.TyVarGlobal AttrVG.constLike codeVariableTypeDD) []
 
 getMainUnitType :: SK.StmtKindTerm WT.WeakType -> Maybe WT.WeakType
 getMainUnitType stmtKind =
@@ -469,7 +469,7 @@ infer h term =
           typeExpr2' <- inferType h typeExpr2
           let boolSGL = SGL.new moduleID SL.boolLocator
           let boolTypeDD = DD.newByGlobalLocator boolSGL BN.boolType
-          let boolTypeVar = m :< WT.TVarGlobal AttrVG.constLike boolTypeDD
+          let boolTypeVar = m :< WT.TyVarGlobal AttrVG.constLike boolTypeDD
           let boolType = m :< WT.TyApp boolTypeVar []
           return (m :< WT.Magic (M.WeakMagic $ M.EqType moduleID typeExpr1' typeExpr2'), boolType)
         M.ShowType typeExpr -> do
@@ -488,9 +488,9 @@ infer h term =
           let unitTypeDD = DD.newByGlobalLocator unitSGL BN.unitType
           let pairTypeDD = DD.newByGlobalLocator pairSGL BN.pairType
           let binaryTypeAttr = AttrVG.new (Arity.fromInt 2)
-          let eitherTypeVar = m :< WT.TVarGlobal binaryTypeAttr eitherTypeDD
-          let unitTypeVar = m :< WT.TVarGlobal AttrVG.constLike unitTypeDD
-          let pairTypeVar = m :< WT.TVarGlobal binaryTypeAttr pairTypeDD
+          let eitherTypeVar = m :< WT.TyVarGlobal binaryTypeAttr eitherTypeDD
+          let unitTypeVar = m :< WT.TyVarGlobal AttrVG.constLike unitTypeDD
+          let pairTypeVar = m :< WT.TyVarGlobal binaryTypeAttr pairTypeDD
           let runeType = m :< WT.PrimType PT.Rune
           let textType' = m :< WT.PrimType PT.Text
           let pairType = m :< WT.TyApp pairTypeVar [runeType, textType']
@@ -760,13 +760,13 @@ inferTypeWithKind h ty =
   case ty of
     _ :< WT.Tau ->
       return (ty, ty)
-    m :< WT.TVar x
+    m :< WT.TyVar x
       | Just t <- IntMap.lookup (Ident.toInt x) (typeAliases h) ->
           inferTypeWithKind h t
       | otherwise -> do
           _ :< k <- WeakType.lookup (weakTypeHandle h) m x
           return (ty, m :< k)
-    m :< WT.TVarGlobal _ name -> do
+    m :< WT.TyVarGlobal _ name -> do
       ensureAliasApplied h m name
       inferGlobalType h m name ty
     m :< WT.TyApp t args -> do
@@ -823,7 +823,7 @@ inferTypeWithKind h ty =
         Just (_ :< holeTerm, _ :< holeType) -> do
           return (m :< holeTerm, m :< holeType)
         Nothing -> do
-          let holeArgs = map (\(mx, _, x, _) -> mx :< WT.TVar x) (varEnv h)
+          let holeArgs = map (\(mx, _, x, _) -> mx :< WT.TyVar x) (varEnv h)
           let holeTerm = m :< WT.TypeHole holeID holeArgs
           holeType <- liftIO $ WT.createTypeHole (gensymHandle h) m []
           liftIO $ Hole.insert (holeHandle h) rawHoleID holeTerm holeType
@@ -832,7 +832,7 @@ inferTypeWithKind h ty =
 inferTypeAppHead :: Handle -> WT.WeakType -> App (WT.WeakType, WT.WeakType)
 inferTypeAppHead h ty =
   case ty of
-    m :< WT.TVarGlobal _ name ->
+    m :< WT.TyVarGlobal _ name ->
       inferGlobalType h m name ty
     _ ->
       inferTypeWithKind h ty
@@ -1073,7 +1073,7 @@ newTypedHole :: Handle -> Hint -> BoundVarEnv -> IO (WT.WeakType, WT.WeakType)
 newTypedHole h m varEnv = do
   i <- HID.HoleID <$> Gensym.newCount (gensymHandle h)
   j <- HID.HoleID <$> Gensym.newCount (gensymHandle h)
-  let holeArgs = map (\(mx, _, x, _) -> mx :< WT.TVar x) varEnv
+  let holeArgs = map (\(mx, _, x, _) -> mx :< WT.TyVar x) varEnv
   let holeType = m :< WT.TypeHole i holeArgs
   let holeKind = m :< WT.TypeHole j []
   Hole.insert (holeHandle h) (HID.reify i) holeType holeKind
@@ -1129,7 +1129,7 @@ checkClause h cursorType answerType decisionCase =
       let arity = Arity.fromInt $ length dataArgs + length consImpBinders + length consBinders
       let isDestPassing = False
       let attr = AttrVG.Attr {..}
-      let consImpTypes = map (\(mx, _, x, _) -> mx :< WT.TVar x) consImpBinders''
+      let consImpTypes = map (\(mx, _, x, _) -> mx :< WT.TyVar x) consImpBinders''
       let impArgs = ImpArgs.FullySpecified $ map fst typedDataArgs' ++ consImpTypes
       let consVar = m :< WT.VarGlobal attr consDD
       let consApp = m :< WT.PiElim (CCS.AsMarked False []) consVar impArgs [] (DefaultArgs.ByKey [])
@@ -1191,7 +1191,7 @@ reduceWeakTypeWithin h holeSubst budget t = do
               reduceWeakTypeWithin h holeSubst (budget - 1) body'
           | otherwise ->
               raiseError m "Arity mismatch"
-    m :< WT.TyApp (_ :< WT.TVarGlobal _ name) args -> do
+    m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
       mDef <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
       case mDef of
         Just def

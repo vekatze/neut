@@ -149,10 +149,10 @@ weakenType ty =
   case ty of
     m :< TM.Tau ->
       m :< WT.Tau
-    m :< TM.TVar x ->
-      m :< WT.TVar x
-    m :< TM.TVarGlobal g arity ->
-      m :< WT.TVarGlobal g arity
+    m :< TM.TyVar x ->
+      m :< WT.TyVar x
+    m :< TM.TyVarGlobal g arity ->
+      m :< WT.TyVarGlobal g arity
     m :< TM.TyApp t args ->
       m :< WT.TyApp (weakenType t) (map weakenType args)
     m :< TM.Pi piKind impParams expParams defaultParams t -> do

@@ -142,9 +142,9 @@ evaluateInspectType h m moduleID typeExpr = do
       if name == binaryDD
         then returnTypeValueIntValue m moduleID TypeValue.Binary
         else returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ :< TM.TVar _ -> do
+    _ :< TM.TyVar _ -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
-    _ :< TM.TVarGlobal _ _ -> do
+    _ :< TM.TyVarGlobal _ _ -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
     _ :< TM.TyApp {} -> do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
@@ -290,13 +290,13 @@ makeConstructorTypeExpr :: Hint -> MID.ModuleID -> TM.Type
 makeConstructorTypeExpr m moduleID = do
   let constructorSgl = makeConstructorSGL moduleID
   let constructorTypeDD = DD.newByGlobalLocator constructorSgl BN.constructorType
-  m :< TM.TVarGlobal AttrVG.constLike constructorTypeDD
+  m :< TM.TyVarGlobal AttrVG.constLike constructorTypeDD
 
 makeFieldTypeExpr :: Hint -> MID.ModuleID -> TM.Type
 makeFieldTypeExpr m moduleID = do
   let constructorSgl = makeConstructorSGL moduleID
   let fieldTypeDD = DD.newByGlobalLocator constructorSgl BN.fieldType
-  m :< TM.TVarGlobal AttrVG.constLike fieldTypeDD
+  m :< TM.TyVarGlobal AttrVG.constLike fieldTypeDD
 
 constructBoolTerm :: Hint -> MID.ModuleID -> IsConstLike -> TM.Term
 constructBoolTerm hint moduleID value = do
@@ -473,8 +473,8 @@ evaluateTextUncons h m moduleID text = do
       let pairSGL = SGL.new moduleID SL.pairLocator
       let unitTypeDD = DD.newByGlobalLocator unitSGL BN.unitType
       let pairTypeDD = DD.newByGlobalLocator pairSGL BN.pairType
-      let unitTypeVar = m :< TM.TVarGlobal AttrVG.constLike unitTypeDD
-      let pairTypeVar = m :< TM.TVarGlobal (AttrVG.new (Arity.fromInt 2)) pairTypeDD
+      let unitTypeVar = m :< TM.TyVarGlobal AttrVG.constLike unitTypeDD
+      let pairTypeVar = m :< TM.TyVarGlobal (AttrVG.new (Arity.fromInt 2)) pairTypeDD
       let runeType = m :< TM.PrimType PT.Rune
       let textType = m :< TM.PrimType PT.Text
       let pairType = m :< TM.TyApp pairTypeVar [runeType, textType]
@@ -635,7 +635,7 @@ codeVariableTerm m moduleID codeVariant (x, t) = do
 codeVariableType :: Hint -> MID.ModuleID -> TM.Type
 codeVariableType m moduleID = do
   let dataName = DD.newByGlobalLocator (coreSGL moduleID SL.codeLocator) BN.codeVariableType
-  m :< TM.TyApp (m :< TM.TVarGlobal AttrVG.constLike dataName) []
+  m :< TM.TyApp (m :< TM.TyVarGlobal AttrVG.constLike dataName) []
 
 evaluateCompileError :: Handle -> Hint -> TM.Term -> App a
 evaluateCompileError h m msg = do

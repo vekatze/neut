@@ -616,7 +616,7 @@ checkActualityType h dataNameSet m t = do
       if isActual
         then return $ Right ()
         else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `resource-actual`"
-    _ :< TM.TVar x -> do
+    _ :< TM.TyVar x -> do
       isActual <- hasTypeAttr h VK.Actual x
       if isActual
         then return $ Right ()
@@ -822,12 +822,12 @@ resolveMixedOrError h visited m ty =
       return $ Right $ StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
     _ :< TM.Tau ->
       cannotMixFieldType "the type universe"
-    _ :< TM.TVar x -> do
+    _ :< TM.TyVar x -> do
       isSized <- hasTypeAttr h VK.Sized x
       if isSized
         then return $ Right RuntimeSize
         else return $ Left $ undeclaredTypeVarMessage VK.Sized x
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       cannotMixFieldType "a nominal type"
     _ :< TM.TyApp {} ->
       cannotMixFieldType "a nominal type"
@@ -1144,10 +1144,10 @@ elaborateType h ty =
   case ty of
     m :< WT.Tau ->
       return $ m :< TM.Tau
-    m :< WT.TVar x ->
-      return $ m :< TM.TVar x
-    m :< WT.TVarGlobal attr name ->
-      return $ m :< TM.TVarGlobal attr name
+    m :< WT.TyVar x ->
+      return $ m :< TM.TyVar x
+    m :< WT.TyVarGlobal attr name ->
+      return $ m :< TM.TyVarGlobal attr name
     m :< WT.TyApp t args -> do
       t' <- elaborateType h t
       args' <- mapM (elaborateType h) args
@@ -1733,7 +1733,7 @@ reduceWeakTypeWithin h budget t = do
     m :< WT.TypeHole holeID args -> do
       ensureUnfoldingBudget h m budget
       fillHole h m holeID args >>= reduceWeakTypeWithin h (budget - 1)
-    m :< WT.TyApp (_ :< WT.TVarGlobal _ name) args -> do
+    m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
       mDef <- liftIO $ WeakTypeDef.lookup' (weakTypeDefHandle h) name
       case mDef of
         Just def

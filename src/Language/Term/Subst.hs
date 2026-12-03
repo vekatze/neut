@@ -462,20 +462,20 @@ substTy h env ty =
   case ty of
     _ :< TM.Tau ->
       return Kept
-    m :< TM.TVar x ->
+    m :< TM.TyVar x ->
       case IntMap.lookup (Ident.toInt x) (typeEntries env) of
         Just (TypeRenaming x') ->
-          return $ altered $ m :< TM.TVar x'
+          return $ altered $ m :< TM.TyVar x'
         Just (TypeValue t) ->
           return $ altered t
         Nothing ->
           case renamedVariable h (typeRenaming env) x of
             Just x' -> do
               let change = changeOf x'
-              return $ build change $ m :< TM.TVar (valueOr x x')
+              return $ build change $ m :< TM.TyVar (valueOr x x')
             Nothing ->
               return Kept
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return Kept
     m :< TM.TyApp t args -> do
       t' <- substTy h env t

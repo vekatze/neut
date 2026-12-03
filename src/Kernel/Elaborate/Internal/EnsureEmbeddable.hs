@@ -114,7 +114,7 @@ stuckTypeOf h m visited ty0 = do
       return Nothing
     _ :< TM.Resource {} ->
       return Nothing
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return Nothing
     _ :< TM.Pi _ impParams expParams defaultParams cod -> do
       let binderTypes = map (\(_, _, _, t) -> t) $ impParams ++ expParams ++ defaultParams

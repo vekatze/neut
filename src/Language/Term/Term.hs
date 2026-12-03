@@ -44,8 +44,8 @@ type ID = Int
 
 data TypeF a
   = Tau
-  | TVar Ident
-  | TVarGlobal AttrVG.Attr DD.DefiniteDescription
+  | TyVar Ident
+  | TyVarGlobal AttrVG.Attr DD.DefiniteDescription
   | TyApp a [a]
   | Pi PiKind [BinderF a] [BinderF a] [BinderF a] a
   | Data AttrD.Attr DD.DefiniteDescription [a]

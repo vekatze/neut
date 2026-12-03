@@ -60,13 +60,13 @@ makeTypeKey levels (_ :< t) =
   case t of
     TM.Tau ->
       return TauKey
-    TM.TVar x ->
+    TM.TyVar x ->
       case IntMap.lookup (Ident.toInt x) levels of
         Just level ->
           return $ BoundVarKey level
         Nothing ->
           makeFreeVarKey x
-    TM.TVarGlobal _ dd ->
+    TM.TyVarGlobal _ dd ->
       return $ GlobalKey dd
     TM.TyApp t1 args ->
       AppKey <$> makeTypeKey levels t1 <*> mapM (makeTypeKey levels) args

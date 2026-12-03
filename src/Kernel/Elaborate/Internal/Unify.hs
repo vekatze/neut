@@ -118,7 +118,7 @@ collidingNames expected found = do
 collectGlobalDDs :: WT.WeakType -> [DD.DefiniteDescription]
 collectGlobalDDs ty =
   case ty of
-    _ :< WT.TVarGlobal _ dd ->
+    _ :< WT.TyVarGlobal _ dd ->
       [dd]
     _ :< WT.TyApp t args ->
       collectGlobalDDs t ++ concatMap collectGlobalDDs args
@@ -311,7 +311,7 @@ simplifyBinder ::
   IO [(C.Constraint, C.Constraint)]
 simplifyBinder h orig (impParams1, types1) (impParams2, types2) = do
   let impConstraints = zipWith (\(_, _, _, t1) (_, _, _, t2) -> (C.Eq t1 t2, orig)) impParams1 impParams2
-  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TVar x1) impParams1
+  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TyVar x1) impParams1
   let sub = Subst.makeTypeSubst (map getBinderIdent impParams2) typeVars1
   constraints <- forM (zip types1 types2) $ \(t1, t2) -> do
     t2' <- Subst.substType (substHandle h) sub t2
@@ -322,14 +322,14 @@ asAppliedTypeConstructor :: WT.WeakType -> Maybe (WT.WeakType, [WT.WeakType])
 asAppliedTypeConstructor t =
   case t of
     m :< WT.Data _ name args ->
-      Just (m :< WT.TVarGlobal (AttrVG.new (Arity.fromInt (length args))) name, args)
+      Just (m :< WT.TyVarGlobal (AttrVG.new (Arity.fromInt (length args))) name, args)
     _ ->
       Nothing
 
 asIdentType :: WT.WeakType -> Maybe Ident
 asIdentType e =
   case e of
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       return x
     _ ->
       Nothing
