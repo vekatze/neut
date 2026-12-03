@@ -702,7 +702,7 @@ varKindPrefix :: VK.VarKind -> T.Text
 varKindPrefix k =
   T.concat (map (\attr -> VK.reifyAttr attr <> " ") (VK.attrList k))
     <> (if VK.isSource k then "+" else "")
-    <> (if VK.isExp k then "!" else "")
+    <> (if VK.isMarkedCopy k then "!" else "")
 
 showDomParamList' :: Handle -> [BinderF WT.WeakType] -> T.Text
 showDomParamList' h mxts =

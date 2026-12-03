@@ -1260,7 +1260,7 @@ rawTermPattern h = do
       else extendLocatorSuffix headSymbol c
   let k =
         case mBang of
-          Just _ -> VK.exponential
+          Just _ -> VK.markedCopy
           Nothing -> VK.normal
   let c'' = fromMaybe [] mBang ++ c'
   rawTermPatternBasic h m k headSymbol' c''
@@ -1288,7 +1288,7 @@ rawTermPatternRuneIntro m c1 = do
 
 rawTermPatternConsOrVar :: Handle -> Hint -> VK.VarKind -> T.Text -> C -> Parser ((Hint, RP.RawPattern), C)
 rawTermPatternConsOrVar h m k headSymbol c1 = do
-  if VK.isExp k
+  if VK.isMarkedCopy k
     then do
       ensureNotIdentityName m headSymbol
       return ((m, RP.Var k (Bare headSymbol)), c1)
@@ -1565,7 +1565,7 @@ binderOrType h admission = do
   m <- getCurrentHint
   (headSymbol, cHead) <- symbol'
   (nameText, c1) <- extendLocatorSuffix headSymbol cHead
-  let base = withSourceMark isSourceSlot $ maybe VK.normal (const VK.exponential) mBang
+  let base = withSourceMark isSourceSlot $ maybe VK.normal (const VK.markedCopy) mBang
   mColon <- optional ascription
   case mColon of
     Just c2 -> do
@@ -1697,7 +1697,7 @@ binderName h = do
   (x, c) <- symbol
   ensureNotIdentityName m x
   ensureNotNumericName m x
-  let k = maybe VK.normal (const VK.exponential) mBang
+  let k = maybe VK.normal (const VK.markedCopy) mBang
   let c' = fromMaybe [] mBang ++ c
   if x /= "_"
     then return ((m, k, x), c')

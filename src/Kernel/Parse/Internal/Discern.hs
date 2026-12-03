@@ -1599,7 +1599,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
   liftIO $ SymLoc.insert (H.symLocHandle h) name startLoc endLoc
-  let binder = (mx, VK.defined, name, nameType)
+  let binder = (mx, VK.unmarkedCopy, name, nameType)
   liftIO $ Tag.insertBinder (H.tagHandle h) binder
   return $ m :< WT.Let binder fix cont'
 
@@ -1826,7 +1826,7 @@ discernPattern h layer stage (m, pat) = do
         Bare x ->
           case parseNumericLiteral x of
             ParsedNumericLiteral (IntegerLiteral i) -> do
-              when (VK.isExp k) $
+              when (VK.isMarkedCopy k) $
                 raiseError m "Numeric literal cannot be marked with `!`"
               return ((m, PAT.Literal (LI.Int i)), [], [])
             ParsedNumericLiteral (FloatingLiteral _) ->
@@ -1841,7 +1841,7 @@ discernPattern h layer stage (m, pat) = do
                   x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
                   return ((m, PAT.Var k x'), [(x, (m, x', layer, stage))], [])
         _ -> do
-          when (VK.isExp k) $
+          when (VK.isMarkedCopy k) $
             raiseError m "Locator patterns cannot be marked with `!`"
           (dd, (_, gn)) <- resolveName h m name
           case resolveConstructorMaybe dd gn of

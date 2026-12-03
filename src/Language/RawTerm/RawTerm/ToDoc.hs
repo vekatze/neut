@@ -624,7 +624,7 @@ decodeQuoteVarList vs =
 piParamToDoc :: Bool -> RawBinder RawType -> D.Doc
 piParamToDoc anyNamed (m, k, x, c1, c2, t) = do
   let t' = typeToDoc t
-  if isHoleName x && not anyNamed && not (VK.isExp k)
+  if isHoleName x && not anyNamed && not (VK.isMarkedCopy k)
     then attachComment (c1 ++ c2) $ prefixVarKind k t'
     else do
       let nameDoc = if isHoleName x then D.text "_" else D.text x
@@ -672,7 +672,7 @@ prefixUnsafeTypeAttrs k doc = do
 
 prefixVarKind :: VK.VarKind -> D.Doc -> D.Doc
 prefixVarKind k doc = do
-  let named = if VK.isExp k then D.join [D.text "!", doc] else doc
+  let named = if VK.isMarkedCopy k then D.join [D.text "!", doc] else doc
   let marked = if VK.isSource k then D.join [D.text "+", named] else named
   let attrPrefixes = map (\attr -> D.text (VK.reifyAttr attr <> " ")) (VK.attrList k)
   D.join $ attrPrefixes ++ [marked]
@@ -850,7 +850,7 @@ decPiElimMarkedKeyItem kv = do
 
 varKindPrefix :: VK.VarKind -> T.Text
 varKindPrefix k =
-  if VK.isExp k then "!" else ""
+  if VK.isMarkedCopy k then "!" else ""
 
 decPiElimKeyWithRest :: SE.Series (RT.KeyValueArg RawTerm) -> Maybe (Hint, C, C, RawTerm) -> D.Doc
 decPiElimKeyWithRest kvs restArg = do
