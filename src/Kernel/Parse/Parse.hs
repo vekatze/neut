@@ -201,9 +201,9 @@ liftStmtKindTerm _h nsPath stmtKind = do
       SK.DataIntro name' dataParams consImpParams expConsParams discriminant
 
 liftRawCons :: Locator.Handle -> [BN.BaseName] -> RawConsInfo BN.BaseName -> RawConsInfo DD.DefiniteDescription
-liftRawCons h nsPath (RawConsInfo {loc, name, impParams, expParams, endLoc}) = do
+liftRawCons h nsPath (RawConsInfo {hint, name, impParams, expParams, endLoc}) = do
   let name' = Locator.attachCurrentLocatorWithin h nsPath name
-  RawConsInfo {loc, name = name', impParams, expParams, endLoc}
+  RawConsInfo {hint, name = name', impParams, expParams, endLoc}
 
 registerTopLevelNames ::
   Handle ->
@@ -249,7 +249,7 @@ rawParamKeyEntries stmt = do
     PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist}) -> do
       let name = fst $ RT.name geist
       let isConstLike = RT.isConstLike geist
-      let m = RT.loc geist
+      let m = RT.hint geist
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
           let expKeys = map (\(_, _, x, _, _, _) -> x) expConsParams
@@ -283,7 +283,7 @@ rawParamKeyEntries stmt = do
           then do
             let name = fst $ RT.name geist
             let isConstLike = RT.isConstLike geist
-            let m = RT.loc geist
+            let m = RT.hint geist
             let RT.GeistKeys {geistImpKeys = impKeys, geistExpKeys = expKeys, geistDefaultKeys = defaultKeys} = RT.getGeistKeys geist
             [ ParamKey.Entry
                 { entryHint = m,

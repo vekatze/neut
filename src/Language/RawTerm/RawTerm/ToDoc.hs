@@ -837,7 +837,7 @@ decPiElimMarkedKeyItem :: RT.KeyValueArg RawTerm -> (Key, C, Rhymed, RawTerm)
 decPiElimMarkedKeyItem kv = do
   let (e, isSourceArg) = RT.kvValue kv
   let (kText, c, rhymed, e') =
-        decPiElimKeyItem (RT.kvLoc kv, RT.kvKey kv, RT.kvKeyComment kv, RT.kvValueComment kv, e)
+        decPiElimKeyItem (RT.kvHint kv, RT.kvKey kv, RT.kvKeyComment kv, RT.kvValueComment kv, e)
   let kText' = if isSourceArg then "~" <> kText else kText
   case RT.kvPrevValue kv of
     Nothing ->
@@ -860,7 +860,7 @@ decPiElimKeyWithRest kvs restArg = do
         Just (m, c1, c2, e) ->
           [ ( c1,
               RT.KeyValueArg
-                { RT.kvLoc = m,
+                { RT.kvHint = m,
                   RT.kvKey = "..",
                   RT.kvKeyComment = [],
                   RT.kvValueComment = c2,

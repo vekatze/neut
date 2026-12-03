@@ -104,10 +104,10 @@ registerGeist h tag RT.RawGeist {..} = do
   let defaultParams' = map fst $ SE.extract $ fst defaultParams
   let arity = Arity.fromInt $ length impParams' + length defaultParams' + length expParams'
   let name' = fst name
-  ensureGeistFreshness h loc name'
-  ensureDefFreshness h loc name' (Just tag) isConstLike
-  liftIO $ insertToGeistMap h name' loc isConstLike
-  liftIO $ insertToNameMap h name' loc (Just tag) $ do
+  ensureGeistFreshness h hint name'
+  ensureDefFreshness h hint name' (Just tag) isConstLike
+  liftIO $ insertToGeistMap h name' hint isConstLike
+  liftIO $ insertToNameMap h name' hint (Just tag) $ do
     if isTermTag tag
       then tagToGlobalName tag arity isConstLike isDestPassing
       else GN.TopLevelFuncType arity isConstLike False
@@ -266,7 +266,7 @@ getGlobalNamesFromDefTerm stmtKind geist = do
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
   let isDestPassing = RT.isDestPassing geist
-  let m = RT.loc geist
+  let m = RT.hint geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   case SK.toNominalTag stmtKind of
     Just tag -> do
@@ -285,7 +285,7 @@ getGlobalNamesFromDefType stmtKind geist = do
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
-  let m = RT.loc geist
+  let m = RT.hint geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   let mTag = stmtKindTypeToNominalTag stmtKind
   case stmtKind of

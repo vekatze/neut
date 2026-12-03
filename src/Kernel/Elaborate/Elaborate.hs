@@ -431,7 +431,7 @@ elaborateGeist h (G.Geist {..}) = do
 
 elaborateTropeEntry :: Handle -> DD.DefiniteDescription -> WeakTropeEntry -> App (TropeEntry, [L.Log])
 elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
-  let m = weakTropeEntryLoc
+  let m = weakTropeEntryHint
   targetArgs <- mapM (elaborateType h) weakTropeEntryTargetArgs
   expParams <- mapM (elaborateWeakBinder h) weakTropeEntryExpParams
   defaultParams <- mapM (elaborateWeakBinder h) weakTropeEntryDefaultParams
@@ -440,7 +440,7 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
   remarks <- checkAffinity h $ makeFunctionTerm m [] (expParams ++ defaultParams) [] codType body
   let tropeEntry =
         TropeEntry
-          { tropeEntryLoc = SavedHint m,
+          { tropeEntryHint = SavedHint m,
             tropeEntryTargetName = weakTropeEntryTarget,
             tropeEntryTargetArgs = targetArgs,
             tropeEntryExpParams = expParams,

@@ -70,7 +70,7 @@ import Language.Term.TypeKey (makeClosedTypeKey, makeTypeKeys)
 import Logger.Hint
 
 new :: Env.Env -> Hint -> Bool -> IO Handle
-new env location traceEnabled = do
+new env rootHint traceEnabled = do
   let Env.Env {..} = env
   let substHandle = Subst.new gensymHandle
   let definitions = Definitions {dmap, declaredExpandedSet}
@@ -385,10 +385,10 @@ enterInstanceBody h =
 
 detectPossibleInfiniteLoop :: Handle -> App ()
 detectPossibleInfiniteLoop h = do
-  let Handle {reductionLimit, currentStepRef, location} = h
+  let Handle {reductionLimit, currentStepRef, rootHint} = h
   currentStep <- liftIO $ readIORef currentStepRef
   when (reductionLimit < currentStep) $ do
-    raiseError location $ "Exceeded the reduction limit of " <> T.pack (show reductionLimit)
+    raiseError rootHint $ "Exceeded the reduction limit of " <> T.pack (show reductionLimit)
 
 inline' :: Handle -> TM.Term -> App TM.Term
 inline' h e =
@@ -1151,7 +1151,7 @@ isEntryFor targetName targetArgs tropeEntry = do
 
 retargetTag :: Handle -> Hint -> Stmt.TropeEntry -> App ()
 retargetTag h mUse activeTropeEntry = do
-  let SavedHint mDef = Stmt.tropeEntryLoc activeTropeEntry
+  let SavedHint mDef = Stmt.tropeEntryHint activeTropeEntry
   liftIO $ Tag.retarget (tagHandle h) mUse mDef
 
 activateTropes :: Handle -> Hint -> [DD.DefiniteDescription] -> App [Stmt.TropeEntry]

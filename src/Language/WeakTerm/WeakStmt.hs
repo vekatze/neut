@@ -67,7 +67,7 @@ data WeakStmt
   | WeakStmtNamespace Hint DD.DefiniteDescription
 
 data WeakTropeEntry = WeakTropeEntry
-  { weakTropeEntryLoc :: Hint,
+  { weakTropeEntryHint :: Hint,
     weakTropeEntryTarget :: DD.DefiniteDescription,
     weakTropeEntryTargetArgs :: [WT.WeakType],
     weakTropeEntryExpParams :: [BinderF WT.WeakType],

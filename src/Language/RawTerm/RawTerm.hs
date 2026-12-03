@@ -114,7 +114,7 @@ type RawTerm = Cofree RawTermF Hint
 type MarkedArg a = (a, IsSourceArg)
 
 data PrevValue = PrevValue
-  { prevValueLoc :: Hint,
+  { prevValueHint :: Hint,
     prevValueKind :: VarKind,
     prevValueName :: RawIdent,
     prevValueKeywordComment :: C,
@@ -122,7 +122,7 @@ data PrevValue = PrevValue
   }
 
 data KeyValueArg a = KeyValueArg
-  { kvLoc :: Hint,
+  { kvHint :: Hint,
     kvKey :: Key,
     kvKeyComment :: C,
     kvValueComment :: C,
@@ -214,7 +214,7 @@ extractFromKeywordClause ((_, (cond, _)), (_, (body, _))) =
   (cond, body)
 
 data RawGeistF v a = RawGeist
-  { loc :: Hint,
+  { hint :: Hint,
     name :: (a, C),
     isConstLike :: IsConstLike,
     isDestPassing :: IsDestPassing,
@@ -315,7 +315,7 @@ lam loc m varList codType e =
       ( RawDef
           { geist =
               RawGeist
-                { loc = m,
+                { hint = m,
                   name = (Nothing, []),
                   isConstLike = False,
                   isDestPassing = False,

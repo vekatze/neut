@@ -242,7 +242,7 @@ getTermDefKind isInNamespace kind def = do
     then return kind
     else do
       let geist = RT.geist def
-      let m = RT.loc geist
+      let m = RT.hint geist
       case kind of
         SK.Define
           | RT.isDestPassing geist ->
@@ -348,7 +348,7 @@ parseNominalData h = do
   let isConstLike = maybe True (const False) paramsOrNone
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (name, c1),
             isConstLike = isConstLike,
             isDestPassing = False,
@@ -368,13 +368,13 @@ parseDataParams h = do
 
 parseDefineDataClause :: Handle -> Parser (RawConsInfo BN.BaseName, C)
 parseDefineDataClause h = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name, c1) <- baseName
   unless (isConsName (BN.reify name)) $ do
-    lift $ raiseError loc "The name of a constructor must be capitalized"
+    lift $ raiseError m "The name of a constructor must be capitalized"
   (impParams, cImpArgs) <- parseImplicitParams h
   (expParams, endLoc, c2) <- parseConsParams h
-  return (RawConsInfo {loc, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
+  return (RawConsInfo {hint = m, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
 
 parseConsParams :: Handle -> Parser (Maybe (SE.Series (FieldHint, RawBinder RT.RawType)), Loc, C)
 parseConsParams h = do

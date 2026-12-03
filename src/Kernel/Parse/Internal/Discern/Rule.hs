@@ -29,7 +29,7 @@ makeDef m name e t loc = do
         RT.RawDef
           { geist =
               RT.RawGeist
-                { loc = m',
+                { hint = m',
                   name = (name, []),
                   isConstLike = False,
                   isDestPassing = False,

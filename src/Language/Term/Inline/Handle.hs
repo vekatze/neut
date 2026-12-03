@@ -124,7 +124,7 @@ data Handle = Handle
     optDataHandle :: OptimizableData.Handle,
     reductionLimit :: Int,
     currentStepRef :: IORef Int,
-    location :: Hint,
+    rootHint :: Hint,
     instanceTable :: IORef InstanceTable,
     pendingInstanceDefs :: IORef [Stmt.Stmt],
     instanceOwner :: SGL.StrictGlobalLocator,

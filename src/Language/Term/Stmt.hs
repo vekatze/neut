@@ -31,7 +31,7 @@ import Logger.Hint
 type ConsInfo = (DD.DefiniteDescription, [BinderF TM.Type], D.Discriminant)
 
 data TropeEntryF t a = TropeEntry
-  { tropeEntryLoc :: SavedHint,
+  { tropeEntryHint :: SavedHint,
     tropeEntryTargetName :: DD.DefiniteDescription,
     tropeEntryTargetArgs :: [t],
     tropeEntryExpParams :: [BinderF t],

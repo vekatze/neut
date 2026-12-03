@@ -396,7 +396,7 @@ rawTermLambda h = do
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (Nothing, []),
             isConstLike = False,
             isDestPassing,
@@ -454,7 +454,7 @@ markedKeyValueCont h m key c1 isSourceArg = do
   mPrevValue <- optional $ prevValueBinder h
   let base =
         RT.KeyValueArg
-          { RT.kvLoc = m,
+          { RT.kvHint = m,
             RT.kvKey = key,
             RT.kvKeyComment = c1,
             RT.kvValueComment = [],
@@ -477,7 +477,7 @@ prevValueBinder h = do
   ((mx, k, x), cx) <- binderName h
   return $
     RT.PrevValue
-      { RT.prevValueLoc = mx,
+      { RT.prevValueHint = mx,
         RT.prevValueKind = k,
         RT.prevValueName = x,
         RT.prevValueKeywordComment = cAs,
@@ -492,7 +492,7 @@ extractRestArg fieldSeries = do
   when (isNothing restArg) $
     forM_ (SE.extract fields) $ \field ->
       forM_ (RT.kvPrevValue field) $ \prevValue ->
-        raiseError (RT.prevValueLoc prevValue) $
+        raiseError (RT.prevValueHint prevValue) $
           "`as` names the previous value of a field, so it can only be used in a record update"
   return result
 
@@ -508,12 +508,12 @@ extractRestArg' fieldSeries elems acc restArg = do
       return (fieldSeries {SE.elems = reverse acc}, restArg)
     (c, field) : rest
       | RT.kvKey field == ".." -> do
-          let m = RT.kvLoc field
+          let m = RT.kvHint field
           let restComment = RT.kvKeyComment field ++ RT.kvValueComment field
           when (snd (RT.kvValue field)) $
             raiseError m "The pseudo-field `..` names no parameter, so it cannot be marked with `~`"
           forM_ (RT.kvPrevValue field) $ \prevValue ->
-            raiseError (RT.prevValueLoc prevValue) $
+            raiseError (RT.prevValueHint prevValue) $
               "The pseudo-field `..` names no field, so it cannot be given a previous value"
           case restArg of
             Just (_, _, _, _) ->
@@ -744,7 +744,7 @@ parseGeistWith ::
   Parser (a, C) ->
   Parser (RT.RawGeistF v a, C)
 parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   name <- nameParser
   impParams <- impParamsParser
   let isConstLike = False
@@ -752,11 +752,11 @@ parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
   defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
-  return (RT.RawGeist {loc, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
+  return (RT.RawGeist {hint = m, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
 parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
   (isConstLike, expParams@(expSeries, _)) <- do
@@ -767,12 +767,12 @@ parseAliasGeist h nameParser = do
         return (True, (SE.emptySeries (Just SE.Paren) SE.Comma, []))
       ]
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries
-  m <- getCurrentHint
-  let cod = m :< RT.Tau
+  mCod <- getCurrentHint
+  let cod = mCod :< RT.Tau
   let isDestPassing = False
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
           isDestPassing,
@@ -786,14 +786,14 @@ parseAliasGeist h nameParser = do
 
 parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseResourceGeist nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   let isConstLike = True
   let isDestPassing = False
-  let cod = loc :< RT.Tau
+  let cod = m :< RT.Tau
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
           isDestPassing,
@@ -822,7 +822,7 @@ parseConstantDef h nameParser = do
 
 parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseConstantGeist h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams)
@@ -832,7 +832,7 @@ parseConstantGeist h nameParser = do
   let isDestPassing = False
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
           isDestPassing,

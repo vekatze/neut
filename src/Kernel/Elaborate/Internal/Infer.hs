@@ -139,7 +139,7 @@ inferStmt h stmt =
 
 inferTropeEntry :: Handle -> WeakTropeEntry -> App WeakTropeEntry
 inferTropeEntry h tropeEntry = do
-  let m = weakTropeEntryLoc tropeEntry
+  let m = weakTropeEntryHint tropeEntry
   targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakTropeEntryTargetArgs tropeEntry
   let targetArgs' = map fst targetArgsWithKinds
   targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTarget tropeEntry)
@@ -181,8 +181,8 @@ inferGeist h (G.Geist {..}) = do
   defaultParams' <- inferBinder' h' defaultParams
   cod' <- inferType h' cod
   let kind = PK.makeFunctionKind isConstLike isDestPassing
-  requireSizedForDestination h kind loc cod'
-  liftIO $ insertType h' name $ loc :< WT.Pi kind impParams' expParams' defaultParams' cod'
+  requireSizedForDestination h kind hint cod'
+  liftIO $ insertType h' name $ hint :< WT.Pi kind impParams' expParams' defaultParams' cod'
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
 insertType :: Handle -> DD.DefiniteDescription -> WT.WeakType -> IO ()

@@ -33,7 +33,7 @@ defineData m dataName dataParamsOrNone consInfoList loc = do
   let dataType = constructDataType m dataName isConstLike dataParams
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (dataName, []),
             isConstLike = isConstLike,
             isDestPassing = False,
@@ -71,7 +71,7 @@ modifyConsInfo d consInfoList =
       []
     consInfo : rest -> do
       let expParamsExtracted = maybe [] SE.extract (expParams consInfo)
-      ( SavedHint (loc consInfo),
+      ( SavedHint (hint consInfo),
         DI.ConsInfo
           { DI.consName = name consInfo,
             DI.isConstLike = isConstLikeConsInfo consInfo,
@@ -102,7 +102,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
       let consImpArgs' = map identPlusToVar consImpParams
       let expConsParams = map snd $ maybe [] SE.extract (expParams consInfo)
       let expConsArgs' = map adjustExpConsParam expConsParams
-      let m = loc consInfo
+      let m = hint consInfo
       let attr = AttrDI.Attr {dataName, discriminant, isConstLike = isConstLikeConsInfo consInfo}
       let consType =
             if isConstLikeConsInfo consInfo
@@ -123,7 +123,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
               ( RT.RawDef
                   { geist =
                       RT.RawGeist
-                        { loc = loc consInfo,
+                        { hint = hint consInfo,
                           name = (name consInfo, []),
                           isConstLike = isConstLikeConsInfo consInfo,
                           isDestPassing = False,

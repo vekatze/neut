@@ -70,9 +70,9 @@ weakenStmt stmt = do
 
 weakenTropeEntry :: TropeEntry -> WeakTropeEntry
 weakenTropeEntry tropeEntry = do
-  let SavedHint m = tropeEntryLoc tropeEntry
+  let SavedHint m = tropeEntryHint tropeEntry
   WeakTropeEntry
-    { weakTropeEntryLoc = m,
+    { weakTropeEntryHint = m,
       weakTropeEntryTarget = tropeEntryTargetName tropeEntry,
       weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
       weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,

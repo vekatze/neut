@@ -52,7 +52,7 @@ type RawProgram =
   BaseRawProgram BN.BaseName
 
 data RawConsInfo a = RawConsInfo
-  { loc :: Hint,
+  { hint :: Hint,
     name :: a,
     impParams :: SE.Series (RawBinder RT.RawType),
     expParams :: Maybe (SE.Series (FieldHint, RawBinder RT.RawType)),

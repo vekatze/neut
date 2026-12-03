@@ -7,7 +7,7 @@ import Language.Common.IsDestPassing
 import Logger.Hint
 
 data Geist t = Geist
-  { loc :: Hint,
+  { hint :: Hint,
     name :: DD.DefiniteDescription,
     isConstLike :: IsConstLike,
     isDestPassing :: IsDestPassing,

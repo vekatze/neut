@@ -130,7 +130,7 @@ discernStmt h stmt = do
       let defaultParams = SE.extract $ fst $ RT.defaultParams geist
       let expParams = RT.extractParams $ RT.expParams geist
       let (_, codType) = RT.cod geist
-      let m = RT.loc geist
+      let m = RT.hint geist
       let isConstLike = RT.isConstLike geist
       let isDestPassing = RT.isDestPassing geist
       (impParams', hImp) <- discernTypeBinder h' impParams endLoc
@@ -153,7 +153,7 @@ discernStmt h stmt = do
       let defaultParams = SE.extract $ fst $ RT.defaultParams typeGeist
       let expParams = RT.extractParams $ RT.expParams typeGeist
       let (_, codType) = RT.cod typeGeist
-      let m = RT.loc typeGeist
+      let m = RT.hint typeGeist
       let functionName = fst $ RT.name typeGeist
       let isConstLike = RT.isConstLike typeGeist
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
@@ -225,8 +225,8 @@ discernStmt h stmt = do
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
 discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
-  let RT.RawGeist {loc, name = ((target, (rawTargetArgs, _)), _), isDestPassing} = geist
-  targetName <- resolveTropeEntryTargetName h loc target
+  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestPassing} = geist
+  targetName <- resolveTropeEntryTargetName h m target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
   (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
   (defaultParams, h'') <- discernBinder h' (map fst $ SE.extract $ fst $ RT.defaultParams geist) endLoc
@@ -234,7 +234,7 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
   body <- discern h'' rawBody
   return
     WeakTropeEntry
-      { weakTropeEntryLoc = loc,
+      { weakTropeEntryHint = m,
         weakTropeEntryTarget = targetName,
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
@@ -264,13 +264,13 @@ discernGeist h endLoc geist = do
   forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
     liftIO $ Unused.deleteVariable (H.unusedHandle h) x
   cod' <- discernType h''' $ snd $ RT.cod geist
-  let m = RT.loc geist
+  let m = RT.hint geist
   let dd = fst $ RT.name geist
   let kind = if RT.isConstLike geist then Constant else Function
   liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = hintLocation m, dd = dd, kind = kind}
   return $
     G.Geist
-      { loc = m,
+      { hint = m,
         name = dd,
         isConstLike = RT.isConstLike geist,
         isDestPassing = RT.isDestPassing geist,
@@ -475,7 +475,7 @@ discern h term =
     m :< RT.PiElimMetaByKey name _ mImpArgs _ kvs -> do
       let quote (mx, k, c1, c2, e@(me :< _)) =
             RT.KeyValueArg
-              { RT.kvLoc = mx,
+              { RT.kvHint = mx,
                 RT.kvKey = k,
                 RT.kvKeyComment = c1,
                 RT.kvValueComment = c2,
@@ -1372,7 +1372,7 @@ discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
   forM_ (SE.extract kvs) $ \kv -> do
     let k = RT.kvKey kv
     when (k `elem` defaultKeys && snd (RT.kvValue kv)) $ do
-      raiseError (RT.kvLoc kv) $
+      raiseError (RT.kvHint kv) $
         "The field `" <> k <> "` is a parameter with a default value, so it cannot be marked with `~`"
   vs' <- forM vs $ \(v, isSourceArg) -> do
     v' <- discern h v
@@ -1459,12 +1459,12 @@ prevValuePatternItem sourceFlagOf kv = do
   prevValue <- RT.kvPrevValue kv
   let key = RT.kvKey kv
   let pat = RP.Var (RT.prevValueKind prevValue) (Bare (RT.prevValueName prevValue))
-  return (key, (RT.prevValueLoc prevValue, [], (pat, sourceFlagOf key)))
+  return (key, (RT.prevValueHint prevValue, [], (pat, sourceFlagOf key)))
 
 plainKeyValueArg :: Hint -> Key -> RT.RawTerm -> IsSourceArg -> RT.KeyValueArg RT.RawTerm
 plainKeyValueArg m key value isSourceArg =
   RT.KeyValueArg
-    { RT.kvLoc = m,
+    { RT.kvHint = m,
       RT.kvKey = key,
       RT.kvKeyComment = [],
       RT.kvValueComment = [],
@@ -1577,7 +1577,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  let mx = RT.loc geist
+  let mx = RT.hint geist
   let (x, _) = RT.name geist
   (impParams', h') <- discernTypeBinder h impParams bodyEndLoc
   (expParams', h'') <- discernBinder h' expParams bodyEndLoc
