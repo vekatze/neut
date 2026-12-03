@@ -1210,7 +1210,7 @@ reduceWeakTypeWithin h holeSubst budget t = do
 
 lookupForeignFunction :: Handle -> Hint -> EN.ExternalName -> App ([WT.WeakType], FCT.ForeignCodType WT.WeakType)
 lookupForeignFunction h m name = do
-  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.Ext name)
+  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.External name)
   case sig of
     F.Function domList cod ->
       return (domList, cod)
@@ -1219,7 +1219,7 @@ lookupForeignFunction h m name = do
 
 lookupForeignVariable :: Handle -> Hint -> EN.ExternalName -> App WT.WeakType
 lookupForeignVariable h m name = do
-  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.Ext name)
+  sig <- WeakDecl.lookup (weakDeclHandle h) m (DN.External name)
   case sig of
     F.Variable t ->
       return t

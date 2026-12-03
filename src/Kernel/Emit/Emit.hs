@@ -309,9 +309,9 @@ declToBuilder h (name, (dom, cod, variadicity)) = do
   let codType = FCT.fromForeignCodType cod
   let isInternal =
         case name of
-          DN.In {} ->
+          DN.Internal {} ->
             True
-          DN.Ext {} ->
+          DN.External {} ->
             False
   let maybeKind = allocatorKindOf h name dom cod
   let callConvAttributes = if isInternal then ["fastcc"] else []
@@ -332,7 +332,7 @@ declToBuilder h (name, (dom, cod, variadicity)) = do
 wasmImportAttributes :: P.PlatformName -> DN.DeclarationName -> [Builder]
 wasmImportAttributes platformName name =
   case (platformName, name) of
-    (P.Wasm32Wasip1Web, DN.Ext (EN.ExternalName extName))
+    (P.Wasm32Wasip1Web, DN.External (EN.ExternalName extName))
       | not ("llvm." `T.isPrefixOf` extName) -> do
           let name' = TE.encodeUtf8Builder extName
           ["\"wasm-import-module\"=\"env\" \"wasm-import-name\"=\"" <> name' <> "\""]
@@ -366,7 +366,7 @@ allocatorKindOf h name dom cod = do
   let dataSize = Platform.getDataSize $ Global.platformHandle $ globalHandle h
   let foreignList = allocatorForeignList dataSize (allocatorSpec $ allocator h)
   let matches (kind, F.Foreign _ allocatorName allocatorSig) =
-        if DN.Ext allocatorName == name && allocatorSig == F.Function dom cod
+        if DN.External allocatorName == name && allocatorSig == F.Function dom cod
           then Just kind
           else Nothing
   listToMaybe $ mapMaybe matches foreignList

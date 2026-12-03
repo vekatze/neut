@@ -698,7 +698,7 @@ makeWeakRegistration stmt = do
     WeakStmtRule {} ->
       mempty
     WeakStmtForeign foreignList ->
-      mempty {foreignEntries = map (\(F.Foreign _ externalName sig) -> (DN.Ext externalName, sig)) foreignList}
+      mempty {foreignEntries = map (\(F.Foreign _ externalName sig) -> (DN.External externalName, sig)) foreignList}
     WeakStmtExpose {} ->
       mempty
     WeakStmtNamespace {} ->

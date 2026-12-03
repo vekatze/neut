@@ -130,7 +130,7 @@ makeBaseDeclEnv dataSize spec = do
   Map.fromList $ flip mapMaybe (allocatorForeignList dataSize spec) $ \(_, F.Foreign _ name sig) -> do
     case sig of
       F.Function domList cod ->
-        Just (DN.Ext name, (domList, cod, DN.Fixed))
+        Just (DN.External name, (domList, cod, DN.Fixed))
       F.Variable _ ->
         Nothing
 
@@ -139,7 +139,7 @@ lower h stmtList auxStmtList = do
   let auxNameSet = S.fromList $ mapMaybe C.getCompStmtName auxStmtList
   liftIO $ registerInternalNames h (stmtList ++ auxStmtList)
   liftIO $ forM DD.baseTypes $ \dd ->
-    insDeclEnv h (DN.In dd) Arity.arityS4 (FCT.Cod BLT.Pointer)
+    insDeclEnv h (DN.Internal dd) Arity.arityS4 (FCT.Cod BLT.Pointer)
   stmtDefList <- catMaybes <$> mapM (lowerStmt h) stmtList
   auxDefList <- lowerAuxStmtList h auxNameSet auxStmtList
   LC.LowCodeNormal <$> liftIO (summarize h (stmtDefList ++ auxDefList))
@@ -148,7 +148,7 @@ lowerEntryPoint :: Handle -> MainTarget -> [C.CompStmt] -> App LC.LowCode
 lowerEntryPoint h target stmtList = do
   liftIO $ registerInternalNames h stmtList
   mainDD <- Env.getMainDefiniteDescriptionByTarget (envHandle h) target
-  liftIO $ insDeclEnv h (DN.In mainDD) mainEntryArity (FCT.Cod BLT.slot)
+  liftIO $ insDeclEnv h (DN.Internal mainDD) mainEntryArity (FCT.Cod BLT.slot)
   mainDef <- liftIO $ constructMainTerm h mainDD
   stmtList' <- catMaybes <$> mapM (lowerStmt h) stmtList
   LC.LowCodeMain mainDef <$> liftIO (summarize h stmtList')
@@ -237,7 +237,7 @@ registerInternalNames h stmtList =
         forM_ foreignList $ \(F.Foreign _ name sig) -> do
           case sig of
             F.Function domList cod ->
-              insDeclEnv' h (DN.Ext name) domList cod
+              insDeclEnv' h (DN.External name) domList cod
             F.Variable t ->
               modifyIORef' (globalEnv h) $ Map.insert name t
       C.Expose {} ->
@@ -601,11 +601,11 @@ lowerCompPrimitive h codeOp k =
         LM.External domList cod name fixedArgs varArgAndTypeList -> do
           if null varArgAndTypeList
             then do
-              alreadyRegistered <- liftIO $ member h (DN.Ext name)
+              alreadyRegistered <- liftIO $ member h (DN.External name)
               unless alreadyRegistered $ do
-                liftIO $ insDeclEnv' h (DN.Ext name) domList cod
+                liftIO $ insDeclEnv' h (DN.External name) domList cod
             else do
-              liftIO $ insDeclEnvVariadic h (DN.Ext name) domList cod
+              liftIO $ insDeclEnvVariadic h (DN.External name) domList cod
           let (varArgs, varTypes) = unzip varArgAndTypeList
           let argCaster = map LT.fromBaseLowType $ domList ++ varTypes
           let suffix = if null varArgs then [] else [LT.VarArgs]
@@ -840,7 +840,7 @@ insDeclEnv h k arity cod = do
 
 insDeclEnvForGlobalFunc :: Handle -> DD.DefiniteDescription -> Arity.Arity -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
 insDeclEnvForGlobalFunc h globalName arity _ =
-  insDeclEnv' h (DN.In globalName) (BLT.toSlotSeq arity) (FCT.Cod BLT.slot)
+  insDeclEnv' h (DN.Internal globalName) (BLT.toSlotSeq arity) (FCT.Cod BLT.slot)
 
 insDeclEnv' :: Handle -> DN.DeclarationName -> [BLT.BaseLowType] -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
 insDeclEnv' h k domList cod = do
