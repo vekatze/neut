@@ -5,7 +5,7 @@ module Language.WeakTerm.WeakTerm
     WeakTypeF (..),
     WeakForeign,
     intType,
-    metaOfType,
+    getTypeHint,
     fromLetSeq,
     fromBaseLowType,
   )
@@ -86,8 +86,8 @@ intType :: Hint -> WeakType
 intType m =
   m :< PrimType (PT.Int slotIntSize)
 
-metaOfType :: WeakType -> Hint
-metaOfType (m :< _) =
+getTypeHint :: WeakType -> Hint
+getTypeHint (m :< _) =
   m
 
 fromLetSeq :: [(BinderF WeakType, WeakTerm)] -> WeakTerm -> WeakTerm

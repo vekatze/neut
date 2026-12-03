@@ -751,7 +751,7 @@ elaborateArgument h paramType arg =
 inferType :: Handle -> WT.WeakType -> App WT.WeakType
 inferType h ty = do
   (ty', kind) <- inferTypeWithKind h ty
-  let tau = WT.metaOfType ty :< WT.Tau
+  let tau = WT.getTypeHint ty :< WT.Tau
   liftIO $ Constraint.insert (constraintHandle h) tau kind
   return ty'
 

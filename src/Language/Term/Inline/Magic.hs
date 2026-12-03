@@ -648,18 +648,18 @@ evaluateCompileError h m msg = do
 evaluateGetOriginFileName :: Handle -> Hint -> App TM.Term
 evaluateGetOriginFileName h m = do
   origin <- liftIO $ getOriginHint h m
-  return $ m :< TM.Prim (PV.Text (T.pack $ metaFileName origin))
+  return $ m :< TM.Prim (PV.Text (T.pack $ hintFilePath origin))
 
 evaluateGetOriginLine :: Handle -> Hint -> App TM.Term
 evaluateGetOriginLine h m = do
   origin <- liftIO $ getOriginHint h m
-  let (line, _) = metaLocation origin
+  let (line, _) = hintLocation origin
   return $ constructIntTerm m line
 
 evaluateGetOriginColumn :: Handle -> Hint -> App TM.Term
 evaluateGetOriginColumn h m = do
   origin <- liftIO $ getOriginHint h m
-  let (_, column) = metaLocation origin
+  let (_, column) = hintLocation origin
   return $ constructIntTerm m column
 
 getOriginHint :: Handle -> Hint -> IO Hint

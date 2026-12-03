@@ -25,7 +25,7 @@ describeTypeVars h naming = do
     binderHintOrNone <- WeakType.lookupBinderHint (weakTypeHandle h) x
     case binderHintOrNone of
       Just m
-        | not (null (metaFileName m)) ->
+        | not (null (hintFilePath m)) ->
             return $ Just $ "  " <> name <> " is bound at " <> showFilePosRelative moduleDir m
       _ ->
         return Nothing

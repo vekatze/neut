@@ -48,8 +48,8 @@ _findDefinition params locationTree = do
   let line = fromEnum (params ^. J.position . J.line) + 1
   let col = fromEnum (params ^. J.position . J.character) + 1
   (symbolName, m, _, symbolLen) <- LT.find line col locationTree
-  let defPath = H.metaFileName m
-  let (defLine, defCol) = H.metaLocation m
+  let defPath = H.hintFilePath m
+  let (defLine, defCol) = H.hintLocation m
   let defFilePath' = filePathToUri defPath
   let _start = Position {_line = fromIntegral (defLine - 1), _character = fromIntegral (defCol - 1)}
   let _end = _start {_character = _character _start + fromIntegral symbolLen}

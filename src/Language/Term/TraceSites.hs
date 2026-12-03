@@ -58,7 +58,7 @@ annotateNode traceHandle m node = do
   if traceIDOf node /= noTrace
     then return node
     else do
-      if null $ metaFileName m
+      if null $ hintFilePath m
         then return node
         else do
           traceID <- Trace.registerSourceSite traceHandle m

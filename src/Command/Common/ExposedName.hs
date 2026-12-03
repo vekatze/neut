@@ -45,7 +45,7 @@ getForeignNames (_, _, (_, (cacheOrStmtList, _))) =
 
 getSourcePosition :: ExposedName -> (FilePath, Loc)
 getSourcePosition (m, _, _) =
-  (metaFileName m, metaLocation m)
+  (hintFilePath m, hintLocation m)
 
 getExposedNames :: SourceUnit (Either Cache.Cache ([WeakStmt], a), b) -> [ExposedName]
 getExposedNames (_, _, (_, (cacheOrStmtList, _))) =

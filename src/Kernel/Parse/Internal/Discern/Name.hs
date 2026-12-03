@@ -336,8 +336,8 @@ insertMemberTag ::
   GN.GlobalName ->
   App ()
 insertMemberTag h m columnOffset name dd mDef gn = do
-  let (line, column) = metaLocation m
-  let memberHint = m {metaLocation = (line, column + columnOffset)}
+  let (line, column) = hintLocation m
+  let memberHint = m {hintLocation = (line, column + columnOffset)}
   let memberLen = T.length $ BN.reify name
   liftIO $ Tag.insertLocator (H.tagHandle h) memberHint dd (GN.getIsConstLike gn) memberLen mDef
 
@@ -371,16 +371,16 @@ resolveLocator h m locator shouldInsertTag = do
     Found globalVar@(dd, (mDef, gn)) -> do
       when shouldInsertTag $ do
         let sepLen = T.length doubleColon
-        when (metaShouldSaveLocation m) $ do
+        when (hintShouldSaveLocation m) $ do
           moduleLocation <- Alias.getModuleLocation (H.aliasHandle h) m $ SGL.moduleID sgl
           liftIO $ Tag.insertModuleFile (H.tagHandle h) m modulePathText moduleLocation
-        let (line, column) = metaLocation m
-        let sourceHint = m {metaLocation = (line, column + T.length modulePathText + sepLen)}
+        let (line, column) = hintLocation m
+        let sourceHint = m {hintLocation = (line, column + T.length modulePathText + sepLen)}
         let resolvedSource = SGL.reify $ DD.strictGlobalLocator dd
-        let sourceDefHint = mDef {metaLocation = (1, 1)}
+        let sourceDefHint = mDef {hintLocation = (1, 1)}
         liftIO $ Tag.insertResolvedSourceFile (H.tagHandle h) sourceHint sourceText resolvedSource sourceDefHint
         let bodyOffset = T.length modulePathText + sepLen + T.length sourceText + sepLen
-        let bodyHint = m {metaLocation = (line, column + bodyOffset)}
+        let bodyHint = m {hintLocation = (line, column + bodyOffset)}
         let bodyPath = LL.baseNameList ll
         let bodySGL = DD.strictGlobalLocator dd
         let resolveMemberDD = toMemberDD bodySGL

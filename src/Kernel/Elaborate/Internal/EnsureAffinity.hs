@@ -486,7 +486,7 @@ newtype AffineConstraintError
 
 constructErrorMessageAffine :: AffineConstraintError -> L.Log
 constructErrorMessageAffine (AffineConstraintError t) =
-  L.newLog (WT.metaOfType t) L.Error "Variable must be marked with `!` to be copyable"
+  L.newLog (WT.getTypeHint t) L.Error "Variable must be marked with `!` to be copyable"
 
 simplifyAffine ::
   Handle ->

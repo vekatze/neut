@@ -125,9 +125,9 @@ uniqueFrames frames = do
 
 renderSourceTrace :: T.Text -> ModulePath.ModulePathMap -> [Module.Module] -> [RenderStep] -> IO T.Text
 renderSourceTrace moduleDir modulePathMap modules steps = do
-  let paths = nub $ map (metaFileName . renderStepHint) steps
+  let paths = nub $ map (hintFilePath . renderStepHint) steps
   fileMap <- OrdMap.fromList <$> mapM (\path -> (,) path <$> readFileLines path) paths
-  let lineWidth = maximum $ 1 : map (length . show . fst . metaLocation . renderStepHint) steps
+  let lineWidth = maximum $ 1 : map (length . show . fst . hintLocation . renderStepHint) steps
   traceLines <- renderTraceSteps moduleDir modulePathMap modules fileMap lineWidth steps
   return $ T.intercalate "\n" traceLines
 
@@ -153,8 +153,8 @@ renderTraceStep ::
   IO [T.Text]
 renderTraceStep moduleDir modulePathMap modules fileMap lineWidth step = do
   let hint = renderStepHint step
-  let path = metaFileName hint
-  let (line, column) = metaLocation hint
+  let path = hintFilePath hint
+  let (line, column) = hintLocation hint
   let sourceLine = fromMaybe "" $ lineAt (OrdMap.findWithDefault [] path fileMap) line
   let gutter = T.justifyRight lineWidth ' ' (T.pack (show line))
   let source = "    " <> gutter <> " | " <> sourceLine
@@ -177,7 +177,7 @@ renderTitle title locator =
 renderTraceLocation :: T.Text -> ModulePath.ModulePathMap -> [Module.Module] -> Hint -> IO T.Text
 renderTraceLocation moduleDir modulePathMap modules hint = do
   let fallback = showFileRelative moduleDir hint
-  let path = metaFileName hint
+  let path = hintFilePath hint
   parsedPath <- try (parseAbsFile path) :: IO (Either SomeException (Path Abs File))
   case parsedPath of
     Left _ ->
@@ -204,7 +204,7 @@ renderTraceLocation moduleDir modulePathMap modules hint = do
 
 showFileRelative :: T.Text -> Hint -> T.Text
 showFileRelative moduleDir hint = do
-  let filePath = T.pack $ metaFileName hint
+  let filePath = T.pack $ hintFilePath hint
   fromMaybe filePath (T.stripPrefix moduleDir filePath)
 
 isSourceFileOf :: Path Abs File -> Module.Module -> Bool

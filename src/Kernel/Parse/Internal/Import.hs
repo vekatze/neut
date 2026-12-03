@@ -296,8 +296,8 @@ getSource h mustUpdateTag m sgl locatorText = do
     case T.splitOn doubleColon locatorText of
       [modulePathText, sourceText] -> do
         liftIO $ Tag.insertModuleFile (tagHandle h) m modulePathText (moduleLocation nextModule)
-        let (line, column) = metaLocation m
-        let sourceHint = m {metaLocation = (line, column + T.length modulePathText + T.length doubleColon)}
+        let (line, column) = hintLocation m
+        let sourceHint = m {hintLocation = (line, column + T.length modulePathText + T.length doubleColon)}
         let nextSourceHint = newSourceHint nextPath
         liftIO $ Tag.insertResolvedSourceFile (tagHandle h) sourceHint sourceText (SGL.reify sgl) nextSourceHint
       _ ->

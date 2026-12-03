@@ -77,7 +77,7 @@ constraintToRemark h sub c = do
       expected' <- fillAsMuchAsPossible h sub expected
       actual' <- fillAsMuchAsPossible h sub actual
       message <- liftIO $ constructErrorMessageEq h actual' expected'
-      return $ L.newLog (WT.metaOfType actual) L.Error message
+      return $ L.newLog (WT.getTypeHint actual) L.Error message
 
 fillAsMuchAsPossible :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillAsMuchAsPossible h sub e = do

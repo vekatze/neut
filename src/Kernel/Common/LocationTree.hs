@@ -88,8 +88,8 @@ findRef :: Loc -> LocationTree -> [(FilePath, (Line, ColInterval))]
 findRef loc t = do
   let kvs = M.toList t
   flip mapMaybe kvs $ \((line, _), (_, colInterval, _, SavedHint m)) -> do
-    if loc == metaLocation m
-      then return (metaFileName m, (line, colInterval))
+    if loc == hintLocation m
+      then return (hintFilePath m, (line, colInterval))
       else Nothing
 
 findSymbolRef :: SymbolName -> LocationTree -> [(FilePath, (Line, ColInterval))]
@@ -97,7 +97,7 @@ findSymbolRef symbolName t = do
   let kvs = M.toList t
   flip mapMaybe kvs $ \((line, _), (_, colInterval, symbolName', SavedHint m)) -> do
     if symbolName == symbolName'
-      then return (metaFileName m, (line, colInterval))
+      then return (hintFilePath m, (line, colInterval))
       else Nothing
 
 deriveBinary [''SymbolName]

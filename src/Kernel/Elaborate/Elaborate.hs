@@ -340,10 +340,9 @@ elaborateStmt' h stmt = do
       (eFinal, traceSiteIDs) <-
         liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
       when isConstLike $ do
-        let bodyHint = case e' of
-              bodyMeta :< _ -> bodyMeta
+        let mBody :< _ = e'
         forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
-          reportConstantEvaluationFailure h x bodyHint blocker
+          reportConstantEvaluationFailure h x mBody blocker
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
         StmtDefine isConstLike isDestPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
@@ -525,7 +524,7 @@ reportConstantEvaluationFailure h constantName bodyHint blocker = do
 
 logPosition :: SavedHint -> (FilePath, Loc)
 logPosition (SavedHint m) =
-  (metaFileName m, metaLocation m)
+  (hintFilePath m, hintLocation m)
 
 checkTypeObligation :: Handle -> TypeObligation -> App [L.Log]
 checkTypeObligation h obligation =

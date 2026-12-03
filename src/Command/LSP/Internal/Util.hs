@@ -112,7 +112,7 @@ maxDiagNum =
 
 logToDiagnostic :: Log -> Maybe (NormalizedUri, Diagnostic)
 logToDiagnostic Log {position, logLevel, content} = do
-  SavedHint (Hint {metaFileName = path, metaLocation = (line, col)}) <- position
+  SavedHint (Hint {hintFilePath = path, hintLocation = (line, col)}) <- position
   let pos = Position {_line = fromIntegral $ line - 1, _character = fromIntegral $ col - 1}
   let range = Range {_start = pos, _end = pos}
   let uri = toNormalizedUri $ filePathToUri path

@@ -140,9 +140,9 @@ discernStmt h stmt = do
       stmtKind' <- discernStmtKindTerm h' stmtKind m
       body' <- discern hParams body
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
-      when (metaShouldSaveLocation m) $ do
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-          TopCandidate {loc = metaLocation m, dd = functionName, kind = toCandidateKindTerm stmtKind'}
+          TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindTerm stmtKind'}
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
@@ -165,9 +165,9 @@ discernStmt h stmt = do
       stmtKind' <- discernStmtKindType h' stmtKind
       body' <- discernType hParams typeBody
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
-      when (metaShouldSaveLocation m) $ do
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-          TopCandidate {loc = metaLocation m, dd = functionName, kind = toCandidateKindType stmtKind'}
+          TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindType stmtKind'}
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
@@ -183,7 +183,7 @@ discernStmt h stmt = do
       resourceSize' <- discern h' resourceSize
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd True m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-        TopCandidate {loc = metaLocation m, dd = dd, kind = Constant}
+        TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
     PostRawStmtTrope _ m (dd, _) tropeEntryList _ -> do
       registerTopLevelName h stmt
@@ -191,16 +191,16 @@ discernStmt h stmt = do
       let h' = h {H.nameMapHandle = nameMapHandle'}
       tropeEntryList' <- zipWithM (discernTropeEntry h' . DD.getKnotDD dd) [0 ..] $ SE.extract tropeEntryList
       liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd False m
-      when (metaShouldSaveLocation m) $ do
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
-          TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
+          TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtTrope m dd tropeEntryList']
     PostRawStmtRule kind m dd -> do
       registerTopLevelName h stmt
       liftIO $ NameMap.recordRuleParts (H.nameMapHandle h) dd
       liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd True m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
-        TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
+        TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtRule kind m dd]
     PostRawStmtNominal _ m geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
@@ -267,7 +267,7 @@ discernGeist h endLoc geist = do
   let m = RT.loc geist
   let dd = fst $ RT.name geist
   let kind = if RT.isConstLike geist then Constant else Function
-  liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = metaLocation m, dd = dd, kind = kind}
+  liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = hintLocation m, dd = dd, kind = kind}
   return $
     G.Geist
       { loc = m,
@@ -585,7 +585,7 @@ discern h term =
     m :< RT.Embody e -> do
       ensureRuntimeStage m h "`*`"
       let m' = blur m
-      let loc = metaLocation m
+      let loc = hintLocation m
       tmpName <- liftIO $ Gensym.newTextFromText (H.gensymHandle h) "tmp-embody"
       outName <- liftIO $ Gensym.newTextFromText (H.gensymHandle h) "tmp-embody-out"
       tmpType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
@@ -1588,7 +1588,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let keys = RT.getGeistKeys geist
   hSelf <- markHeadOnly kind self <$> extendVarWithKeys h''' mx self keys
   liftIO $ Unused.deleteVariable (H.unusedHandle h) self
-  liftIO $ SymLoc.insert (H.symLocHandle h) self (metaLocation mx) bodyEndLoc
+  liftIO $ SymLoc.insert (H.symLocHandle h) self (hintLocation mx) bodyEndLoc
   let hBody = H.withSymbolOwner hSelf self name
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
@@ -1639,7 +1639,7 @@ discernBinder h binder endLoc =
       h' <- extendVar h mx x'
       (xts', h'') <- discernBinder h' xts endLoc
       liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
+      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (hintLocation mx) endLoc
       return ((mx, k, x', t') : xts', h'')
 
 discernTypeBinder ::
@@ -1657,7 +1657,7 @@ discernTypeBinder h binder endLoc =
       h' <- extendTypeVar h mx x'
       (xts', h'') <- discernTypeBinder h' xts endLoc
       liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
+      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (hintLocation mx) endLoc
       return ((mx, k, x', t') : xts', h'')
 
 discernDefaultParams ::
@@ -1676,7 +1676,7 @@ discernDefaultParams h binder endLoc =
       h' <- extendVar h mx x'
       (xts', h'') <- discernDefaultParams h' xts endLoc
       liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
+      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (hintLocation mx) endLoc
       return (((mx, k, x', t'), defaultValue') : xts', h'')
 
 discernTypeDefaultParams ::
@@ -1695,7 +1695,7 @@ discernTypeDefaultParams h binder endLoc =
       h' <- extendTypeVar h mx x'
       (xts', h'') <- discernTypeDefaultParams h' xts endLoc
       liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
+      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (hintLocation mx) endLoc
       return (((mx, k, x', t'), defaultValue') : xts', h'')
 
 discernKind :: H.Handle -> RT.RawType -> App WT.WeakType
