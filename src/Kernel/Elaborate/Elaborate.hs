@@ -306,7 +306,7 @@ elaborateStmt' h stmt = do
               then return value
               else inlineDefinition h m True allParams value
       case mDefKind of
-        Just InlineHandle.NoInline -> do
+        Just InlineHandle.Define -> do
           defaultParamsForSelf <- forM defaultParams' $ \(binder, value) -> do
             value' <- inlineDefaultValue value
             return (binder, value')
@@ -1789,7 +1789,7 @@ stmtKindToDefKind stmtKind defaultParams =
     _ ->
       if null defaultParams
         then Nothing
-        else Just InlineHandle.NoInline
+        else Just InlineHandle.Define
 
 prepareDefinitionTrace :: TermTrace.Handle -> Maybe InlineHandle.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
 prepareDefinitionTrace traceHandle mDefKind term = do
@@ -1802,7 +1802,7 @@ prepareDefinitionTrace traceHandle mDefKind term = do
       TraceSites.annotate traceHandle term
     Just InlineHandle.DataIntro ->
       return (term, TraceSites.traceIDSet term)
-    Just InlineHandle.NoInline ->
+    Just InlineHandle.Define ->
       return (term, IntSet.empty)
     Nothing ->
       return (term, IntSet.empty)
@@ -1818,7 +1818,7 @@ shouldTraceDefinition mDefKind = do
       True
     Just InlineHandle.DataIntro ->
       True
-    Just InlineHandle.NoInline ->
+    Just InlineHandle.Define ->
       False
     Nothing ->
       False

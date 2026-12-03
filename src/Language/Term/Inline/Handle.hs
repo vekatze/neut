@@ -61,7 +61,7 @@ newtype Instantiation = Instantiation
   }
 
 data DefKind
-  = NoInline
+  = Define
   | Inline
   | Template
   | DefineMeta

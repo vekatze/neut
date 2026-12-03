@@ -92,7 +92,7 @@ frameTitleOf frame =
 frameKindText :: TermTrace.FrameKind -> T.Text
 frameKindText frameKind =
   case frameKind of
-    TermTrace.NoInlineFrame ->
+    TermTrace.DefineFrame ->
       "define"
     TermTrace.InlineFrame ->
       "inline"
@@ -101,7 +101,7 @@ frameKindText frameKind =
     TermTrace.DefineMetaFrame ->
       "define-meta"
     TermTrace.DataIntroFrame ->
-      "data-intro"
+      "constructor"
     TermTrace.DefaultValueFrame ->
       "default"
 

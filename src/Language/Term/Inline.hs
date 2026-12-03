@@ -1091,8 +1091,8 @@ prepareTraceRemapping h dd frameKind traceSiteIDs callHint callTraceID = do
 toFrameKind :: DefKind -> TermTrace.FrameKind
 toFrameKind defKind = do
   case defKind of
-    NoInline ->
-      TermTrace.NoInlineFrame
+    Define ->
+      TermTrace.DefineFrame
     Inline ->
       TermTrace.InlineFrame
     Template ->
@@ -1383,7 +1383,7 @@ getSelfIdent lamKind =
 canInlineDefKind :: DefKind -> Bool
 canInlineDefKind dk =
   case dk of
-    NoInline ->
+    Define ->
       False
     _ ->
       True

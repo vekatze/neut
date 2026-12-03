@@ -31,7 +31,7 @@ newtype FrameID = FrameID Int
   deriving (Eq, Ord, Show)
 
 data FrameKind
-  = NoInlineFrame
+  = DefineFrame
   | InlineFrame
   | TemplateFrame
   | DefineMetaFrame
