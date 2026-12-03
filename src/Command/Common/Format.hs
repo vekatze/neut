@@ -53,7 +53,7 @@ formatSource h shouldMinimizeImports path content = do
 formatEns :: Path Abs File -> T.Text -> App T.Text
 formatEns path content = do
   ens <- EnsParse.fromFilePath' path content
-  return $ Ens.pp ens
+  return $ Ens.toText ens
 
 type ShouldMinimizeImports =
   Bool
@@ -84,12 +84,12 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
           program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
           presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
           let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators, unusedLocalLocators}
-          return $ RawProgram.pp importInfo program
+          return $ RawProgram.toText importInfo program
     else do
       program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
       presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
       let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators = [], unusedLocalLocators = []}
-      return $ RawProgram.pp importInfo program
+      return $ RawProgram.toText importInfo program
 
 _replaceLast :: T.Text -> [(a, Either b T.Text)] -> [(a, Either b T.Text)]
 _replaceLast content contentSeq =

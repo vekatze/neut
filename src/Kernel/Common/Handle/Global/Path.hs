@@ -129,7 +129,7 @@ getBuildSignature h t = do
                 ("link-option", _m :< E.String (T.unwords $ CL.linkOption clangOption)),
                 ("module-configuration", _m :< E.String moduleEns')
               ]
-      let sig = B.toString $ hashAndEncode $ B.fromString $ T.unpack $ E.pp $ E.inject ens
+      let sig = B.toString $ hashAndEncode $ B.fromString $ T.unpack $ E.toText $ E.inject ens
       liftIO $ writeIORef (_cacheRef h) $ Just sig
       return sig
 

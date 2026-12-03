@@ -29,4 +29,4 @@ save :: Handle -> Path Abs File -> FullEns -> App ()
 save h path (c1, (ens, c2)) = do
   liftIO $ Logger.report (loggerHandle h) $ "Saving ens file to: " <> T.pack (toFilePath path)
   ens' <- liftEither $ stylize ens
-  liftIO $ writeText path $ Ens.pp (c1, (ens', c2))
+  liftIO $ writeText path $ Ens.toText (c1, (ens', c2))

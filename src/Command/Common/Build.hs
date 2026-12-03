@@ -538,7 +538,7 @@ showExpandedClangOption target = do
           []
   let toEnsString option = internalHint :< E.String option
   let toEnsList optionList = internalHint :< E.List (SE.fromList SE.Bracket SE.Comma (map toEnsString optionList))
-  E.pp $
+  E.toText $
     E.inject $
       E.dictFromListVertical internalHint $
         [ (M.keyCompileOption, toEnsList compileOption'),

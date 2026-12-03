@@ -82,7 +82,7 @@ writeDescription h unravelHandle target moduleList = do
           ("input", list $ map string inputList),
           ("foreign", list foreignList)
         ]
-  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.pp $ E.inject $ E.dictFromListVertical internalHint fieldList
+  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.toText $ E.inject $ E.dictFromListVertical internalHint fieldList
   liftIO $ hFlush stdout
 
 describeForeign :: Handle -> MainTarget -> M.Module -> App E.Ens
