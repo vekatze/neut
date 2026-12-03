@@ -1,8 +1,6 @@
 module Language.Common.DataInfo
   ( DataInfo (..),
     ConsInfo (..),
-    FieldHint (..),
-    isFieldMixed,
     StmtConsInfo,
     CellShape (..),
     cellShape,
@@ -36,23 +34,9 @@ data ConsInfo binder = ConsInfo
     isConstLike :: IsConstLike,
     consImpParams :: [binder],
     consParams :: [binder],
-    consParamHints :: [FieldHint],
     consParamLayouts :: [CL.FieldStorage],
     discriminant :: D.Discriminant
   }
-
-data FieldHint
-  = FieldAuto
-  | FieldMixed Hint
-  deriving (Show, Eq)
-
-isFieldMixed :: FieldHint -> Bool
-isFieldMixed hint =
-  case hint of
-    FieldAuto ->
-      False
-    FieldMixed _ ->
-      True
 
 type StmtConsInfo binder =
   (SavedHint, ConsInfo binder)
@@ -138,4 +122,4 @@ cellStoragesList prefix consInfoList =
     _ ->
       map ((prefix ++) . consStorages) consInfoList
 
-deriveBinary [''FieldHint, ''DataInfo, ''ConsInfo]
+deriveBinary [''DataInfo, ''ConsInfo]

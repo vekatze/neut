@@ -37,6 +37,7 @@ import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
+import Language.Common.Binder (getBinderIdent, getBinderKind)
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.HeadOnlyKind qualified as HOK
@@ -49,6 +50,8 @@ import Language.Common.PrimOp.FromText qualified as PrimOp
 import Language.Common.PrimType.FromText qualified as PT
 import Language.Common.StmtKind qualified as SK
 import Language.Common.StrictGlobalLocator qualified as SGL
+import Language.Common.VarKind qualified as VK
+import Language.RawTerm.RawBinder (getRawBinderKind, getRawBinderName)
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
 import Language.Term.Stmt
@@ -293,7 +296,7 @@ getGlobalNamesFromDefType stmtKind geist = do
       [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
     SK.Data dataName dataParams consInfoList _ -> do
       let dataArity = Arity.fromInt $ length dataParams
-      let consNameArrowList = map (toConsNameArrow (\(_, _, x, _, _, _) -> x) dataArity) consInfoList
+      let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataArity) consInfoList
       (dataName, (m, mTag, GN.Data dataArity (map stripTag consNameArrowList) isConstLike)) : consNameArrowList
 
 getGlobalNames' :: [Stmt] -> [NameEntry]
@@ -321,7 +324,7 @@ _getGlobalNames' stmt = do
           [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
         SK.Data dataName dataParams consInfoList _ -> do
           let dataArity = Arity.fromInt $ length dataParams
-          let consNameArrowList = map (toConsNameArrow (\(_, _, x, _) -> Ident.toText x) dataArity) consInfoList
+          let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
     StmtDefineResource (SavedHint m) _ name _ _ _ _ _ -> do
@@ -339,17 +342,17 @@ _getGlobalNames' stmt = do
 
 toConsNameArrow ::
   (a -> T.Text) ->
+  (a -> VK.VarKind) ->
   Arity.Arity ->
   DI.StmtConsInfo a ->
   NameEntry
-toConsNameArrow nameOf dataArity (SavedHint m, consInfo) = do
-  let consImpParamNames = map nameOf $ DI.consImpParams consInfo
-  let consArity = Arity.fromInt $ length $ DI.consParams consInfo
+toConsNameArrow getName getKind dataArity (SavedHint m, consInfo) = do
+  let consImpParamNames = map getName $ DI.consImpParams consInfo
+  let consSourceFlags = map (VK.isSource . getKind) $ DI.consParams consInfo
   let consDD = DI.consName consInfo
   let discriminant = DI.discriminant consInfo
   let isConstLikeCons = DI.isConstLike consInfo
-  let sourceFlags = map DI.isFieldMixed $ DI.consParamHints consInfo
-  let consGlobalName = GN.DataIntro dataArity consImpParamNames consArity discriminant isConstLikeCons sourceFlags
+  let consGlobalName = GN.DataIntro dataArity consImpParamNames consSourceFlags discriminant isConstLikeCons
   (consDD, (m, Nothing, consGlobalName))
 
 geistToRemark :: DD.DefiniteDescription -> (Hint, a) -> Log

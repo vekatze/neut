@@ -25,7 +25,7 @@ data GlobalName
   | PrimType PT.PrimType
   | PrimOp PrimOp
   | Data Arity [(DD.DefiniteDescription, (Hint, GlobalName))] IsConstLike
-  | DataIntro Arity [T.Text] Arity D.Discriminant IsConstLike [IsSourceArg]
+  | DataIntro Arity [T.Text] [IsSourceArg] D.Discriminant IsConstLike
   | Rule RuleKind
   | Trope
   | Namespace
@@ -39,7 +39,7 @@ getIsConstLike gn =
       isConstLike
     Data _ _ isConstLike ->
       isConstLike
-    DataIntro _ _ _ _ isConstLike _ ->
+    DataIntro _ _ _ _ isConstLike ->
       isConstLike
     Trope ->
       False
@@ -57,8 +57,8 @@ isNullary gn =
       arity == fromInt 0
     Data arity _ _ ->
       arity == fromInt 0
-    DataIntro dataArity consImpParamNames consArity _ _ _ ->
-      dataArity == fromInt 0 && null consImpParamNames && consArity == fromInt 0
+    DataIntro dataArity consImpParamNames consSourceFlags _ _ ->
+      dataArity == fromInt 0 && null consImpParamNames && null consSourceFlags
     Rule {} ->
       False
     Trope ->
@@ -79,8 +79,8 @@ disableConstLikeFlag gn =
       TopLevelFuncType arity False isMacro
     Data arity consInfo _ ->
       Data arity consInfo False
-    DataIntro dataArity consImpParamNames consArity discriminant False sourceFlags ->
-      DataIntro dataArity consImpParamNames consArity discriminant False sourceFlags
+    DataIntro dataArity consImpParamNames consSourceFlags discriminant False ->
+      DataIntro dataArity consImpParamNames consSourceFlags discriminant False
     Trope ->
       Trope
     _ ->

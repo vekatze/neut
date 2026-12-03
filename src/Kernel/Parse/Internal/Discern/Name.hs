@@ -422,7 +422,8 @@ resolveConstructor h m s = do
 resolveConstructorMaybe :: DD.DefiniteDescription -> GN.GlobalName -> Maybe ResolvedCons
 resolveConstructorMaybe dd gn = do
   case gn of
-    GN.DataIntro dataArity consImpParamNames consArity disc isConstLike consSourceFlags ->
+    GN.DataIntro dataArity consImpParamNames consSourceFlags disc isConstLike -> do
+      let consArity = Arity.fromInt $ length consSourceFlags
       Just $ ResolvedCons {consDD = dd, ..}
     _ ->
       Nothing
@@ -445,8 +446,8 @@ interpretGlobalName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a namespace and cannot appear in term position"
     GN.Data {} ->
       raiseError m $ "`" <> dd' <> "` is a type name and cannot appear in term position"
-    GN.DataIntro dataArity consImpParamNames consArity _ isConstLike _ -> do
-      let arity = Arity.add (Arity.add dataArity (Arity.fromInt (length consImpParamNames))) consArity
+    GN.DataIntro dataArity consImpParamNames consSourceFlags _ isConstLike -> do
+      let arity = Arity.fromInt $ Arity.reify dataArity + length consImpParamNames + length consSourceFlags
       let isDestPassing = False
       let attr = AttrVG.Attr {..}
       return $ makeNullaryCall m attr dd

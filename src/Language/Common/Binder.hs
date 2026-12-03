@@ -1,4 +1,4 @@
-module Language.Common.Binder (BinderF, getBinderIdent, getBinderType) where
+module Language.Common.Binder (BinderF, getBinderIdent, getBinderKind, getBinderType) where
 
 import Language.Common.Ident
 import Language.Common.VarKind
@@ -10,6 +10,10 @@ type BinderF a =
 getBinderIdent :: BinderF a -> Ident
 getBinderIdent (_, _, x, _) =
   x
+
+getBinderKind :: BinderF a -> VarKind
+getBinderKind (_, k, _, _) =
+  k
 
 getBinderType :: BinderF a -> a
 getBinderType (_, _, _, t) =

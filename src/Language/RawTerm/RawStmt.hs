@@ -29,7 +29,6 @@ where
 
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
-import Language.Common.DataInfo (FieldHint)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
@@ -55,7 +54,7 @@ data RawConsInfo a = RawConsInfo
   { hint :: Hint,
     name :: a,
     impParams :: SE.Series (RawBinder RT.RawType),
-    expParams :: Maybe (SE.Series (FieldHint, RawBinder RT.RawType)),
+    expParams :: Maybe (SE.Series (RawBinder RT.RawType)),
     endLoc :: Loc
   }
 

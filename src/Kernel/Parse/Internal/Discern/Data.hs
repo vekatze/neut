@@ -76,8 +76,7 @@ modifyConsInfo d consInfoList =
           { DI.consName = name consInfo,
             DI.isConstLike = isConstLikeConsInfo consInfo,
             DI.consImpParams = SE.extract (impParams consInfo),
-            DI.consParams = map snd expParamsExtracted,
-            DI.consParamHints = map fst expParamsExtracted,
+            DI.consParams = expParamsExtracted,
             DI.consParamLayouts = [], -- filled by Elaborate
             DI.discriminant = d
           }
@@ -100,7 +99,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
       let dataArgs'' = map identPlusToVar dataParams'
       let consImpParams = SE.extract (impParams consInfo)
       let consImpArgs' = map identPlusToVar consImpParams
-      let expConsParams = map snd $ maybe [] SE.extract (expParams consInfo)
+      let expConsParams = maybe [] SE.extract (expParams consInfo)
       let expConsArgs' = map adjustExpConsParam expConsParams
       let m = hint consInfo
       let attr = AttrDI.Attr {dataName, discriminant, isConstLike = isConstLikeConsInfo consInfo}
@@ -108,7 +107,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
             if isConstLikeConsInfo consInfo
               then dataType
               else do
-                let expParamsWithEmpty = (maybe SE.emptySeriesPC (fmap snd) (expParams consInfo), [])
+                let expParamsWithEmpty = (maybe SE.emptySeriesPC id (expParams consInfo), [])
                 m :< RT.Pi RT.emptyImpParams expParamsWithEmpty RT.emptyDefaultParams RT.PiDataIntro [] dataType (endLoc consInfo)
       let consBody =
             if isConstLikeConsInfo consInfo

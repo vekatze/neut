@@ -25,7 +25,6 @@ import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.CallSite (IsDestCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (isAnonymousName)
-import Language.Common.DataInfo (FieldHint (..))
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.LocalDefKind qualified as LDK
@@ -578,17 +577,13 @@ decodeBlock' forceVertical block@(c1, (body, c2)) = do
         ]
     else D.join [D.text "{", body, D.text "}"]
 
-decodeConsParamsMaybe :: Maybe (SE.Series (FieldHint, RawBinder RawType)) -> D.Doc
+decodeConsParamsMaybe :: Maybe (SE.Series (RawBinder RawType)) -> D.Doc
 decodeConsParamsMaybe mParams =
   case mParams of
     Nothing ->
       D.Nil
     Just params ->
-      SE.decode $ fmap (consParamToDoc (anyNamedBinder $ map snd $ SE.extract params)) params
-
-consParamToDoc :: Bool -> (FieldHint, RawBinder RawType) -> D.Doc
-consParamToDoc anyNamed (_, binder) =
-  piParamToDoc anyNamed binder
+      SE.decode $ fmap (piParamToDoc (anyNamedBinder $ SE.extract params)) params
 
 decodeParams' :: Params RawType -> D.Doc
 decodeParams' (series, c) =

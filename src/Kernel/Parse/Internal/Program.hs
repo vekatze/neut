@@ -16,14 +16,12 @@ import Data.Either (lefts, rights)
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
 import Language.Common.BaseName qualified as BN
-import Language.Common.DataInfo (FieldHint (..))
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
 import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.RuleKind
 import Language.Common.StmtKind qualified as SK
-import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Name
 import Language.RawTerm.RawBinder
@@ -268,7 +266,7 @@ parseData h = do
   let dataBinders = maybe [] (SE.extract . fst) dataParamsOrNone
   lift $ ensureDistinctBinderNames dataBinders
   forM_ (SE.extract consSeries) $ \consInfo -> do
-    let fieldBinders = maybe [] (map snd . SE.extract) (expParams consInfo)
+    let fieldBinders = maybe [] SE.extract (expParams consInfo)
     lift $ ensureDistinctBinderNames $ dataBinders ++ SE.extract (impParams consInfo) ++ fieldBinders
   return (RawStmtDefineData c1 m (dataName, c2) dataParamsOrNone consSeries loc, c)
 
@@ -376,27 +374,16 @@ parseDefineDataClause h = do
   (expParams, endLoc, c2) <- parseConsParams h
   return (RawConsInfo {hint = m, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
 
-parseConsParams :: Handle -> Parser (Maybe (SE.Series (FieldHint, RawBinder RT.RawType)), Loc, C)
+parseConsParams :: Handle -> Parser (Maybe (SE.Series (RawBinder RT.RawType)), Loc, C)
 parseConsParams h = do
   choice
     [ do
-        (s, loc, c) <- seriesParen' $ parseDefineDataClauseParam h
+        (s, loc, c) <- seriesParen' $ binderOrType h SourceAdmissible
         return (Just s, loc, c),
       do
         loc <- getCurrentLoc
         return (Nothing, loc, [])
     ]
-
-parseDefineDataClauseParam :: Handle -> Parser ((FieldHint, RawBinder RT.RawType), C)
-parseDefineDataClauseParam h = do
-  (binder@(mx, k, _, _, _, _), c) <- parseDataClauseParamBinder h
-  if VK.isSource k
-    then return ((FieldMixed mx, binder), c)
-    else return ((FieldAuto, binder), c)
-
-parseDataClauseParamBinder :: Handle -> Parser (RawBinder RT.RawType, C)
-parseDataClauseParamBinder h = do
-  binderOrType h SourceAdmissible
 
 parseResource :: Handle -> Parser (RawStmt, C)
 parseResource h = do

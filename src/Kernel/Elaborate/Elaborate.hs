@@ -755,28 +755,27 @@ elaborateStmtKindType h stmtKind =
         consImpParams'' <- mapM (inlineBinder h) consImpParams'
         consParams' <- mapM (elaborateWeakBinder h) (DI.consParams consInfo)
         consParams'' <- mapM (inlineBinder h) consParams'
-        layouts <- forM (zip (DI.consParamHints consInfo) consParams'') $ \(hint, binder) -> do
-          resolveFieldLayout h hint binder
+        layouts <- mapM (resolveFieldLayout h) consParams''
         let consInfo' =
               consInfo {DI.consImpParams = consImpParams'', DI.consParams = consParams'', DI.consParamLayouts = layouts}
         return (savedHint, consInfo')
       return $ SK.Data dataName dataParams'' consInfoList' isNominal
 
-resolveFieldLayout :: Handle -> DI.FieldHint -> BinderF TM.Type -> App CL.FieldStorage
-resolveFieldLayout h hint (m, _, _, t) =
-  case hint of
-    DI.FieldAuto -> do
-      let globalDataHandle = Global.dataHandle (globalHandle h)
-      CL.StoredDirect <$> StorageWidth.storageWidthOf globalDataHandle (optDataHandle h) (termSubstHandle h) m t
-    DI.FieldMixed mSized -> do
-      result <- resolveMixedOrError h S.empty mSized t
+resolveFieldLayout :: Handle -> BinderF TM.Type -> App CL.FieldStorage
+resolveFieldLayout h (m, k, _, t) =
+  if VK.isSource k
+    then do
+      result <- resolveMixedOrError h S.empty m t
       case result of
         Right (StaticBytes byteSize chunkLimit) ->
           return $ CL.StoredFlat $ CL.chunkSizes chunkLimit byteSize
         Right RuntimeSize ->
-          raiseError mSized $ inlineFieldError "a type variable whose size is not known until run time"
+          raiseError m $ inlineFieldError "a type variable whose size is not known until run time"
         Left message ->
-          raiseError mSized $ inlineFieldError message
+          raiseError m $ inlineFieldError message
+    else do
+      let globalDataHandle = Global.dataHandle (globalHandle h)
+      CL.StoredDirect <$> StorageWidth.storageWidthOf globalDataHandle (optDataHandle h) (termSubstHandle h) m t
 
 inlineFieldError :: T.Text -> T.Text
 inlineFieldError =
