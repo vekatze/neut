@@ -892,7 +892,7 @@ inferBinder' h =
   mapM $ \(mx, k, x, t) -> do
     t' <- inferType h t
     when (VK.isSource k) $ do
-      require h VK.Sized SourceSlot mx t'
+      require h VK.Sized SourceParam mx t'
     liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
     return (mx, k, x, t')
 
@@ -978,8 +978,8 @@ inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDes
       subType <- inferArgsTypes h m impArgsTyped impParams
       let impArgs' = map fst impArgsTyped
       requireAttrsForInstantiation h m impParams impArgs'
-      let hasSourceSlot = any (\(_, k, _, _) -> VK.isSource k) expParams
-      when (hasSourceSlot || or sourceArgs) $
+      let hasSourceParam = any (\(_, k, _, _) -> VK.isSource k) expParams
+      when (hasSourceParam || or sourceArgs) $
         forM_ (zip3 expParams sourceArgs expArgs) $ \(param, isSourceArg, arg) ->
           ensureSourceMarkAgreement param isSourceArg (argumentTerm arg)
       argumentConventions <- do
@@ -1029,7 +1029,7 @@ ensureSourceMarkAgreement (_, k, x, _) isSourceArg (mArg :< _) = do
   case (VK.isSource k, isSourceArg) of
     (True, False) ->
       raiseError mArg $
-        "The parameter `" <> name <> "` is a source-passing slot, so this argument must be marked with `~`"
+        "The parameter `" <> name <> "` is source-passing, so this argument must be marked with `~`"
     (False, True) ->
       raiseError mArg $
         "The parameter `" <> name <> "` is an ordinary parameter, so this argument must not be marked with `~`"

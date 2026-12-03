@@ -549,8 +549,8 @@ checkTypeAttr h attr m t =
 obligationErrorMessage :: VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
 obligationErrorMessage attr site message =
   case site of
-    SourceSlot ->
-      "A source-passing slot cannot have " <> message <> "."
+    SourceParam ->
+      "A source-passing parameter cannot have " <> message <> "."
     Destination ->
       "A destination cannot have " <> message <> "."
     Instantiation ->

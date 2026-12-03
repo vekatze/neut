@@ -110,7 +110,7 @@ data Handle = Handle
 type BoundVarEnv = [BinderF WT.WeakType]
 
 data ObligationSite
-  = SourceSlot
+  = SourceParam
   | Destination
   | Instantiation
   | LiftTarget

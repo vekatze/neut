@@ -1267,7 +1267,7 @@ rawTermPattern h = do
 
 rawTermMarkedPattern :: Handle -> Parser ((Hint, RP.MarkedPattern), C)
 rawTermMarkedPattern h = do
-  (isSourceArg, cSource) <- sourceSlotMark SourceAdmissible
+  (isSourceArg, cSource) <- sourceMark SourceAdmissible
   ((m, pat), c) <- rawTermPattern h
   return ((m, (pat, isSourceArg)), cSource ++ c)
 
@@ -1335,7 +1335,7 @@ rawTermPatternImpBinder h = do
 rawTermPatternKeyValuePair :: Handle -> Parser ((Key, (Hint, C, RP.MarkedPattern)), C)
 rawTermPatternKeyValuePair h = do
   mFrom <- getCurrentHint
-  (isSourceArg, cSource) <- sourceSlotMark SourceAdmissible
+  (isSourceArg, cSource) <- sourceMark SourceAdmissible
   (from, c1) <- symbol
   choice
     [ do
@@ -1511,7 +1511,7 @@ foldTyApp m (t, c) argListList =
 
 preBinder :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 preBinder h admission = do
-  mxc <- slotBinderName h admission
+  mxc <- binderNameWithSourceMark h admission
   choice
     [ preAscription h mxc,
       preAscription' h mxc
@@ -1519,14 +1519,14 @@ preBinder h admission = do
 
 mandatoryBinder :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 mandatoryBinder h admission = do
-  mxc <- slotBinderName h admission
+  mxc <- binderNameWithSourceMark h admission
   preAscription h mxc
 
-slotBinderName :: Handle -> SourceAdmission -> Parser ((Hint, VK.VarKind, T.Text), C)
-slotBinderName h admission = do
-  (isSourceSlot, c1) <- sourceSlotMark admission
+binderNameWithSourceMark :: Handle -> SourceAdmission -> Parser ((Hint, VK.VarKind, T.Text), C)
+binderNameWithSourceMark h admission = do
+  (isSource, c1) <- sourceMark admission
   ((m, k, x), c2) <- binderName h
-  return ((m, withSourceMark isSourceSlot k, x), c1 ++ c2)
+  return ((m, withSourceMark isSource k, x), c1 ++ c2)
 
 preBinderWithDefault :: Handle -> Parser ((RawBinder RT.RawType, RT.RawTerm), C)
 preBinderWithDefault h = do
@@ -1560,12 +1560,12 @@ preAscription' h ((m, k, x), c) = do
 
 binderOrType :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 binderOrType h admission = do
-  (isSourceSlot, cSource) <- sourceSlotMark admission
+  (isSource, cSource) <- sourceMark admission
   mBang <- optional $ delimiter "!"
   m <- getCurrentHint
   (headSymbol, cHead) <- symbol'
   (nameText, c1) <- extendLocatorSuffix headSymbol cHead
-  let base = withSourceMark isSourceSlot $ maybe VK.normal (const VK.markedCopy) mBang
+  let base = withSourceMark isSource $ maybe VK.normal (const VK.markedCopy) mBang
   mColon <- optional ascription
   case mColon of
     Just c2 -> do
@@ -1713,8 +1713,8 @@ data SourceAdmission
   = SourceAdmissible
   | SourceInadmissible
 
-sourceSlotMark :: SourceAdmission -> Parser (Bool, C)
-sourceSlotMark admission = do
+sourceMark :: SourceAdmission -> Parser (Bool, C)
+sourceMark admission = do
   m <- getCurrentHint
   mSource <- optional $ delimiter "+"
   case (mSource, admission) of
@@ -1731,8 +1731,8 @@ sourceArgMark = do
   return (isJust mSource, fromMaybe [] mSource)
 
 withSourceMark :: Bool -> VK.VarKind -> VK.VarKind
-withSourceMark isSourceSlot k =
-  if isSourceSlot then VK.withSource k else k
+withSourceMark isSource k =
+  if isSource then VK.withSource k else k
 
 baseName :: Parser (BN.BaseName, C)
 baseName = do

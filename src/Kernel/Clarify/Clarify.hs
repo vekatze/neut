@@ -400,7 +400,7 @@ clarifyStmt h stmt =
       liftIO $ registerDefaultEnvType h f defaultValues
       let xts = impParams ++ expParams ++ map fst defaultParams
       xts' <- dropFst <$> clarifyBinder h context xts
-      let slots = sourceSlotsOf xts
+      let sourceFlags = getSourceFlags xts
       envParam <- liftIO $ makeEnvParam h
       switchParam <- liftIO $ makeSwitchParam h
       let xts'' = xts' ++ [envParam, switchParam]
@@ -413,7 +413,7 @@ clarifyStmt h stmt =
             codType' <- clarifyType h context' codType
             liftIO $ toDestPassing h codType' e'
           else return (Nothing, e')
-      liftIO $ defineWithSourceEntries h f opacity destParam slots xts' xts'' [fst envParam, fst switchParam] id e''
+      liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' xts'' [fst envParam, fst switchParam] id e''
     StmtDefineType _ stmtKind (SavedHint _) f impParams expParams defaultParams _ body -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
@@ -455,8 +455,8 @@ clarifyStmt h stmt =
     StmtNamespace {} -> do
       return $ C.Foreign [] -- nop
 
-sourceSlotsOf :: [BinderF TM.Type] -> [Bool]
-sourceSlotsOf =
+getSourceFlags :: [BinderF TM.Type] -> [Bool]
+getSourceFlags =
   map $ \(_, k, _, _) -> VK.isSource k
 
 defineWithSourceEntries ::
@@ -471,8 +471,8 @@ defineWithSourceEntries ::
   (C.Comp -> C.Comp) ->
   C.Comp ->
   IO C.CompStmt
-defineWithSourceEntries h f opacity destParam slots params linearBinders suffixParams wrapEntryBody body = do
-  (entryParams, claimBindings) <- newEntryLayout h slots params
+defineWithSourceEntries h f opacity destParam sourceFlags params linearBinders suffixParams wrapEntryBody body = do
+  (entryParams, claimBindings) <- newEntryLayout h sourceFlags params
   body' <- Linearize.linearizeUser (linearizeHandle h) linearBinders body
   let entryParamList = maybeToList destParam ++ entryParams ++ suffixParams
   return $ C.Def f opacity entryParamList (wrapEntryBody (Utility.bindLet claimBindings body'))
@@ -482,9 +482,9 @@ newEntryLayout ::
   [Bool] ->
   [(Ident, C.Comp)] ->
   IO ([Ident], [(Ident, C.Comp)])
-newEntryLayout h slots params = do
-  entries <- forM (zip slots params) $ \(isSourceSlot, (x, t')) ->
-    if isSourceSlot
+newEntryLayout h sourceFlags params = do
+  entries <- forM (zip sourceFlags params) $ \(isSource, (x, t')) ->
+    if isSource
       then do
         sourceName <- Gensym.newIdentFromText (gensymHandle h) (Ident.toText x <> "-source")
         sizeComp <- getSizeComp h t'
@@ -616,8 +616,8 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
       isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) labelName
       unless isAlreadyRegistered $ do
         body <- clarifyTerm h labelContext value
-        let slots = map (const False) params
-        liftIO $ registerClosure h labelName O.Transparent False codType' slots params envLayout fvs body
+        let sourceFlags = map (const False) params
+        liftIO $ registerClosure h labelName O.Transparent False codType' sourceFlags params envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
       let labelValue = C.VarGlobal labelName arity (FCT.Cod BLT.Pointer)
       let context' = extendContext [binder] context
@@ -1542,7 +1542,7 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
       unless isAlreadyRegistered $ do
         let recFuncSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue lamApp)
         liftedBody <- liftIO $ Subst.subst (substHandle h) recFuncSubst e
-        let liftedSlots = sourceSlotsOf appParams
+        let liftedSourceFlags = getSourceFlags appParams
         (liftedParams, liftedBody') <- clarifyBinderBody h (newContext liftedName) appParams liftedBody
         envParam <- liftIO $ makeEnvParam h
         switchParam <- liftIO $ makeSwitchParam h
@@ -1553,18 +1553,18 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
               codType' <- clarifyType h (extendContext appParams $ newContext liftedName) codType
               liftIO $ toDestPassing h codType' liftedBody'
             else return (Nothing, liftedBody')
-        stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSlots liftedParams liftedParams suffixParams id liftedBody''
+        stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSourceFlags liftedParams liftedParams suffixParams id liftedBody''
         liftIO $ AuxEnv.insert (auxEnvHandle h) liftedName stmt
       liftIO $ registerDefaultEnvType h liftedName []
       clarifyTerm h context lamApp
     LK.Normal mName isDestPassing codType -> do
       let name = DD.getLambdaDD (currentFunction context) mName closureID
       defaultValues <- registerDefaultFunctions h context name fvs impParams expParams defaultParams
-      let slots = sourceSlotsOf mxts
+      let sourceFlags = getSourceFlags mxts
       let lambdaContext =
             setCurrentFunction name $ extendContext (catMaybes [AttrL.fromAttr attrL] ++ mxts) context
       e' <- clarifyTerm h lambdaContext e
-      returnClosure h context closureID mName O.Transparent isDestPassing codType fvs mxts slots defaultValues e'
+      returnClosure h context closureID mName O.Transparent isDestPassing codType fvs mxts sourceFlags defaultValues e'
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
 argumentConventionOfBinder (_, k, _, t) =
@@ -1612,9 +1612,9 @@ clarifyPrimOp h context op m = do
   let mxts = zipWith (\x t -> (m, VK.normal, x, t)) xs paramTypeList
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   let codType' = fromPrimNum m codType
-  let slots = map (const False) mxts
+  let sourceFlags = map (const False) mxts
   let body = C.Primitive (C.PrimOp op varList)
-  returnClosure h context closureID (Just "primOp") O.Transparent False codType' [] mxts slots [] body
+  returnClosure h context closureID (Just "primOp") O.Transparent False codType' [] mxts sourceFlags [] body
 
 freshLocalNameID :: Handle -> DD.DefiniteDescription -> IO Int
 freshLocalNameID h owner = do
@@ -1634,11 +1634,11 @@ returnClosure ::
   TM.Type ->
   [BinderF TM.Type] -> -- list of free variables in `lam (x1, ..., xn). e` (this must be a closed chain)
   [BinderF TM.Type] -> -- the `(x1 : A1, ..., xn : An)` in `lam (x1 : A1, ..., xn : An). e`
-  [Bool] -> -- which parameters are source-passing slots
+  [Bool] -> -- which parameters are source-passing
   [C.Value] -> -- default argument labels
   C.Comp -> -- the `e` in `lam (x1, ..., xn). e`
   App C.Comp
-returnClosure h context lamID mName opacity isDestPassing codType fvs xts slots defaultValues e = do
+returnClosure h context lamID mName opacity isDestPassing codType fvs xts sourceFlags defaultValues e = do
   fvs'' <- dropFst <$> clarifyBinder h context fvs
   xts'' <- dropFst <$> clarifyBinder h context xts
   envLayout <- closureEnvLayout h fvs
@@ -1650,7 +1650,7 @@ returnClosure h context lamID mName opacity isDestPassing codType fvs xts slots 
   unless isAlreadyRegistered $ do
     let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
     codType' <- clarifyType h codTypeContext codType
-    liftIO $ registerClosure h name opacity isDestPassing codType' slots xts'' envLayout fvs'' e
+    liftIO $ registerClosure h name opacity isDestPassing codType' sourceFlags xts'' envLayout fvs'' e
   return $
     C.UpIntro $
       C.SigmaIntro
@@ -1678,7 +1678,7 @@ registerClosure ::
   [(Ident, C.Comp)] ->
   C.Comp ->
   IO ()
-registerClosure h name opacity isDestPassing codType slots xts envLayout fvs e = do
+registerClosure h name opacity isDestPassing codType sourceFlags xts envLayout fvs e = do
   (envVarName, envVar) <- Gensym.createVar (gensymHandle h) "env"
   (switchVarName, switchVar) <- Gensym.createVar (gensymHandle h) "switch"
   let envEntries = fvs
@@ -1698,7 +1698,7 @@ registerClosure h name opacity isDestPassing codType slots xts envLayout fvs e =
         zipWith (\(x, _) slotVar -> (x, C.Primitive (C.Magic (LM.Load BLT.slot slotVar)))) envEntries slotVarList
   let unpackEnv = Utility.bindLet (allocList ++ [(hole, enumElim)] ++ loadList)
   let suffixParams = [envVarName, switchVarName]
-  stmt <- defineWithSourceEntries h name opacity destParam slots xts (fvs ++ xts) suffixParams unpackEnv e'
+  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts (fvs ++ xts) suffixParams unpackEnv e'
   AuxEnv.insert (auxEnvHandle h) name stmt
 
 callClosure ::
@@ -1718,18 +1718,18 @@ callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
   defaultTriples <-
     resolveDefaultTriples h envTypeVarName envVar (impVals ++ expVals) defaultArgsWithPassings
   let (defNames, defComps, defVals) = unzip3 defaultTriples
-  (slotVals, slotBindings) <- mapAndUnzipM (passSlotArg h) (zip passings expVals)
-  let args = impVals ++ slotVals ++ defVals ++ [envVar, flag]
+  (expArgVals, expArgBindings) <- mapAndUnzipM (passExpArg h) (zip passings expVals)
+  let args = impVals ++ expArgVals ++ defVals ++ [envVar, flag]
   callComp <- buildCall h kind lamVar args
   let closureLayout = DI.closureLayout (dataSize h)
   return $
     Utility.bindLet [(closureVarName, e)] $
       C.SigmaElim (not $ CC.isNoetic kind) 0 closureLayout [envTypeVarName, envVarName, lamVarName] closureVar $
         Utility.bindLet (zip (impNames ++ expNames ++ defNames) (impComps ++ expComps ++ defComps)) $
-          foldr ($) callComp slotBindings
+          foldr ($) callComp expArgBindings
 
-passSlotArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)
-passSlotArg h (argumentConvention, v) =
+passExpArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)
+passExpArg h (argumentConvention, v) =
   case argumentConvention of
     CC.Plain ->
       return (v, id)

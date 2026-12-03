@@ -1618,8 +1618,8 @@ discernIdent mUse h x =
       liftIO $ Unused.deleteVariable (H.unusedHandle h) x'
       return (mDef, (mUse, x'))
 
-ensureSourceSlotStage :: H.Handle -> [RawBinder a] -> App ()
-ensureSourceSlotStage h binders =
+ensureSourceMarkStage :: H.Handle -> [RawBinder a] -> App ()
+ensureSourceMarkStage h binders =
   forM_ binders $ \(mx, k, _, _, _, _) ->
     when (VK.isSource k) $ ensureRuntimeStage mx h "`+`"
 
@@ -1633,7 +1633,7 @@ discernBinder h binder endLoc =
     [] -> do
       return ([], h)
     rawBinder@(mx, k, x, _, _, t) : xts -> do
-      ensureSourceSlotStage h [rawBinder]
+      ensureSourceMarkStage h [rawBinder]
       t' <- discernType h t
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendVar h mx x'
@@ -1711,7 +1711,7 @@ discernBinder' h binder =
     [] -> do
       return ([], h)
     rawBinder@(mx, k, x, _, _, t) : xts -> do
-      ensureSourceSlotStage h [rawBinder]
+      ensureSourceMarkStage h [rawBinder]
       t' <- discernType h t
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendVar h mx x'
