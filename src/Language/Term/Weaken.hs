@@ -35,7 +35,7 @@ import Logger.Hint
 weakenStmt :: Stmt -> WeakStmt
 weakenStmt stmt = do
   case stmt of
-    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
+    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
       let stmtKind' = weakenStmtKindTerm stmtKind
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
@@ -73,12 +73,12 @@ weakenTropeEntry tropeEntry = do
   let SavedHint m = tropeEntryHint tropeEntry
   WeakTropeEntry
     { weakTropeEntryHint = m,
-      weakTropeEntryTarget = tropeEntryTargetName tropeEntry,
+      weakTropeEntryTargetName = tropeEntryTargetName tropeEntry,
       weakTropeEntryTargetArgs = map weakenType $ tropeEntryTargetArgs tropeEntry,
       weakTropeEntryExpParams = map weakenTypeBinder $ tropeEntryExpParams tropeEntry,
       weakTropeEntryDefaultParams = map weakenTypeBinder $ tropeEntryDefaultParams tropeEntry,
       weakTropeEntryIsDestPassing = tropeEntryIsDestPassing tropeEntry,
-      weakTropeEntryCod = weakenType $ tropeEntryCodType tropeEntry,
+      weakTropeEntryCodType = weakenType $ tropeEntryCodType tropeEntry,
       weakTropeEntryBody = weaken $ tropeEntryBody tropeEntry,
       weakTropeEntryHelperName = tropeEntryHelperName tropeEntry
     }

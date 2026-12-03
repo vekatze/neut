@@ -1302,7 +1302,7 @@ findOrCreateInstance h m isDestPassing template instanceKey callerTypeVars subTy
       body''' <- withMacroHint h templateName Template m $ inline' hBody body''
       (impParams, expParams, codType''', body'''') <-
         generalizeOverTypeVars h m callerTypeVars instanceParams codType'' body'''
-      let stmt = Stmt.StmtDefine False isDestPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
+      let stmt = Stmt.StmtDefineTerm False isDestPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
       completeInstance h stmt
       return instanceName
 

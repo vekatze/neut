@@ -142,12 +142,12 @@ inferTropeEntry h tropeEntry = do
   let m = weakTropeEntryHint tropeEntry
   targetArgsWithKinds <- mapM (inferTypeWithKind h) $ weakTropeEntryTargetArgs tropeEntry
   let targetArgs' = map fst targetArgsWithKinds
-  targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTarget tropeEntry)
+  targetType <- Type.lookup' (typeHandle h) m (weakTropeEntryTargetName tropeEntry)
   targetType' <- resolveType h targetType
   (expectedKind, expectedExpParams, expectedDefaultParams, expectedCod) <-
     case targetType' of
       _ :< WT.Pi targetKind impParams expParams defaultParams cod -> do
-        let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakTropeEntryTarget tropeEntry)
+        let targetVar = m :< WT.VarGlobal (AttrVG.new Arity.zero) (weakTropeEntryTargetName tropeEntry)
         ensureImplicitArityCorrectness h targetVar (length impParams) (length targetArgs')
         subType <- inferArgsTypes h m targetArgsWithKinds impParams
         requireAttrsForInstantiation h m impParams targetArgs'
@@ -159,7 +159,7 @@ inferTropeEntry h tropeEntry = do
         raiseCritical m "The target of a trope entry doesn't have a function type"
   expParams' <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   defaultParams' <- inferBinder' h $ weakTropeEntryDefaultParams tropeEntry
-  cod' <- inferType h $ weakTropeEntryCod tropeEntry
+  cod' <- inferType h $ weakTropeEntryCodType tropeEntry
   let actualKind = PK.makeFunctionKind False $ weakTropeEntryIsDestPassing tropeEntry
   let expectedHelperType = m :< WT.Pi expectedKind [] expectedExpParams expectedDefaultParams expectedCod
   let actualHelperType = m :< WT.Pi actualKind [] expParams' defaultParams' cod'
@@ -170,7 +170,7 @@ inferTropeEntry h tropeEntry = do
       { weakTropeEntryTargetArgs = targetArgs',
         weakTropeEntryExpParams = expParams',
         weakTropeEntryDefaultParams = defaultParams',
-        weakTropeEntryCod = cod',
+        weakTropeEntryCodType = cod',
         weakTropeEntryBody = body'
       }
 

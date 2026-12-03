@@ -394,7 +394,7 @@ makeBaseAuxEnv sigmaHandle = do
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
   case stmt of
-    StmtDefine _ isDestPassing stmtKind _ f impParams expParams defaultParams codType e -> do
+    StmtDefineTerm _ isDestPassing stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues

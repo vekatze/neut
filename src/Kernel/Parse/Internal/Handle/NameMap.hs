@@ -306,7 +306,7 @@ getGlobalNames' stmtList = do
 _getGlobalNames' :: Stmt -> [NameEntry]
 _getGlobalNames' stmt = do
   case stmt of
-    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
       case SK.toNominalTag stmtKind of

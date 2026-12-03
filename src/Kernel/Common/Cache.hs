@@ -84,7 +84,7 @@ extend traceHandle cache = do
 compressStmt :: Stmt.Stmt -> State IntSet.IntSet (Stmt.StrippedStmt, IntSet.IntSet)
 compressStmt stmt = do
   case stmt of
-    Stmt.StmtDefine isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.compressStmtKindTerm stmtKind
       let impParams' = map TM.compressBinder impParams
       defaultParams' <- mapM compressDefaultParam defaultParams
@@ -96,7 +96,7 @@ compressStmt stmt = do
               else TM.compressCollect e
       let (e', bodySiteIDs) = runState bodyCompression IntSet.empty
       modify' $ IntSet.union bodySiteIDs
-      return (Stmt.StmtDefine isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
+      return (Stmt.StmtDefineTerm isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.compressStmtKindType stmtKind
       let impParams' = map TM.compressBinder impParams
@@ -133,14 +133,14 @@ compressDefaultParam (binder, value) = do
 extendStmt :: TermTrace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
 extendStmt remapping stmt =
   case stmt of
-    Stmt.StmtDefine isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.extendStmtKindTerm stmtKind
       let impParams' = map TM.extendBinder impParams
       let defaultParams' = map (bimap TM.extendBinder (TM.extend remapping)) defaultParams
       let expParams' = map TM.extendBinder expParams
       let codType' = TM.extendType codType
       let e' = TM.extend remapping e
-      Stmt.StmtDefine isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
+      Stmt.StmtDefineTerm isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.extendStmtKindType stmtKind
       let impParams' = map TM.extendBinder impParams

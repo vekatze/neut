@@ -45,7 +45,7 @@ data TropeEntryF t a = TropeEntry
 type TropeEntry = TropeEntryF TM.Type TM.Term
 
 data StmtF t a
-  = StmtDefine
+  = StmtDefineTerm
       IsConstLike
       IsDestPassing
       (SK.StmtKindTerm t)
@@ -92,7 +92,7 @@ getStmtName =
 getStmtName' :: Stmt -> Maybe (Hint, DD.DefiniteDescription)
 getStmtName' stmt =
   case stmt of
-    StmtDefine _ _ _ (SavedHint m) name _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
@@ -112,7 +112,7 @@ getStmtName' stmt =
 isEmittedStmt :: Stmt -> Bool
 isEmittedStmt stmt =
   case stmt of
-    StmtDefine _ _ stmtKind _ _ _ _ _ _ _ ->
+    StmtDefineTerm _ _ stmtKind _ _ _ _ _ _ _ ->
       isEmittedStmtKind stmtKind
     _ ->
       True

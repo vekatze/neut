@@ -235,12 +235,12 @@ discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
   return
     WeakTropeEntry
       { weakTropeEntryHint = m,
-        weakTropeEntryTarget = targetName,
+        weakTropeEntryTargetName = targetName,
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
         weakTropeEntryDefaultParams = defaultParams,
         weakTropeEntryIsDestPassing = isDestPassing,
-        weakTropeEntryCod = cod,
+        weakTropeEntryCodType = cod,
         weakTropeEntryBody = body,
         weakTropeEntryHelperName = helperName
       }

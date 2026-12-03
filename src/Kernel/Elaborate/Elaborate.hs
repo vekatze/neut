@@ -344,9 +344,9 @@ elaborateStmt' h stmt = do
         forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
           reportConstantEvaluationFailure h x mBody blocker
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
-        StmtDefine isConstLike isDestPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
+        StmtDefineTerm isConstLike isDestPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefine isConstLike isDestPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
+            StmtDefineTerm isConstLike isDestPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -435,13 +435,13 @@ elaborateTropeEntry h ownerName WeakTropeEntry {..} = do
   targetArgs <- mapM (elaborateType h) weakTropeEntryTargetArgs
   expParams <- mapM (elaborateWeakBinder h) weakTropeEntryExpParams
   defaultParams <- mapM (elaborateWeakBinder h) weakTropeEntryDefaultParams
-  codType <- elaborateType h weakTropeEntryCod
+  codType <- elaborateType h weakTropeEntryCodType
   body <- elaborate' h weakTropeEntryBody
   remarks <- checkAffinity h $ makeFunctionTerm m [] (expParams ++ defaultParams) [] codType body
   let tropeEntry =
         TropeEntry
           { tropeEntryHint = SavedHint m,
-            tropeEntryTargetName = weakTropeEntryTarget,
+            tropeEntryTargetName = weakTropeEntryTargetName,
             tropeEntryTargetArgs = targetArgs,
             tropeEntryExpParams = expParams,
             tropeEntryDefaultParams = defaultParams,
@@ -484,7 +484,7 @@ makeFunctionTerm m impParams expParams defaultParams codType body = do
 ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
-    StmtDefine _ _ stmtKind _ x _ _ defaultParams _ e ->
+    StmtDefineTerm _ _ stmtKind _ x _ _ defaultParams _ e ->
       unless (SK.isDeferredStmtKind stmtKind) $ do
         let headLabel = SK.keyword stmtKind <> " " <> TraceSites.sourceLevelName x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
@@ -507,7 +507,7 @@ ensureEmbeddableStmt h stmt =
 ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
-    StmtDefine _ _ _ _ x _ _ _ _ e ->
+    StmtDefineTerm _ _ _ _ x _ _ _ _ e ->
       ensureEmbeddable h ("instance " <> TraceSites.sourceLevelName x) e
     _ ->
       return ()
@@ -643,7 +643,7 @@ makeRegistration knownTraceSiteIDs stmt =
 makeTermRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeTermRegistration knownTraceSiteIDs stmt =
   case stmt of
-    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
+    StmtDefineTerm isConstLike isDestPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
       let traceSiteIDs = fromMaybe (TraceSites.traceIDSet e) knownTraceSiteIDs
       let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams expParams (map fst defaultParams) t
       let defKind = stmtKindToDefKind stmtKind defaultParams

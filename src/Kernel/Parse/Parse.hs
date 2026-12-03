@@ -312,7 +312,7 @@ rawParamKeyEntries stmt = do
 cachedParamKeyEntries :: Stmt -> [ParamKey.Entry]
 cachedParamKeyEntries stmt = do
   case stmt of
-    StmtDefine isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
           let expKeys = map (\(_, _, x, _) -> toText x) expConsParams
