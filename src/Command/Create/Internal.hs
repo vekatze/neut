@@ -20,7 +20,7 @@ import Kernel.Common.Const
 import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Module
-import Kernel.Common.PlatformRule (defaultPlatform)
+import Kernel.Common.PlatformRule (defaultPlatformPattern)
 import Kernel.Common.Target
 import Kernel.Common.TargetConfig (emptyTargetConfig)
 import Language.Common.ModuleID qualified as MID
@@ -85,7 +85,7 @@ constructDefaultModule moduleName mTargetName = do
             [ ( targetName,
                 TargetSummary
                   { entryPoint = sourceLocator,
-                    targetPlatform = defaultPlatform,
+                    targetPlatformPattern = defaultPlatformPattern,
                     targetConfig = emptyTargetConfig
                   }
               )

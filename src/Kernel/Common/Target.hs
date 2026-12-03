@@ -29,7 +29,7 @@ data Target
 
 data TargetSummary = TargetSummary
   { entryPoint :: SL.SourceLocator,
-    targetPlatform :: (Hint, PlatformPattern),
+    targetPlatformPattern :: (Hint, PlatformPattern),
     targetConfig :: TargetConfig
   }
   deriving (Show, Eq)

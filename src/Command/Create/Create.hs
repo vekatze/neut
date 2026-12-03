@@ -19,7 +19,7 @@ import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
 import Kernel.Common.Module (moduleLocation)
-import Kernel.Common.PlatformRule (defaultPlatform)
+import Kernel.Common.PlatformRule (defaultPlatformPattern)
 import Logger.Handle qualified as Logger
 
 data Handle = Handle
@@ -32,7 +32,7 @@ data Handle = Handle
 new :: Console.Handle -> Logger.Handle -> SaveModule.Handle -> LocalArchive.LocalArchiveMap -> App Handle
 new consoleHandle loggerHandle saveModuleHandle localArchiveMap = do
   host <- Platform.detectHost
-  platformHandle <- Platform.new loggerHandle host defaultPlatform
+  platformHandle <- Platform.new loggerHandle host defaultPlatformPattern
   createHandle <- liftIO $ Create.new saveModuleHandle loggerHandle platformHandle
   return $ Handle {..}
 

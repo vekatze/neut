@@ -109,8 +109,8 @@ newOrError consoleHandle loggerHandle localArchiveMap reuseHandle moduleFilePath
     let mainModule = Env.getMainModule envHandle
     host <- Platform.detectHost
     let zenRule = M.selectZen host (M.extractModule mainModule)
-    platform <- liftEither $ getPlatform mainModule zenRule targetNameOrNone
-    platformHandle <- Platform.new loggerHandle host platform
+    platformPattern <- liftEither $ getPlatformPattern mainModule zenRule targetNameOrNone
+    platformHandle <- Platform.new loggerHandle host platformPattern
     liftIO $
       newHandle consoleHandle loggerHandle envHandle platformHandle (ruleBody zenRule) localArchiveMap reuseHandle
 
@@ -150,18 +150,18 @@ newHandle consoleHandle loggerHandle envHandle platformHandle zenConfig localArc
   isShiftMapRegisteredRef <- newIORef False
   return $ Handle {..}
 
-getPlatform ::
+getPlatformPattern ::
   M.MainModule ->
   PlatformRule TargetConfig ->
   Maybe M.TargetName ->
   Either E.Error (Hint, PP.PlatformPattern)
-getPlatform mainModule zenRule targetNameOrNone = do
+getPlatformPattern mainModule zenRule targetNameOrNone = do
   case targetNameOrNone of
     Nothing ->
-      Right $ rulePlatform zenRule
+      Right $ rulePlatformPattern zenRule
     Just targetName ->
       case Map.lookup targetName (M.moduleTarget (M.extractModule mainModule)) of
         Just summary ->
-          Right $ Target.targetPlatform summary
+          Right $ Target.targetPlatformPattern summary
         Nothing ->
           Left $ E.newError' $ "No such target exists: " <> targetName

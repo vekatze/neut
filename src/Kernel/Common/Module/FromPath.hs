@@ -94,9 +94,9 @@ interpretTarget :: (H.Hint, SE.Series (T.Text, E.Ens)) -> App (Map.HashMap Targe
 interpretTarget (_, targetDict) = do
   kvs <- forM (SE.extract targetDict) $ \(k, v) -> do
     entryPoint <- liftEither (E.access keyMain v) >>= interpretSourceLocator
-    platform <- interpretPlatform v
+    platformPattern <- interpretPlatformField v
     config <- interpretTargetConfig v
-    return (k, TargetSummary {entryPoint, targetPlatform = platform, targetConfig = config})
+    return (k, TargetSummary {entryPoint, targetPlatformPattern = platformPattern, targetConfig = config})
   return $ Map.fromList kvs
 
 interpretExecuteCommand :: E.Ens -> App (Maybe (H.Hint, T.Text))
@@ -110,11 +110,11 @@ interpretTextList key ens = do
   (_, textEnsSeries) <- liftEither $ E.access' key E.emptyList ens >>= E.toList
   liftEither $ mapM (E.toString >=> return . snd) $ SE.extract textEnsSeries
 
-interpretPlatform :: E.Ens -> App (H.Hint, PP.PlatformPattern)
-interpretPlatform ens =
+interpretPlatformField :: E.Ens -> App (H.Hint, PP.PlatformPattern)
+interpretPlatformField ens =
   if E.hasKey keyPlatform ens
     then liftEither (E.access keyPlatform ens) >>= interpretTargetPlatformPattern
-    else return defaultPlatform
+    else return defaultPlatformPattern
 
 interpretPlatformPattern :: E.Ens -> App (H.Hint, PP.PlatformPattern)
 interpretPlatformPattern ens = do
@@ -145,9 +145,9 @@ interpretRuleList ::
 interpretRuleList key interpretPattern interpretBody ens = do
   (_, ruleSeries) <- liftEither $ E.access' key E.emptyList ens >>= E.toList
   forM (SE.extract ruleSeries) $ \ruleEns -> do
-    rulePlatform <- liftEither (E.access keyPlatform ruleEns) >>= interpretPattern
+    rulePlatformPattern <- liftEither (E.access keyPlatform ruleEns) >>= interpretPattern
     ruleBody <- interpretBody ruleEns
-    return $ PlatformRule {rulePlatform, ruleBody}
+    return $ PlatformRule {rulePlatformPattern, ruleBody}
 
 interpretAllocator :: E.Ens -> App Allocator
 interpretAllocator ens = do

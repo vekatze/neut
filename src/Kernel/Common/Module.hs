@@ -138,7 +138,7 @@ selectForeign pair someModule =
 
 selectZen :: P.Platform -> Module -> PlatformRule TargetConfig
 selectZen host someModule =
-  fromMaybe (PlatformRule defaultPlatform emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
+  fromMaybe (PlatformRule defaultPlatformPattern emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
 
 findTargetConfig :: Module -> TargetName -> Maybe TargetConfig
 findTargetConfig someModule name =
@@ -377,7 +377,7 @@ getRuleListInfo key getFieldList ruleList =
     then Nothing
     else do
       let ruleEnsList = flip map ruleList $ \rule -> do
-            let platformField = (keyPlatform, _m :< E.String (PP.reify (snd (rulePlatform rule))))
+            let platformField = (keyPlatform, _m :< E.String (PP.reify (snd (rulePlatformPattern rule))))
             E.dictFromListVertical _m $ platformField : getFieldList (ruleBody rule)
       return (key, _m :< E.List (seriesFromList ruleEnsList))
 
@@ -407,9 +407,9 @@ getCacheDirInfo someModule = do
 getTargetInfo :: Module -> (T.Text, E.Ens)
 getTargetInfo someModule = do
   let targetDict = flip Map.map (moduleTarget someModule) $ \summary -> do
-        let (_, platformPattern) = Target.targetPlatform summary
+        let (_, platformPattern) = Target.targetPlatformPattern summary
         let platformField = (keyPlatform, _m :< E.String (PP.reify platformPattern))
-        let platformFields = [platformField | platformPattern /= snd defaultPlatform]
+        let platformFields = [platformField | platformPattern /= snd defaultPlatformPattern]
         E.dictFromListVertical _m $
           (keyMain, _m :< E.String (SL.getRelPathText (Target.entryPoint summary)))
             : platformFields
