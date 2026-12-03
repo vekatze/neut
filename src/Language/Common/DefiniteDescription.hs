@@ -7,6 +7,7 @@ module Language.Common.DefiniteDescription
     new,
     localLocator,
     globalLocator,
+    bodyPathText,
     bodySegments,
     baseNameText,
     extendBody,
@@ -40,9 +41,9 @@ import Data.Hashable
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.Const
 import Language.Common.Ident
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleDigest qualified as MD
 import Language.Common.ModuleID qualified as MID
 import Language.Common.SourceLocator qualified as SL
@@ -61,9 +62,9 @@ isCompilerGenerated dd = do
   let rawName = reify dd
   ";" `T.isInfixOf` rawName || "#" `T.isInfixOf` rawName
 
-make :: SGL.StrictGlobalLocator -> LL.LocalLocator -> T.Text -> DefiniteDescription
+make :: SGL.StrictGlobalLocator -> BP.BodyPath -> T.Text -> DefiniteDescription
 make gl body suffix =
-  MakeDefiniteDescription $ SGL.reify gl <> doubleColon <> LL.reify body <> suffix
+  MakeDefiniteDescription $ SGL.reify gl <> doubleColon <> BP.reify body <> suffix
 
 reflectModuleID :: T.Text -> MID.ModuleID
 reflectModuleID modulePathText = do
@@ -86,20 +87,20 @@ globalParts (MakeDefiniteDescription text) = do
       if T.null sourceRest
         then Nothing
         else do
-          let bodyText = T.drop (T.length doubleColon) sourceRest
-          return (modulePathText, sourceText, bodyText)
+          let localLocatorText = T.drop (T.length doubleColon) sourceRest
+          return (modulePathText, sourceText, localLocatorText)
 
-splitBodySuffix :: T.Text -> (T.Text, T.Text)
-splitBodySuffix =
+splitLocalLocator :: T.Text -> (T.Text, T.Text)
+splitLocalLocator =
   T.breakOn "#"
 
-new :: SGL.StrictGlobalLocator -> LL.LocalLocator -> DefiniteDescription
-new gl ll =
-  make gl ll ""
+new :: SGL.StrictGlobalLocator -> BP.BodyPath -> DefiniteDescription
+new gl bp =
+  make gl bp ""
 
 newByGlobalLocator :: SGL.StrictGlobalLocator -> BN.BaseName -> DefiniteDescription
 newByGlobalLocator gl name = do
-  new gl $ LL.new name
+  new gl $ BP.new name
 
 {-# INLINE toLowName #-}
 toLowName :: DefiniteDescription -> T.Text
@@ -155,7 +156,7 @@ getKnotDD dd i =
 
 getInstanceDD :: SGL.StrictGlobalLocator -> DefiniteDescription -> Int -> DefiniteDescription
 getInstanceDD owner dd i = do
-  let body = maybe (reify dd) (\(_, _, bodyText) -> bodyText) $ globalParts dd
+  let body = maybe (reify dd) (\(_, _, localLocatorText) -> localLocatorText) $ globalParts dd
   MakeDefiniteDescription $ SGL.reify owner <> doubleColon <> body <> "#inst." <> T.pack (show i)
 
 getLocalTemplateDD :: T.Text -> Int -> DefiniteDescription
@@ -165,8 +166,8 @@ getLocalTemplateDD name i =
 unconsDD :: DefiniteDescription -> (MID.ModuleID, T.Text)
 unconsDD dd = do
   case globalParts dd of
-    Just (modulePathText, sourceText, bodyText) ->
-      (reflectModuleID modulePathText, sourceText <> doubleColon <> bodyText)
+    Just (modulePathText, sourceText, localLocatorText) ->
+      (reflectModuleID modulePathText, sourceText <> doubleColon <> localLocatorText)
     Nothing ->
       error $ "Language.Common.DefiniteDescription.unconsDD: local name: " <> T.unpack (reify dd)
 
@@ -192,30 +193,33 @@ strictGlobalLocator dd = do
     Nothing ->
       error $ "Language.Common.DefiniteDescription.strictGlobalLocator: local name: " <> T.unpack (reify dd)
 
--- the in-file body path of the name (e.g. `ns.func` in `module::src::ns.func`)
 localLocator :: DefiniteDescription -> T.Text
 localLocator dd = do
   case globalParts dd of
-    Just (_, _, bodyText) ->
-      bodyText
+    Just (_, _, localLocatorText) ->
+      localLocatorText
     Nothing ->
       reify dd
+
+bodyPathText :: DefiniteDescription -> T.Text
+bodyPathText dd =
+  fst $ splitLocalLocator $ localLocator dd
 
 bodySegments :: DefiniteDescription -> [BN.BaseName]
 bodySegments dd = do
   case globalParts dd of
-    Just (_, _, bodyWithSuffix) -> do
-      let (bodyText, _) = splitBodySuffix bodyWithSuffix
-      map BN.fromText $ T.splitOn nsSep bodyText
+    Just (_, _, localLocatorText) -> do
+      let (pathText, _) = splitLocalLocator localLocatorText
+      map BN.fromText $ T.splitOn nsSep pathText
     Nothing ->
       map BN.fromText $ T.splitOn nsSep $ reify dd
 
 baseNameText :: DefiniteDescription -> T.Text
 baseNameText dd = do
   case globalParts dd of
-    Just (_, _, bodyWithSuffix) -> do
-      let (bodyText, suffix) = splitBodySuffix bodyWithSuffix
-      case reverse $ T.splitOn nsSep bodyText of
+    Just (_, _, localLocatorText) -> do
+      let (pathText, suffix) = splitLocalLocator localLocatorText
+      case reverse $ T.splitOn nsSep pathText of
         baseName : _ ->
           baseName <> suffix
         [] ->
@@ -228,11 +232,11 @@ extendBody dd rest = do
   case (globalParts dd, rest) of
     (_, []) ->
       dd
-    (Just (modulePathText, sourceText, bodyWithSuffix), _) -> do
-      let (bodyText, suffix) = splitBodySuffix bodyWithSuffix
+    (Just (modulePathText, sourceText, localLocatorText), _) -> do
+      let (pathText, suffix) = splitLocalLocator localLocatorText
       let extension = T.intercalate nsSep $ map BN.reify rest
       MakeDefiniteDescription $
-        modulePathText <> doubleColon <> sourceText <> doubleColon <> bodyText <> nsSep <> extension <> suffix
+        modulePathText <> doubleColon <> sourceText <> doubleColon <> pathText <> nsSep <> extension <> suffix
     (Nothing, _) ->
       dd
 

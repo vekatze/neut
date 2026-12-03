@@ -34,9 +34,9 @@ import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Parse.Internal.Import qualified as Import
 import Kernel.Parse.VarDefKind
+import Language.Common.BaseName qualified as BN
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident.Reify
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.RawTerm.RawStmt
 import Language.WeakTerm.WeakStmt
@@ -120,7 +120,7 @@ interpret' h currentSource (PostRawProgram m importList _ stmtList) = do
   liftIO $ UnusedTopLevelName.insertReferences (unusedTopLevelNameHandle h) topLevelReferences
   logs1 <- liftIO $ registerUnusedVariableRemarks h
   logs2 <- liftIO $ registerUnusedGlobalLocatorRemarks h
-  logs3 <- liftIO $ registerUnusedLocalLocatorRemarks h
+  logs3 <- liftIO $ registerUnusedImportAliasRemarks h
   logs4 <- liftIO $ registerUnusedStaticFileRemarks h
   logs5 <- liftIO $ registerUnusedForeignRemarks h
   return ((stmtList'', topLevelReferences), logs1 ++ logs2 ++ logs3 ++ logs4 ++ logs5)
@@ -178,12 +178,12 @@ registerUnusedGlobalLocatorRemarks h = do
     L.newLog m L.Warning $
       "Imported but not used: `" <> locatorText <> "`"
 
-registerUnusedLocalLocatorRemarks :: Handle -> IO [L.Log]
-registerUnusedLocalLocatorRemarks h = do
-  unusedLocalLocatorMap <- Unused.getLocalLocator (unusedHandle h)
-  return $ flip map unusedLocalLocatorMap $ \(ll, m) ->
+registerUnusedImportAliasRemarks :: Handle -> IO [L.Log]
+registerUnusedImportAliasRemarks h = do
+  unusedImportAliases <- Unused.getImportAliases (unusedHandle h)
+  return $ flip map unusedImportAliases $ \(importAlias, m) ->
     L.newLog m L.Warning $
-      "Imported but not used: `" <> LL.reify ll <> "`"
+      "Imported but not used: `" <> BN.reify importAlias <> "`"
 
 registerUnusedStaticFileRemarks :: Handle -> IO [L.Log]
 registerUnusedStaticFileRemarks h = do

@@ -29,11 +29,11 @@ where
 
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
 import Language.Common.IsActual (IsActual)
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.RuleKind
 import Language.Common.StmtKind qualified as SK
@@ -182,15 +182,15 @@ boundNameList item =
 boundName :: RawImportEntry -> T.Text
 boundName entry =
   case entry of
-    RawImportName _ ll Nothing ->
-      LL.reify ll
+    RawImportName _ bp Nothing ->
+      BP.reify bp
     RawImportName _ _ (Just (RawAsClause _ _ _ alias)) ->
       BN.reify alias
     RawImportWildcard _ (RawAsClause _ _ _ alias) ->
       BN.reify alias
 
 data RawImportEntry
-  = RawImportName Hint LL.LocalLocator (Maybe RawAsClause)
+  = RawImportName Hint BP.BodyPath (Maybe RawAsClause)
   | RawImportWildcard Hint RawAsClause
 
 data RawAsClause

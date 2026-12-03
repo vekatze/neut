@@ -4,18 +4,18 @@ import Control.Monad
 import Data.Bifunctor
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.Const (doubleColon)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.GlobalLocator qualified as GL
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleAlias qualified as MA
 import Language.Common.NominalTag (NominalTag, isTermTag)
 import Language.Common.NominalTag qualified as NT
 import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.UnusedGlobalLocators (UnusedGlobalLocators, isUsedGL)
-import Language.Common.UnusedLocalLocators (UnusedLocalLocators, isUsedLL)
+import Language.Common.UnusedImportAliases (UnusedImportAliases, isUsedImportAlias)
 import Language.RawTerm.Name qualified as N
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
@@ -31,7 +31,7 @@ import SyntaxTree.Series.ToDoc qualified as SE
 
 data ImportInfo = ImportInfo
   { presetNames :: [(T.Text, [BN.BaseName])], -- "prelude"
-    unusedLocalLocators :: UnusedLocalLocators,
+    unusedImportAliases :: UnusedImportAliases,
     unusedGlobalLocators :: UnusedGlobalLocators
   }
 
@@ -137,16 +137,16 @@ filterUnused importInfo rawImportItem = do
 entryIsUsed :: ImportInfo -> RawImportEntry -> Bool
 entryIsUsed importInfo entry =
   case entry of
-    RawImportName _ ll asClauseOrNone ->
-      isUsedLL (unusedLocalLocators importInfo) $ LL.new $ importEntryAlias ll asClauseOrNone
+    RawImportName _ bp asClauseOrNone ->
+      isUsedImportAlias (unusedImportAliases importInfo) $ importEntryAlias bp asClauseOrNone
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
-      isUsedLL (unusedLocalLocators importInfo) $ LL.new importAlias
+      isUsedImportAlias (unusedImportAliases importInfo) importAlias
 
-importEntryAlias :: LL.LocalLocator -> Maybe RawAsClause -> BN.BaseName
-importEntryAlias ll asClauseOrNone =
+importEntryAlias :: BP.BodyPath -> Maybe RawAsClause -> BN.BaseName
+importEntryAlias bp asClauseOrNone =
   case asClauseOrNone of
     Nothing ->
-      LL.baseName ll
+      BP.baseName bp
     Just (RawAsClause _ _ _ importAlias) ->
       importAlias
 
@@ -170,8 +170,8 @@ filterPreset importInfo item = do
 filterPresetEntry :: [BN.BaseName] -> RawImportEntry -> Maybe RawImportEntry
 filterPresetEntry names entry =
   case entry of
-    RawImportName _ ll Nothing
-      | LL.baseName ll `elem` names ->
+    RawImportName _ bp Nothing
+      | BP.baseName bp `elem` names ->
           Nothing
     _ ->
       Just entry
@@ -238,8 +238,8 @@ importEntryKey entry =
   case entry of
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
       (0, BN.reify importAlias, "")
-    RawImportName _ ll asClauseOrNone ->
-      (1, LL.reify ll, maybe "" (\(RawAsClause _ _ _ importAlias) -> BN.reify importAlias) asClauseOrNone)
+    RawImportName _ bp asClauseOrNone ->
+      (1, BP.reify bp, maybe "" (\(RawAsClause _ _ _ importAlias) -> BN.reify importAlias) asClauseOrNone)
 
 sortImportEntries :: RawImportItem -> RawImportItem
 sortImportEntries rawImportItem = do
@@ -298,8 +298,8 @@ commentedDocFromImportItem rawImportItem = do
 docFromImportEntry :: RawImportEntry -> D.Doc
 docFromImportEntry entry =
   case entry of
-    RawImportName _ ll asClauseOrNone ->
-      docFromEntryAsClause (LL.reify ll) asClauseOrNone
+    RawImportName _ bp asClauseOrNone ->
+      docFromEntryAsClause (BP.reify bp) asClauseOrNone
     RawImportWildcard _ asClause ->
       docFromEntryAsClause "*" (Just asClause)
 

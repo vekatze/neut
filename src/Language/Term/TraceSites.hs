@@ -8,7 +8,6 @@ module Language.Term.TraceSites
     findBlocker,
     describeBlocker,
     describeTraceBlocker,
-    sourceLevelName,
   )
 where
 
@@ -198,7 +197,7 @@ describeBlocker :: Blocker -> T.Text
 describeBlocker blocker =
   case blockerKind blocker of
     OpaqueApplication callee args ->
-      "an opaque function application `" <> sourceLevelName callee <> renderArgList args <> "`"
+      "an opaque function application `" <> DD.bodyPathText callee <> renderArgList args <> "`"
     StuckApplication ->
       "an opaque application"
     StuckMatch ->
@@ -255,11 +254,6 @@ describeMagicBlocker magic =
       "a runtime-only external function"
     _ ->
       "a runtime-only operation"
-
-sourceLevelName :: DD.DefiniteDescription -> T.Text
-sourceLevelName callee = do
-  let (name, _) = T.breakOn "#" $ DD.localLocator callee
-  name
 
 describeMagic :: M.Magic lt ty a -> String
 describeMagic magic = do

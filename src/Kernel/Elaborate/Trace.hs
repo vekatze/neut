@@ -14,6 +14,7 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Kernel.Elaborate.Internal.Handle.Elaborate qualified as ElaborateHandle
+import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites
 import Logger.Hint
@@ -87,7 +88,7 @@ frameTitleOf frame =
     TermTrace.DefaultValueFrame ->
       DefaultValueTitle
     frameKind ->
-      FrameTitle (frameKindText frameKind) (TraceSites.sourceLevelName (TermTrace.callee frame))
+      FrameTitle (frameKindText frameKind) (DD.bodyPathText (TermTrace.callee frame))
 
 frameKindText :: TermTrace.FrameKind -> T.Text
 frameKindText frameKind =

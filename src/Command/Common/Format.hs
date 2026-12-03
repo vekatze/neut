@@ -31,7 +31,7 @@ import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
-import Language.RawTerm.RawStmt.ToDoc (ImportInfo (unusedGlobalLocators, unusedLocalLocators))
+import Language.RawTerm.RawStmt.ToDoc (ImportInfo (unusedGlobalLocators, unusedImportAliases))
 import Language.RawTerm.RawStmt.ToDoc qualified as RawProgram
 import Path
 import Prelude hiding (log)
@@ -80,15 +80,15 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
           interpretHandle <- liftIO $ Interpret.new rootGensymHandle (globalHandle h) rootLocalHandle rootModule
           _ <- Interpret.interpret interpretHandle Peripheral rootSource rootCacheOrProg
           let unusedHandle = Local.unusedHandle rootLocalHandle
-          (unusedGlobalLocators, unusedLocalLocators) <- liftIO $ Unused.getUnusedLocators unusedHandle
+          (unusedGlobalLocators, unusedImportAliases) <- liftIO $ Unused.getUnusedImports unusedHandle
           program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
           presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
-          let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators, unusedLocalLocators}
+          let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators, unusedImportAliases}
           return $ RawProgram.toText importInfo program
     else do
       program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
       presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
-      let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators = [], unusedLocalLocators = []}
+      let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators = [], unusedImportAliases = []}
       return $ RawProgram.toText importInfo program
 
 _replaceLast :: T.Text -> [(a, Either b T.Text)] -> [(a, Either b T.Text)]

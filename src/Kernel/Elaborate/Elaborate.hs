@@ -486,10 +486,10 @@ ensureEmbeddableStmt h stmt =
   case stmt of
     StmtDefineTerm _ _ stmtKind _ x _ _ defaultParams _ e ->
       unless (SK.isDeferredStmtKind stmtKind) $ do
-        let headLabel = SK.toText stmtKind <> " " <> TraceSites.sourceLevelName x
+        let headLabel = SK.toText stmtKind <> " " <> DD.bodyPathText x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
     StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
-      let headLabel = "resource " <> TraceSites.sourceLevelName x
+      let headLabel = "resource " <> DD.bodyPathText x
       mapM_ (ensureEmbeddable h headLabel) [discarder, copier, resourceSize]
     StmtDefineType {} ->
       return ()
@@ -508,13 +508,13 @@ ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
     StmtDefineTerm _ _ _ _ x _ _ _ _ e ->
-      ensureEmbeddable h ("instance " <> TraceSites.sourceLevelName x) e
+      ensureEmbeddable h ("instance " <> DD.bodyPathText x) e
     _ ->
       return ()
 
 reportConstantEvaluationFailure :: Handle -> DD.DefiniteDescription -> Hint -> TraceSites.Blocker -> App a
 reportConstantEvaluationFailure h constantName bodyHint blocker = do
-  let headLabel = "constant " <> TraceSites.sourceLevelName constantName
+  let headLabel = "constant " <> DD.bodyPathText constantName
   traceBlock <- liftIO $ ElaborateTrace.renderFailureTrace h headLabel bodyHint blocker
   raiseError bodyHint $
     "Expected a compile-time value, but got "

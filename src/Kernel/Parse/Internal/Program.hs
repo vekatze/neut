@@ -16,9 +16,9 @@ import Data.Either (lefts, rights)
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.NominalTag qualified as NT
 import Language.Common.RuleKind
@@ -159,9 +159,9 @@ parseImportEntry = do
         asClauseOrNone <- optional $ parseAsClause c1
         case asClauseOrNone of
           Just (asClause, c) ->
-            return (RawImportName m (LL.new name) (Just asClause), c)
+            return (RawImportName m (BP.new name) (Just asClause), c)
           Nothing ->
-            return (RawImportName m (LL.new name) Nothing, c1)
+            return (RawImportName m (BP.new name) Nothing, c1)
     ]
 
 parseAsClause :: C -> Parser (RawAsClause, C)

@@ -23,8 +23,8 @@ import Kernel.Common.Module.FromPath qualified as ModuleReflect
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig qualified as TC
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleID qualified as MID
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.StrictGlobalLocator qualified as SGL
@@ -91,8 +91,8 @@ relPathToDD relPath baseName = do
     Nothing ->
       raiseError' $ "The source path `" <> T.pack (toFilePath relPath) <> "` contains the reserved segment `this`"
   let sgl = SGL.new MID.Main sourceLocator
-  let ll = LL.new baseName
-  return $ DD.new sgl ll
+  let bp = BP.new baseName
+  return $ DD.new sgl bp
 
 removeExtension :: Path a File -> App (Path a File)
 removeExtension path =

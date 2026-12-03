@@ -39,10 +39,10 @@ import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.Const (doubleColon)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.GlobalLocator qualified as GL
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleID (ModuleID)
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.SourcePrefix qualified as SP
@@ -146,9 +146,9 @@ branchNameMap h itemList = do
         sgl <- Alias.resolveAlias (aliasHandle h) mItem gl
         return $ flip mapMaybe (SE.extract entrySeries) $ \entry ->
           case entry of
-            RawImportName _ ll asClauseOrNone -> do
-              let name = maybe (LL.reify ll) (\(RawAsClause _ _ _ alias) -> BN.reify alias) asClauseOrNone
-              Just (name, DD.new sgl ll)
+            RawImportName _ bp asClauseOrNone -> do
+              let name = maybe (BP.reify bp) (\(RawAsClause _ _ _ alias) -> BN.reify alias) asClauseOrNone
+              Just (name, DD.new sgl bp)
             RawImportWildcard {} ->
               Nothing
       RawStaticFileKey {} ->
@@ -233,10 +233,10 @@ interpretImportItemStaticFile h currentModule keyList = do
 interpretRawEntry :: RawImportEntry -> I.ImportedEntry
 interpretRawEntry entry =
   case entry of
-    RawImportName m ll Nothing ->
-      I.ImportedName m ll Nothing
-    RawImportName m ll (Just (RawAsClause _ _ mAs importAlias)) ->
-      I.ImportedName m ll $ Just (mAs, importAlias)
+    RawImportName m bp Nothing ->
+      I.ImportedName m bp Nothing
+    RawImportName m bp (Just (RawAsClause _ _ mAs importAlias)) ->
+      I.ImportedName m bp $ Just (mAs, importAlias)
     RawImportWildcard _ (RawAsClause _ _ mAs importAlias) ->
       I.NamespaceView mAs importAlias
 
@@ -255,32 +255,32 @@ interpretImportItem h liveness mustUpdateTag m locatorText entries = do
   unless (isLive h liveness) $ do
     forM_ entries $ \entry ->
       case entry of
-        I.ImportedName _ ll _ ->
-          liftIO $ UnusedTopLevelName.recordReference (topLevelReferenceLog h) Nothing (DD.new sgl ll)
+        I.ImportedName _ bp _ ->
+          liftIO $ UnusedTopLevelName.recordReference (topLevelReferenceLog h) Nothing (DD.new sgl bp)
         I.NamespaceView {} ->
           return ()
   when mustUpdateTag $ do
     liftIO $ Unused.insertGlobalLocator (unusedHandle h) (SGL.reify sgl) m locatorText
     forM_ entries $ \entry ->
       case entry of
-        I.ImportedName mImportedName ll explicitAliasOrNone -> do
-          let (mImportAlias, importAlias) = maybe (mImportedName, LL.baseName ll) id explicitAliasOrNone
-          liftIO $ Unused.insertLocalLocator (unusedHandle h) (LL.new importAlias) mImportAlias
+        I.ImportedName mImportedName bp explicitAliasOrNone -> do
+          let (mImportAlias, importAlias) = maybe (mImportedName, BP.baseName bp) id explicitAliasOrNone
+          liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
         I.NamespaceView mImportAlias importAlias ->
-          liftIO $ Unused.insertLocalLocator (unusedHandle h) (LL.new importAlias) mImportAlias
+          liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
   source <- getSource h mustUpdateTag m sgl locatorText
   return [ImportItem liveness source [I.ImportUse mustUpdateTag sgl entries]]
 
 ensureImportAliasConsistency :: I.ImportedEntry -> App ()
 ensureImportAliasConsistency entry =
   case entry of
-    I.ImportedName _ ll (Just (mImportAlias, importAlias))
-      | isConsName (BN.reify (LL.baseName ll)) /= isConsName (BN.reify importAlias) ->
+    I.ImportedName _ bp (Just (mImportAlias, importAlias))
+      | isConsName (BN.reify (BP.baseName bp)) /= isConsName (BN.reify importAlias) ->
           raiseError mImportAlias $
             "The import alias `"
               <> BN.reify importAlias
               <> "` must be capitalized like `"
-              <> BN.reify (LL.baseName ll)
+              <> BN.reify (BP.baseName bp)
               <> "`"
     _ ->
       return ()
@@ -338,8 +338,8 @@ attachPresetUseHint m (I.ImportUse mustUpdateTag sgl entries) =
 attachPresetEntryHint :: Hint -> I.ImportedEntry -> I.ImportedEntry
 attachPresetEntryHint m entry =
   case entry of
-    I.ImportedName _ ll alias ->
-      I.ImportedName m ll alias
+    I.ImportedName _ bp alias ->
+      I.ImportedName m bp alias
     I.NamespaceView _ alias ->
       I.NamespaceView m alias
 
@@ -352,7 +352,7 @@ interpretPreset h m currentModule = do
     Nothing -> do
       presetInfo <- GetEnabledPreset.getEnabledPreset (getEnabledPresetHandle h) currentModule
       items <- fmap concat $ forM presetInfo $ \(locatorText, presetNameList) -> do
-        let entries = map (\name -> I.ImportedName m (LL.new name) Nothing) presetNameList
+        let entries = map (\name -> I.ImportedName m (BP.new name) Nothing) presetNameList
         interpretImportItem h I.everywhere False m locatorText entries
       liftIO $ atomicModifyIORef' (presetCacheRef h) $ \m' -> (Map.insert (moduleID currentModule) items m', ())
       return items
