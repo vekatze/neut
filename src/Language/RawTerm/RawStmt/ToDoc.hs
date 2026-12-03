@@ -350,7 +350,7 @@ decStmt stmt =
             PI.horizontal $ D.text $ BN.reify name,
             PI.inject $ decTropeEntryBlock tropeEntryList
           ]
-    RawStmtVariadic kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
+    RawStmtRule kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
       let k = ruleKindToKeyword kind
       let series =
             SE.Series

@@ -123,8 +123,8 @@ inferStmt h stmt =
     WeakStmtTrope m name tropeEntryList -> do
       tropeEntryList' <- mapM (inferTropeEntry h) tropeEntryList
       return $ WeakStmtTrope m name tropeEntryList'
-    WeakStmtVariadic kind m dd -> do
-      return $ WeakStmtVariadic kind m dd
+    WeakStmtRule kind m dd -> do
+      return $ WeakStmtRule kind m dd
     WeakStmtNominal m geistList -> do
       geistList' <- forM geistList $ \(tag, geist) -> do
         geist' <- inferGeist h geist

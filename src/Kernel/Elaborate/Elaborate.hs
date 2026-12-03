@@ -398,8 +398,8 @@ elaborateStmt' h stmt = do
       let tropeStmt = StmtTrope (SavedHint m) name tropeEntryList'
       register h $ makeRegistration Nothing tropeStmt
       return ([tropeStmt], concat remarks)
-    WeakStmtVariadic kind m dd -> do
-      return ([StmtVariadic kind (SavedHint m) dd], [])
+    WeakStmtRule kind m dd -> do
+      return ([StmtRule kind (SavedHint m) dd], [])
     WeakStmtNominal _ geistList -> do
       forM_ geistList $ \(tag, geist) ->
         when (isExpandedTag tag) $
@@ -496,7 +496,7 @@ ensureEmbeddableStmt h stmt =
       return ()
     StmtTrope {} ->
       return ()
-    StmtVariadic {} ->
+    StmtRule {} ->
       return ()
     StmtForeign {} ->
       return ()
@@ -668,7 +668,7 @@ makeTermRegistration knownTraceSiteIDs stmt =
         }
     StmtTrope _ name tropeEntryList ->
       mempty {tropeEntries = [(name, tropeEntryList)]}
-    StmtVariadic {} ->
+    StmtRule {} ->
       mempty
     StmtForeign _ ->
       mempty
@@ -695,7 +695,7 @@ makeWeakRegistration stmt = do
       mempty
     WeakStmtNominal {} ->
       mempty
-    WeakStmtVariadic {} ->
+    WeakStmtRule {} ->
       mempty
     WeakStmtForeign foreignList ->
       mempty {foreignEntries = map (\(F.Foreign _ externalName sig) -> (DN.Ext externalName, sig)) foreignList}

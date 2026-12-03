@@ -240,7 +240,7 @@ _getGlobalNames stmt = do
       getGlobalNamesFromDefTerm stmtKind geist
     PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist}) ->
       getGlobalNamesFromDefType stmtKind typeGeist
-    PostRawStmtVariadic kind m name -> do
+    PostRawStmtRule kind m name -> do
       [(name, (m, Nothing, GN.Rule kind))]
     PostRawStmtNominal {} -> do
       []
@@ -328,7 +328,7 @@ _getGlobalNames' stmt = do
       [(name, (m, Nothing, GN.TopLevelFuncType Arity.arityS4 True False))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
-    StmtVariadic kind (SavedHint m) name -> do
+    StmtRule kind (SavedHint m) name -> do
       [(name, (m, Nothing, GN.Rule kind))]
     StmtForeign {} ->
       []

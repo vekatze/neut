@@ -96,7 +96,7 @@ data BaseRawStmt name
       (C, RT.RawTerm) -- resourceSize
       C
   | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry) Loc
-  | RawStmtVariadic
+  | RawStmtRule
       RuleKind
       C
       Hint
@@ -150,7 +150,7 @@ data PostRawStmt
       (DD.DefiniteDescription, C)
       (SE.Series RawTropeEntry)
       Loc
-  | PostRawStmtVariadic
+  | PostRawStmtRule
       RuleKind
       Hint
       DD.DefiniteDescription

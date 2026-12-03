@@ -446,7 +446,7 @@ clarifyStmt h stmt =
       return $ C.Def dd O.Clear [] (C.UpIntro $ C.VarGlobal liftedName Arity.arityS4 (FCT.Cod BLT.Pointer))
     StmtTrope {} -> do
       return $ C.Foreign [] -- nop
-    StmtVariadic {} -> do
+    StmtRule {} -> do
       return $ C.Foreign [] -- nop
     StmtForeign foreignList ->
       return $ C.Foreign foreignList

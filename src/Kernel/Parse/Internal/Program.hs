@@ -112,8 +112,8 @@ parseStmt isInNamespace h = do
       parseNominal h,
       parseNamespace h,
       parseResource h,
-      parseVariadic h FoldLeft,
-      parseVariadic h FoldRight,
+      parseRule h RuleLeft,
+      parseRule h RuleRight,
       parseForeign h,
       parseExpose
     ]
@@ -416,9 +416,9 @@ parseResource h = do
         raiseError m $
           "`resource` must have 3 elements, but found: " <> T.pack (show $ length $ SE.elems handlers)
 
-parseVariadic :: Handle -> RuleKind -> Parser (RawStmt, C)
-parseVariadic h vk = do
-  let k = ruleKindToKeyword vk
+parseRule :: Handle -> RuleKind -> Parser (RawStmt, C)
+parseRule h kind = do
+  let k = ruleKindToKeyword kind
   c1 <- keyword k
   m <- getCurrentHint
   (name, c2) <- baseName
@@ -431,7 +431,7 @@ parseVariadic h vk = do
       let l = (cLeaf, leaf, leafType)
       let n = (cNode, node, nodeType)
       let r = (cRoot, root, rootType)
-      return (RawStmtVariadic vk c1 m (name, c2) l n r (SE.trailingComment handlers) loc, c)
+      return (RawStmtRule kind c1 m (name, c2) l n r (SE.trailingComment handlers) loc, c)
     _ -> do
       lift $
         raiseError m $

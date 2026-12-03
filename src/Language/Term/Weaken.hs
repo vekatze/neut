@@ -59,8 +59,8 @@ weakenStmt stmt = do
       WeakStmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
     StmtTrope (SavedHint m) name tropeEntryList -> do
       WeakStmtTrope m name $ map weakenTropeEntry tropeEntryList
-    StmtVariadic kind (SavedHint m) name -> do
-      WeakStmtVariadic kind m name
+    StmtRule kind (SavedHint m) name -> do
+      WeakStmtRule kind m name
     StmtForeign foreignList ->
       WeakStmtForeign $ map weakenForeign foreignList
     StmtExpose exportList ->

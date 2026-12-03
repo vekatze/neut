@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Discern.Variadic (defineVariadic) where
+module Kernel.Parse.Internal.Discern.Rule (defineRule) where
 
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.RuleKind (RuleKind)
@@ -7,7 +7,7 @@ import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
 import Logger.Hint
 
-defineVariadic ::
+defineRule ::
   RuleKind ->
   Hint ->
   DD.DefiniteDescription ->
@@ -16,11 +16,11 @@ defineVariadic ::
   (RT.RawTerm, RT.RawType) ->
   Loc ->
   [PostRawStmt]
-defineVariadic kind m name (leaf, leafType) (node, nodeType) (root, rootType) loc = do
+defineRule kind m name (leaf, leafType) (node, nodeType) (root, rootType) loc = do
   let leafDef = makeDef m (DD.getLeafDD name) leaf leafType loc
   let nodeDef = makeDef m (DD.getNodeDD name) node nodeType loc
   let rootDef = makeDef m (DD.getRootDD name) root rootType loc
-  [PostRawStmtVariadic kind m name, leafDef, nodeDef, rootDef]
+  [PostRawStmtRule kind m name, leafDef, nodeDef, rootDef]
 
 makeDef :: Hint -> DD.DefiniteDescription -> RT.RawTerm -> RT.RawType -> Loc -> PostRawStmt
 makeDef m name e t loc = do

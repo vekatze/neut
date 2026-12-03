@@ -8,16 +8,16 @@ import Binary.Derive (deriveBinary)
 import Data.Text qualified as T
 
 data RuleKind
-  = FoldLeft
-  | FoldRight
+  = RuleLeft
+  | RuleRight
   deriving (Show, Eq)
 
 ruleKindToKeyword :: RuleKind -> T.Text
-ruleKindToKeyword vk =
-  case vk of
-    FoldLeft ->
+ruleKindToKeyword kind =
+  case kind of
+    RuleLeft ->
       "rule-left"
-    FoldRight ->
+    RuleRight ->
       "rule-right"
 
 deriveBinary [''RuleKind]

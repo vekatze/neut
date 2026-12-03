@@ -78,7 +78,7 @@ import Language.Common.NominalTag (isTemplateTag)
 import Language.Common.NumericLiteral
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimType qualified as PT
-import Language.Common.RuleKind (RuleKind (FoldLeft, FoldRight))
+import Language.Common.RuleKind (RuleKind (RuleLeft, RuleRight))
 import Language.Common.SlotSize
 import Language.Common.StmtKind qualified as SK
 import Language.Common.Text.Util
@@ -195,13 +195,13 @@ discernStmt h stmt = do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
           TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
       return [WeakStmtTrope m dd tropeEntryList']
-    PostRawStmtVariadic kind m dd -> do
+    PostRawStmtRule kind m dd -> do
       registerTopLevelName h stmt
       liftIO $ NameMap.recordRuleParts (H.nameMapHandle h) dd
       liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd True m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
         TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
-      return [WeakStmtVariadic kind m dd]
+      return [WeakStmtRule kind m dd]
     PostRawStmtNominal _ m geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
         NameMap.registerGeist (H.nameMapHandle h) tag geist
@@ -450,10 +450,10 @@ discern h term =
       let args = map quoteArg $ SE.extract es
       let unquote e = m :< RT.CodeElim [] [] (e, [])
       case kind of
-        FoldLeft -> do
+        RuleLeft -> do
           foldedTerm <- buildFoldLeft nodeTM (leafTM : args)
           discern h (unquote (m :< RT.piElim rootTM [foldedTerm]))
-        FoldRight -> do
+        RuleRight -> do
           foldedTerm <- buildFoldRight nodeTM (args ++ [leafTM])
           discern h (unquote (m :< RT.piElim rootTM [foldedTerm]))
     m :< RT.PiElimMeta name _ mImpArgs _ es _ mDefaultArgs -> do

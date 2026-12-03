@@ -27,7 +27,7 @@ import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Common.Source (Source)
 import Kernel.Common.Source qualified as Source
 import Kernel.Parse.Internal.Discern.Data (defineData)
-import Kernel.Parse.Internal.Discern.Variadic (defineVariadic)
+import Kernel.Parse.Internal.Discern.Rule (defineRule)
 import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
@@ -162,9 +162,9 @@ postprocess' h nsPath stmt = do
     RawStmtTrope c m (name, c1) tropeEntryList loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       [PostRawStmtTrope c m (name', c1) tropeEntryList loc]
-    RawStmtVariadic kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
+    RawStmtRule kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      defineVariadic kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc
+      defineRule kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc
     RawStmtNominal c m geistList -> do
       let geistList' = fmap (\(tag, geist, endLoc) -> (tag, liftGeist h nsPath geist, endLoc)) geistList
       [PostRawStmtNominal c m geistList']
@@ -300,7 +300,7 @@ rawParamKeyEntries stmt = do
       []
     PostRawStmtTrope {} ->
       []
-    PostRawStmtVariadic {} ->
+    PostRawStmtRule {} ->
       []
     PostRawStmtForeign {} ->
       []
@@ -346,7 +346,7 @@ cachedParamKeyEntries stmt = do
       []
     StmtTrope {} ->
       []
-    StmtVariadic {} ->
+    StmtRule {} ->
       []
     StmtForeign {} ->
       []

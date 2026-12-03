@@ -76,7 +76,7 @@ data StmtF t a
       a -- copier
       a -- resourceSize
   | StmtTrope SavedHint DD.DefiniteDescription [TropeEntryF t a]
-  | StmtVariadic RuleKind SavedHint DD.DefiniteDescription
+  | StmtRule RuleKind SavedHint DD.DefiniteDescription
   | StmtForeign [F.Foreign]
   | StmtExpose [(SavedHint, DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
   | StmtNamespace SavedHint DD.DefiniteDescription
@@ -100,7 +100,7 @@ getStmtName' stmt =
       return (m, name)
     StmtTrope (SavedHint m) name _ ->
       return (m, name)
-    StmtVariadic _ (SavedHint m) name ->
+    StmtRule _ (SavedHint m) name ->
       return (m, name)
     StmtForeign _ ->
       Nothing

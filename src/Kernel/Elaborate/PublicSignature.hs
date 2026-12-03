@@ -40,7 +40,7 @@ checkStmt globalHandle baseModule stmt =
       return ()
     Stmt.StmtTrope {} ->
       return ()
-    Stmt.StmtVariadic {} ->
+    Stmt.StmtRule {} ->
       return ()
     Stmt.StmtForeign _ ->
       return ()

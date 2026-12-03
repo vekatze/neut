@@ -114,8 +114,8 @@ compressStmt stmt = do
     Stmt.StmtTrope m name tropeEntryList -> do
       tropeEntryList' <- mapM compressTropeEntry tropeEntryList
       return (Stmt.StmtTrope m name tropeEntryList', IntSet.empty)
-    Stmt.StmtVariadic kind m name -> do
-      return (Stmt.StmtVariadic kind m name, IntSet.empty)
+    Stmt.StmtRule kind m name -> do
+      return (Stmt.StmtRule kind m name, IntSet.empty)
     Stmt.StmtForeign foreignList ->
       return (Stmt.StmtForeign foreignList, IntSet.empty)
     Stmt.StmtExpose exportList ->
@@ -157,8 +157,8 @@ extendStmt remapping stmt =
       Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
     Stmt.StmtTrope m name tropeEntryList -> do
       Stmt.StmtTrope m name $ map (extendTropeEntry remapping) tropeEntryList
-    Stmt.StmtVariadic kind m name -> do
-      Stmt.StmtVariadic kind m name
+    Stmt.StmtRule kind m name -> do
+      Stmt.StmtRule kind m name
     Stmt.StmtForeign foreignList ->
       Stmt.StmtForeign foreignList
     Stmt.StmtExpose exportList ->
