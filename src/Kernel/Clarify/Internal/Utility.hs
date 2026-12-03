@@ -1,18 +1,18 @@
 module Kernel.Clarify.Internal.Utility
   ( Handle,
-    ResourceSpec (..),
+    MuxSpec (..),
     new,
     returnIntComp,
-    toAffineApp,
-    toAffineAppWith,
-    toDropInPlaceAppWith,
-    toRelevantApp,
-    toRelevantAppWith,
+    toDiscardApp,
+    toDiscardAppWith,
+    toDiscardInPlaceAppWith,
+    toCopyApp,
+    toCopyAppWith,
     toCopyIntoApp,
     bindLet,
     bindLetWithReducibility,
-    registerSwitcher,
-    makeSwitcherStmt,
+    registerMux,
+    makeMuxStmt,
     getEnumElim,
   )
 where
@@ -31,8 +31,8 @@ import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase
 import Language.Comp.EnumCase qualified as EC
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as Subst
-import Language.Comp.Switcher qualified as Switcher
 
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
@@ -44,31 +44,31 @@ new :: Gensym.Handle -> Subst.Handle -> AuxEnv.Handle -> Handle
 new gensymHandle substHandle auxEnvHandle = do
   Handle {..}
 
--- toAffineApp h x t ~>
---   bind exp := t in
---   exp @ (0, x, 1)
-toAffineApp :: Handle -> C.Value -> C.Comp -> IO C.Comp
-toAffineApp h v t = do
-  toAffineAppWith h False v t
+-- toDiscardApp h x t ~>
+--   bind mux := t in
+--   mux @ (0, x, 1)
+toDiscardApp :: Handle -> C.Value -> C.Comp -> IO C.Comp
+toDiscardApp h v t = do
+  toDiscardAppWith h False v t
 
-toAffineAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
-toAffineAppWith h forceInline v t = do
-  callSwitcher h forceInline Switcher.discardSwitch v C.true t
+toDiscardAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
+toDiscardAppWith h forceInline v t = do
+  callMux h forceInline Selector.discardSelector v C.true t
 
-toDropInPlaceAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
-toDropInPlaceAppWith h forceInline v t = do
-  callSwitcher h forceInline Switcher.discardSwitch v C.false t
+toDiscardInPlaceAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
+toDiscardInPlaceAppWith h forceInline v t = do
+  callMux h forceInline Selector.discardSelector v C.false t
 
--- toRelevantApp h x t ~>
---   bind exp := t in
---   exp @ (1, x, null)
-toRelevantApp :: Handle -> C.Value -> C.Comp -> IO C.Comp
-toRelevantApp h v t = do
-  toRelevantAppWith h False v t
+-- toCopyApp h x t ~>
+--   bind mux := t in
+--   mux @ (1, x, null)
+toCopyApp :: Handle -> C.Value -> C.Comp -> IO C.Comp
+toCopyApp h v t = do
+  toCopyAppWith h False v t
 
-toRelevantAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
-toRelevantAppWith h forceInline v t = do
-  callSwitcher h forceInline Switcher.copySwitch v C.null t
+toCopyAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
+toCopyAppWith h forceInline v t = do
+  callMux h forceInline Selector.copySelector v C.null t
 
 toCopyIntoApp :: Handle -> C.Value -> C.Value -> C.Comp -> IO C.Comp
 toCopyIntoApp h source dest t = do
@@ -76,13 +76,13 @@ toCopyIntoApp h source dest t = do
 
 toCopyIntoAppWith :: Handle -> C.ForceInline -> C.Value -> C.Value -> C.Comp -> IO C.Comp
 toCopyIntoAppWith h forceInline source dest t = do
-  callSwitcher h forceInline Switcher.copySwitch source dest t
+  callMux h forceInline Selector.copySelector source dest t
 
-callSwitcher :: Handle -> C.ForceInline -> Integer -> C.Value -> C.Value -> C.Comp -> IO C.Comp
-callSwitcher h forceInline switch arg extra t = do
-  (expVarName, expVar) <- Gensym.createVar (gensymHandle h) "exp"
-  let args = [Switcher.switchValue switch, arg, extra]
-  return $ C.UpElim True expVarName t (C.PiElimDownElim forceInline expVar args)
+callMux :: Handle -> C.ForceInline -> Integer -> C.Value -> C.Value -> C.Comp -> IO C.Comp
+callMux h forceInline selector arg extra t = do
+  (muxVarName, muxVar) <- Gensym.createVar (gensymHandle h) "mux"
+  let args = [Selector.selectorValue selector, arg, extra]
+  return $ C.UpElim True muxVarName t (C.PiElimDownElim forceInline muxVar args)
 
 bindLet :: [(Ident, C.Comp)] -> C.Comp -> C.Comp
 bindLet =
@@ -96,32 +96,32 @@ bindLetWithReducibility isReducible binder cont =
     (x, e) : xes ->
       C.UpElim isReducible x e $ bindLetWithReducibility isReducible xes cont
 
-makeSwitcher ::
+makeMux ::
   Handle ->
-  ResourceSpec ->
+  MuxSpec ->
   IO ([Ident], C.Comp)
-makeSwitcher h resourceSpec = do
-  let ResourceSpec {discard, copy, size, defaultValues} = resourceSpec
-  let (argVarName, _) = arg resourceSpec
-  let (extraVarName, _) = extra resourceSpec
-  let (switchVarName, switchVar) = switch resourceSpec
-  let defaultCases = zipWith (\i v -> (EC.Int (Switcher.defaultLabelSwitch i), C.UpIntro v)) [0 ..] defaultValues
-  let branchList = (EC.Int Switcher.copySwitch, copy) : (EC.Int Switcher.sizeSwitch, size) : defaultCases
-  enumElim <- getEnumElim h [argVarName, extraVarName] switchVar discard branchList
-  return ([switchVarName, argVarName, extraVarName], enumElim)
+makeMux h muxSpec = do
+  let MuxSpec {discard, copy, size, defaultValues} = muxSpec
+  let (argVarName, _) = arg muxSpec
+  let (extraVarName, _) = extra muxSpec
+  let (selectorVarName, selectorVar) = selector muxSpec
+  let defaultCases = zipWith (\i v -> (EC.Int (Selector.defaultLabelSelector i), C.UpIntro v)) [0 ..] defaultValues
+  let branchList = (EC.Int Selector.copySelector, copy) : (EC.Int Selector.sizeSelector, size) : defaultCases
+  enumElim <- getEnumElim h [argVarName, extraVarName] selectorVar discard branchList
+  return ([selectorVarName, argVarName, extraVarName], enumElim)
 
-makeSwitcherStmt ::
+makeMuxStmt ::
   Handle ->
   O.Opacity ->
   DD.DefiniteDescription ->
-  ResourceSpec ->
+  MuxSpec ->
   IO C.CompStmt
-makeSwitcherStmt h opacity name resourceSpec = do
-  (params, e) <- makeSwitcher h resourceSpec
+makeMuxStmt h opacity name muxSpec = do
+  (params, e) <- makeMux h muxSpec
   return $ C.Def name opacity params e
 
-data ResourceSpec = ResourceSpec
-  { switch :: (Ident, C.Value),
+data MuxSpec = MuxSpec
+  { selector :: (Ident, C.Value),
     arg :: (Ident, C.Value),
     extra :: (Ident, C.Value),
     discard :: C.Comp,
@@ -134,14 +134,14 @@ returnIntComp :: Integer -> C.Comp
 returnIntComp value =
   C.UpIntro $ C.Int slotIntSize value
 
-registerSwitcher ::
+registerMux ::
   Handle ->
   O.Opacity ->
   DD.DefiniteDescription ->
-  ResourceSpec ->
+  MuxSpec ->
   IO ()
-registerSwitcher h opacity name resourceSpec = do
-  (params, e) <- makeSwitcher h resourceSpec
+registerMux h opacity name muxSpec = do
+  (params, e) <- makeMux h muxSpec
   AuxEnv.insert (auxEnvHandle h) name (C.Def name opacity params e)
 
 getEnumElim :: Handle -> [Ident] -> C.Value -> C.Comp -> [(EnumCase, C.Comp)] -> IO C.Comp

@@ -3,7 +3,7 @@ module Language.Common.Arity
     fromInt,
     zero,
     reify,
-    arityS4,
+    muxArity,
     add,
   )
 where
@@ -22,9 +22,9 @@ zero :: Arity
 zero =
   MakeArity {reify = 0}
 
--- S4@(switch, target, extra)
-arityS4 :: Arity
-arityS4 =
+-- mux@(selector, value, extra)
+muxArity :: Arity
+muxArity =
   MakeArity 3
 
 add :: Arity -> Arity -> Arity

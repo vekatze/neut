@@ -329,7 +329,7 @@ _getGlobalNames' stmt = do
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
     StmtDefineResource (SavedHint m) _ name _ _ _ _ _ -> do
-      [(name, (m, Nothing, GN.TopLevelFuncType Arity.arityS4 True False))]
+      [(name, (m, Nothing, GN.TopLevelFuncType Arity.muxArity True False))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     StmtRule kind (SavedHint m) name -> do

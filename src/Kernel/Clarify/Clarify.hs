@@ -31,7 +31,7 @@ import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Handle.AuxEnv qualified as AuxEnv
 import Kernel.Clarify.Internal.Linearize qualified as Linearize
 import Kernel.Clarify.Internal.Sigma qualified as Sigma
-import Kernel.Clarify.Internal.Utility (toRelevantAppWith)
+import Kernel.Clarify.Internal.Utility (toCopyAppWith)
 import Kernel.Clarify.Internal.Utility qualified as Utility
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Data qualified as Data
@@ -80,8 +80,8 @@ import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase qualified as EC
 import Language.Comp.Reduce qualified as Reduce
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as CompSubst
-import Language.Comp.Switcher qualified as Switcher
 import Language.Term.Chain (nubFreeVariables)
 import Language.Term.Chain qualified as TM
 import Language.Term.DataInfo qualified as DataInfo
@@ -387,9 +387,9 @@ clarifyEntryPoint h = do
 
 makeBaseAuxEnv :: Sigma.Handle -> IO [C.CompStmt]
 makeBaseAuxEnv sigmaHandle = do
-  immS4 <- Sigma.makeImmediateS4 sigmaHandle
-  clsS4 <- Sigma.makeClosureS4 sigmaHandle
-  return [immS4, clsS4]
+  immediateMux <- Sigma.makeImmediateMux sigmaHandle
+  closureMux <- Sigma.makeClosureMux sigmaHandle
+  return [immediateMux, closureMux]
 
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
@@ -434,16 +434,16 @@ clarifyStmt h stmt =
     StmtDefineResource (SavedHint m) _ dd resourceID _ discarder copier resourceSize -> do
       let liftedName = DD.makeResourceName dd resourceID
       let context = newContext liftedName
-      switch <- liftIO $ Gensym.createVar (gensymHandle h) "switch"
+      selector <- liftIO $ Gensym.createVar (gensymHandle h) "selector"
       arg@(argVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
       extra@(extraVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
       size <- clarifyResourceSize resourceSize
       let resourceArgs = [m :< TM.Var argVarName, m :< TM.Var extraVarName]
       discard <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal discarder [] resourceArgs [])
       copy <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal copier [] resourceArgs [])
-      let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues = []}
-      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Transparent liftedName resourceSpec
-      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.arityS4 (FCT.Cod BLT.Pointer))
+      let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
+      liftIO $ Utility.registerMux (utilityHandle h) O.Transparent liftedName muxSpec
+      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.muxArity (FCT.Cod BLT.Pointer))
     StmtTrope {} -> do
       return $ C.Foreign [] -- nop
     StmtRule {} -> do
@@ -508,17 +508,17 @@ claimSource h sizeComp sourceName = do
 makeEnvParam :: Handle -> IO (Ident, C.Comp)
 makeEnvParam h = do
   x <- Gensym.newIdentFromText (gensymHandle h) "env"
-  return (x, Sigma.returnImmediateS4) -- top-level function's env is always null
+  return (x, Sigma.returnImmediateMux) -- top-level function's env is always null
 
 makeSwitchParam :: Handle -> IO (Ident, C.Comp)
 makeSwitchParam h = do
   x <- Gensym.newIdentFromText (gensymHandle h) "sw"
-  return (x, Sigma.returnImmediateS4)
+  return (x, Sigma.returnImmediateMux)
 
 getSizeComp :: Handle -> C.Comp -> IO C.Comp
 getSizeComp h codType = do
   (typeName, typeVar) <- Gensym.createVar (gensymHandle h) "type"
-  let sizeQuery = C.PiElimDownElim True typeVar [Switcher.switchValue Switcher.sizeSwitch, C.null, C.null]
+  let sizeQuery = C.PiElimDownElim True typeVar [Selector.selectorValue Selector.sizeSelector, C.null, C.null]
   return $ C.UpElim True typeName codType sizeQuery
 
 toDestPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
@@ -547,8 +547,8 @@ envTypeForGlobal h name = do
   useImmediate <- not <$> hasDefaultParams h name
   return $
     if useImmediate
-      then Sigma.immediateS4
-      else C.VarGlobal (defaultEnvTypeName name) Arity.arityS4 (FCT.Cod BLT.Pointer)
+      then Sigma.immediateMux
+      else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity (FCT.Cod BLT.Pointer)
 
 getGlobalRefInfo :: AttrVG.Attr -> (Arity.Arity, FCT.ForeignCodType BLT.BaseLowType)
 getGlobalRefInfo AttrVG.Attr {arity, isDestPassing} = do
@@ -565,14 +565,14 @@ registerDefaultEnvType h name defaultValues = do
     let envTypeName = defaultEnvTypeName name
     isAlreadyRegistered <- AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) envTypeName
     unless isAlreadyRegistered $ do
-      switch <- Gensym.createVar (gensymHandle h) "switch"
+      selector <- Gensym.createVar (gensymHandle h) "selector"
       arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
       extra <- Gensym.createVar (gensymHandle h) "extra"
       let discard = C.UpIntro C.null
       let copy = C.UpIntro argVar
-      let size = Utility.returnIntComp Switcher.directSize
-      let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues}
-      Utility.registerSwitcher (utilityHandle h) O.Transparent envTypeName resourceSpec
+      let size = Utility.returnIntComp Selector.directSize
+      let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues}
+      Utility.registerMux (utilityHandle h) O.Transparent envTypeName muxSpec
 
 registerDefaultFunctions ::
   Handle ->
@@ -773,7 +773,7 @@ clarifyType :: Handle -> Context -> TM.Type -> App C.Comp
 clarifyType h context ty =
   case ty of
     _ :< TM.Tau -> do
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.TyVar x -> do
       return $ C.UpIntro $ C.VarLocal x
     _ :< TM.TyVarGlobal (AttrVG.Attr {..}) x -> do
@@ -792,12 +792,12 @@ clarifyType h context ty =
       args' <- mapM (clarifyTypePlus h context) args
       liftIO $ callClosure h CC.normal t' args' [] []
     _ :< TM.Pi {} ->
-      return Sigma.returnClosureS4
+      return Sigma.returnClosureMux
     m :< TM.Data _ name dataArgs -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
         Just OD.Enum ->
-          return Sigma.returnImmediateS4
+          return Sigma.returnImmediateMux
         Just OD.Unary -> do
           specializedArgType <- specializeUnaryDataType h m name dataArgs
           clarifyType h context specializedArgType
@@ -817,17 +817,17 @@ clarifyType h context ty =
     _ :< TM.Box t -> do
       clarifyType h context t
     _ :< TM.BoxNoema {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Embed {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Code t -> do
       clarifyType h context t
     _ :< TM.PrimType {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Resource dd resourceID -> do
-      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.arityS4 (FCT.Cod BLT.Pointer)
+      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity (FCT.Cod BLT.Pointer)
     _ :< TM.Void ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
 
 embody :: Handle -> Context -> [(BinderF TM.Type, TM.Term)] -> TM.Term -> App C.Comp
 embody h context xets cont =
@@ -837,10 +837,10 @@ embody h context xets cont =
     (mxt@(_, _, x, t), e) : rest -> do
       t' <- clarifyType h context t
       (valueVarName, value, valueVar) <- clarifyPlus h context e
-      relApp <- liftIO $ toRelevantAppWith (utilityHandle h) True valueVar t'
+      copyApp <- liftIO $ toCopyAppWith (utilityHandle h) True valueVar t'
       cont' <- embody h (extendContext [mxt] context) rest cont
       cont'' <- liftIO $ Linearize.linearizeUser (linearizeHandle h) [(x, t')] cont'
-      return $ Utility.bindLet [(valueVarName, value), (x, relApp)] cont''
+      return $ Utility.bindLet [(valueVarName, value), (x, copyApp)] cont''
 
 data TermBinding = TermBinding
   { termBindingIsReducible :: C.IsReducible,
@@ -923,7 +923,7 @@ clarifyStaticValue h context term =
           | otherwise ->
               raiseCritical m "Found a malformed unary data in Clarify.clarifyStaticValue"
         _ -> do
-          typeArgSlots <- mapM (staticTypeRep h context) (dataArgs ++ consImpArgs)
+          typeArgSlots <- mapM (staticMux h context) (dataArgs ++ consImpArgs)
           consArgSlots <- mapM (clarifyStaticValue h context) consArgs
           dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
           consInfo <- getConsInfoByDiscriminant h m discriminant (DI.consInfoList dataInfo)
@@ -952,7 +952,7 @@ clarifyStaticValue h context term =
     _ :< TM.Magic _ (M.LowMagic (LM.OpaqueValue e)) ->
       clarifyStaticValue h context e
     _ :< TM.TauIntro ty ->
-      staticTypeRep h context ty
+      staticMux h context ty
     m :< TM.Prim primValue ->
       case primValue of
         PV.Int _ size l ->
@@ -1038,37 +1038,37 @@ discriminantEntries shape discriminant =
     Just width ->
       [(CL.StoredDirect width, C.Int slotIntSize (D.reify discriminant))]
 
-staticTypeRep :: Handle -> Context -> TM.Type -> App C.Value
-staticTypeRep h context ty =
+staticMux :: Handle -> Context -> TM.Type -> App C.Value
+staticMux h context ty =
   case ty of
     _ :< TM.Tau ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Pi {} ->
-      return Sigma.closureS4
+      return Sigma.closureMux
     m :< TM.Data _ name dataArgs -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
         Just OD.Enum ->
-          return Sigma.immediateS4
+          return Sigma.immediateMux
         Just OD.Unary -> do
           specializedArgType <- specializeUnaryDataType h m name dataArgs
-          staticTypeRep h context specializedArgType
+          staticMux h context specializedArgType
         _ ->
-          return $ C.VarGlobal (DD.getFormDD name) Arity.arityS4 (FCT.Cod BLT.Pointer)
+          return $ C.VarGlobal (DD.getFormDD name) Arity.muxArity (FCT.Cod BLT.Pointer)
     _ :< TM.Box t ->
-      staticTypeRep h context t
+      staticMux h context t
     _ :< TM.BoxNoema {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Embed {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Code t ->
-      staticTypeRep h context t
+      staticMux h context t
     _ :< TM.PrimType {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Void ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Resource dd resourceID ->
-      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.arityS4 (FCT.Cod BLT.Pointer)
+      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity (FCT.Cod BLT.Pointer)
     m :< TM.TyVarGlobal {} ->
       clarifyType h context ty >>= staticClosureOf h m
     _ :< TM.TyApp {} ->
@@ -1081,13 +1081,13 @@ registerTypeStub h context ty = do
   stubID <- liftIO $ freshLocalNameID h (currentFunction context)
   let name = DD.appendText (currentFunction context) ("#type-stub." <> T.pack (show stubID))
   typeValue <- clarifyType h context ty
-  (switchName, switchVar) <- liftIO $ Gensym.createVar (gensymHandle h) "switch"
+  (selectorName, selectorVar) <- liftIO $ Gensym.createVar (gensymHandle h) "selector"
   (argName, argVar) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
   (extraName, extraVar) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
   (typeName, typeVar) <- liftIO $ Gensym.createVar (gensymHandle h) "type"
-  let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [switchVar, argVar, extraVar])
-  liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [switchName, argName, extraName] body)
-  return $ C.VarGlobal name Arity.arityS4 (FCT.Cod BLT.Pointer)
+  let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [selectorVar, argVar, extraVar])
+  liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [selectorName, argName, extraName] body)
+  return $ C.VarGlobal name Arity.muxArity (FCT.Cod BLT.Pointer)
 
 newStaticDataLabel :: Handle -> IO T.Text
 newStaticDataLabel h = do
@@ -1113,7 +1113,7 @@ clarifyDataTypeDef h name dataParams consInfoList = do
   od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
   case od of
     Just OD.Enum ->
-      liftIO (Sigma.returnSigmaEnumS4 (sigmaHandle h) name O.Transparent)
+      liftIO (Sigma.returnSigmaEnumMux (sigmaHandle h) name O.Transparent)
         >>= clarifyStmtDefineBody' h name xts
     Just OD.Unary -> do
       case consInfoList of
@@ -1125,7 +1125,7 @@ clarifyDataTypeDef h name dataParams consInfoList = do
     _ -> do
       let shape = DI.cellShapeOf (dataSize h) dataParams consInfoList
       dataInfo' <- mapM (clarifyDataClause h context shape dataParams) consInfoList
-      liftIO (Sigma.returnSigmaDataS4 (sigmaHandle h) name O.Opaque shape dataInfo')
+      liftIO (Sigma.returnSigmaDataMux (sigmaHandle h) name O.Opaque shape dataInfo')
         >>= clarifyStmtDefineBody' h name xts
 
 getDataCellByteSizeFromType :: Handle -> TM.Type -> App Int
@@ -1582,7 +1582,7 @@ clarifyResourceSize :: TM.Term -> App C.Comp
 clarifyResourceSize resourceSize@(m :< _) = do
   case Resource.layoutOf resourceSize of
     Just Resource.Direct ->
-      return $ Utility.returnIntComp Switcher.directSize
+      return $ Utility.returnIntComp Selector.directSize
     Just (Resource.Flattened byteSize) ->
       return $ Utility.returnIntComp (toInteger byteSize)
     Nothing ->
@@ -1643,7 +1643,7 @@ returnClosure h context lamID mName opacity isDestPassing codType fvs xts source
   xts'' <- dropFst <$> clarifyBinder h context xts
   envLayout <- closureEnvLayout h fvs
   let name = DD.getLambdaDD (currentFunction context) mName lamID
-  fvEnvSigma <- liftIO $ Sigma.closureEnvS4 (sigmaHandle h) name envLayout fvs'' defaultValues
+  fvEnvSigma <- liftIO $ Sigma.closureEnvMux (sigmaHandle h) name envLayout fvs'' defaultValues
   let fvEnv = C.SigmaIntro envLayout (map (C.VarLocal . fst) fvs'')
   let arity = Arity.fromInt $ length xts'' + if isDestPassing then 3 else 2
   isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
@@ -1755,8 +1755,8 @@ resolveDefaultTriple h envTypeVarName envVar prefixVals (i, mOverride) =
       return triple
     Nothing -> do
       (labelName, labelVar) <- Gensym.createVar (gensymHandle h) "label"
-      let labelSwitch = Switcher.switchValue (Switcher.defaultLabelSwitch i)
-      let labelComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [labelSwitch, C.null, C.null]
+      let labelSelector = Selector.selectorValue (Selector.defaultLabelSelector i)
+      let labelComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [labelSelector, C.null, C.null]
       defaultComp <-
         Utility.bindLet [(labelName, labelComp)]
           <$> callDefaultLabel h envTypeVarName envVar prefixVals labelVar
@@ -1820,8 +1820,8 @@ callDefaultLabel ::
   IO C.Comp
 callDefaultLabel h envTypeVarName envVar prefixVals labelVar = do
   (envCopyName, envCopyVar) <- Gensym.createVar (gensymHandle h) "env"
-  let copySwitch = Switcher.switchValue Switcher.copySwitch
-  let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySwitch, envVar, C.null]
+  let copySelector = Selector.selectorValue Selector.copySelector
+  let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySelector, envVar, C.null]
   return $
     Utility.bindLet [(envCopyName, envCopyComp)] $
       C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.false])
@@ -1829,7 +1829,7 @@ callDefaultLabel h envTypeVarName envVar prefixVals labelVar = do
 newClosureNames :: Handle -> IO ((Ident, C.Value), Ident, (Ident, C.Value), (Ident, C.Value))
 newClosureNames h = do
   closureVarInfo <- Gensym.createVar (gensymHandle h) "closure"
-  envTypeVarName <- Gensym.newIdentFromText (gensymHandle h) "exp"
+  envTypeVarName <- Gensym.newIdentFromText (gensymHandle h) "env-type"
   envVarInfo <- Gensym.createVar (gensymHandle h) "env"
   lamVarInfo <- Gensym.createVar (gensymHandle h) "thunk"
   return (closureVarInfo, envTypeVarName, envVarInfo, lamVarInfo)
@@ -1864,7 +1864,7 @@ lambdaPrefixNoetic ::
   IO C.Comp
 lambdaPrefixNoetic h envLayout fvs slotVarList envVar = do
   -- as == [APP-1, ..., APP-n]
-  as <- forM fvs $ \(x, t) -> Utility.toRelevantApp (utilityHandle h) (C.VarLocal x) t
+  as <- forM fvs $ \(x, t) -> Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
   (varNameList, varList) <- mapAndUnzipM (const $ Gensym.createVar (gensymHandle h) "pair") fvs
   storeBody <- storeValuesInSlots h varList slotVarList
   body <- Linearize.linearize (linearizeHandle h) fvs $ Utility.bindLet (zip varNameList as) storeBody

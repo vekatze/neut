@@ -66,8 +66,8 @@ import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar (createVar)
 import Language.Comp.EnumCase qualified as EC
 import Language.Comp.Reduce qualified as Reduce
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as Subst
-import Language.Comp.Switcher qualified as Switcher
 import Language.LowComp.DeclarationName qualified as DN
 import Language.LowComp.LowComp qualified as LC
 import Language.LowComp.Render qualified as LCR
@@ -139,7 +139,7 @@ lower h stmtList auxStmtList = do
   let auxNameSet = S.fromList $ mapMaybe C.getCompStmtName auxStmtList
   liftIO $ registerInternalNames h (stmtList ++ auxStmtList)
   liftIO $ forM DD.baseTypes $ \dd ->
-    insDeclEnv h (DN.Internal dd) Arity.arityS4 (FCT.Cod BLT.Pointer)
+    insDeclEnv h (DN.Internal dd) Arity.muxArity (FCT.Cod BLT.Pointer)
   stmtDefList <- catMaybes <$> mapM (lowerStmt h) stmtList
   auxDefList <- lowerAuxStmtList h auxNameSet auxStmtList
   LC.LowCodeNormal <$> liftIO (summarize h (stmtDefList ++ auxDefList))
@@ -398,8 +398,8 @@ lowerComp h term k =
 isSizeQuery :: C.ForceInline -> [C.Value] -> Bool
 isSizeQuery forceInline ds =
   case ds of
-    [C.Int _ switch, _, _]
-      | switch == Switcher.sizeSwitch ->
+    [C.Int _ selector, _, _]
+      | selector == Selector.sizeSelector ->
           forceInline
     _ ->
       False

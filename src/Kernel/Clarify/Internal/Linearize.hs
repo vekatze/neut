@@ -113,7 +113,7 @@ wrapBinder h resourceOpMode activeSet (binderName, binderType) body bodyOccMap =
       (headerOccMap, t') <- distinguishComp h activeSet binderType
       let forceInline = resourceOpModeToForceInline resourceOpMode
       discardUnusedVar <-
-        Utility.toAffineAppWith (utilityHandle h) forceInline binderVar t'
+        Utility.toDiscardAppWith (utilityHandle h) forceInline binderVar t'
       return (appendOccMaps headerOccMap restOccMap, C.UpElim True hole discardUnusedVar body)
     [z] -> do
       return (restOccMap, C.UpElim True z (C.UpIntro binderVar) body)
@@ -148,9 +148,9 @@ insertHeader h resourceOpMode activeSet localName z1 zs t e =
       (restOccMap, e') <- insertHeader h resourceOpMode activeSet localName z2 rest t e
       (copyOccMap, t') <- distinguishComp h activeSet t
       let forceInline = resourceOpModeToForceInline resourceOpMode
-      copyRelevantVar <-
-        Utility.toRelevantAppWith (utilityHandle h) forceInline (C.VarLocal localName) t'
-      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z1 copyRelevantVar e')
+      copyLocalVar <-
+        Utility.toCopyAppWith (utilityHandle h) forceInline (C.VarLocal localName) t'
+      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z1 copyLocalVar e')
 
 distinguishComp :: Handle -> ActiveSet -> C.Comp -> IO (OccMap, C.Comp)
 distinguishComp h activeSet term
