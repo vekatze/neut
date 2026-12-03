@@ -11,7 +11,8 @@ import Language.Common.GlobalLocator qualified as GL
 import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleAlias qualified as MA
 import Language.Common.NominalTag
-import Language.Common.RuleKind (ruleKindToKeyword)
+import Language.Common.NominalTag qualified as NT
+import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.UnusedGlobalLocators (UnusedGlobalLocators, isUsedGL)
 import Language.Common.UnusedLocalLocators (UnusedLocalLocators, isUsedLL)
@@ -314,7 +315,7 @@ decStmt stmt =
               | RT.isConstLike (RT.geist def) ->
                   "constant"
             _ ->
-              SK.keyword stmtKind
+              SK.toText stmtKind
       RT.decodeDef (RT.nameToDoc . N.Bare) RT.defaultParamToDoc keyword c (fmap BN.reify def)
     RawStmtDefineAlias c def -> do
       RT.decodeTypeDef (RT.nameToDoc . N.Bare) "alias" c (fmap BN.reify def)
@@ -351,7 +352,7 @@ decStmt stmt =
             PI.inject $ decTropeEntryBlock tropeEntryList
           ]
     RawStmtRule kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
-      let k = ruleKindToKeyword kind
+      let k = RK.toText kind
       let series =
             SE.Series
               { elems = [(ct, leaf), (cn, node), (cr, root)],
@@ -489,7 +490,7 @@ decNominalGeist :: (NominalTag, RT.RawNominalGeist BN.BaseName, Loc) -> D.Doc
 decNominalGeist (tag, geist, _) = do
   let decode = if isTermTag tag then RT.decGeist else RT.decGeistSimple
   PI.arrange
-    [ PI.horizontal $ D.text (nominalTagToText tag),
+    [ PI.horizontal $ D.text (NT.toText tag),
       PI.inject $ decode (D.text . BN.reify) RT.nominalDefaultParamToDoc geist
     ]
 

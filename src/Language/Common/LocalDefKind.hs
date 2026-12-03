@@ -3,7 +3,7 @@ module Language.Common.LocalDefKind
     toOpacity,
     isMeta,
     getHeadOnlyKind,
-    keyword,
+    toText,
     fromText,
   )
 where
@@ -70,8 +70,8 @@ fromText text =
     _ ->
       Nothing
 
-keyword :: LocalDefKind -> T.Text
-keyword k =
+toText :: LocalDefKind -> T.Text
+toText k =
   case k of
     Define ->
       "define"

@@ -85,6 +85,8 @@ import Language.Common.Text.Util
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
+import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as L
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant
@@ -536,7 +538,7 @@ discern h term =
       let mxt = (mx, VK.normal, tmp, c1, c2, t)
       let m' = blur m
       let patParam = (mx, pat, [], [], t)
-      let e2' = m' :< RT.Let (RT.Plain False) [] patParam [] [] (m' :< RT.Var (Bare tmp)) [] startLoc [] e2 endLoc
+      let e2' = m' :< RT.Let (LetKind.Plain False) [] patParam [] [] (m' :< RT.Var (Bare tmp)) [] startLoc [] e2 endLoc
       -- inner
       ysOuter <- forM (SE.extract mys) $ \(my, k, y) -> do
         (mDef, (mUse, y')) <- discernIdent my h y
@@ -615,14 +617,14 @@ discern h term =
     m :< RT.LetOn letKind _ pat _ mys _ e1@(m1 :< _) _ startLoc _ e2 endLoc -> do
       ensureRuntimeStage m h "`on`"
       case letKind of
-        RT.Plain mustIgnoreRelayedVars -> do
+        LetKind.Plain mustIgnoreRelayedVars -> do
           let e1' = m :< RT.BoxIntroLift [] [] (e1, [])
           discern h $ m :< RT.BoxElim VariantT mustIgnoreRelayedVars [] pat [] mys [] e1' [] startLoc [] e2 endLoc
-        RT.Noetic -> do
-          raiseError m $ "`on` cannot be used with: `" <> RT.decodeLetKind letKind <> "`"
-        RT.Bind -> do
-          raiseError m $ "`on` cannot be used with: `" <> RT.decodeLetKind letKind <> "`"
-        RT.Try -> do
+        LetKind.Noetic -> do
+          raiseError m $ "`on` cannot be used with: `" <> LetKind.toText letKind <> "`"
+        LetKind.Bind -> do
+          raiseError m $ "`on` cannot be used with: `" <> LetKind.toText letKind <> "`"
+        LetKind.Try -> do
           let m1' = blur m1
           tmpType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m1'
           tmpVar <- liftIO $ Bare <$> Gensym.newTextFromText (H.gensymHandle h) "tmp"
@@ -630,7 +632,7 @@ discern h term =
           discern h $
             m
               :< RT.LetOn
-                (RT.Plain False)
+                (LetKind.Plain False)
                 []
                 (m1', RP.Var VK.normal tmpVar, [], [], tmpType)
                 []
@@ -640,7 +642,7 @@ discern h term =
                 []
                 startLoc
                 []
-                (m' :< RT.Let RT.Try [] pat [] [] (m' :< RT.Var tmpVar) [] startLoc [] e2 endLoc)
+                (m' :< RT.Let LetKind.Try [] pat [] [] (m' :< RT.Var tmpVar) [] startLoc [] e2 endLoc)
                 endLoc
     m :< RT.LetRec kind _ def _ startLoc _ cont endLoc -> do
       discernLetRec h m kind def startLoc cont endLoc
@@ -651,12 +653,12 @@ discern h term =
       resultVar <- liftIO $ Bare <$> Gensym.newTextFromText (H.gensymHandle h) "tmp-pin"
       let resultParam = (m2', RP.Var VK.normal resultVar, [], [], resultType)
       let resultTerm = m2' :< RT.Var resultVar
-      let pinnedLet = m :< RT.LetOn (RT.Plain True) [] resultParam [] x' [] e2 [] startLoc [] resultTerm endLoc
+      let pinnedLet = m :< RT.LetOn (LetKind.Plain True) [] resultParam [] x' [] e2 [] startLoc [] resultTerm endLoc
       let isNoetic = not $ null $ SE.extract mys
       if isNoetic
         then do
           let mxt' = (mx, RP.Var VK.normal (Bare x), [], [], t)
-          let outerLet cont = m :< RT.LetOn (RT.Plain False) [] mxt' [] mys [] e1 [] startLoc [] cont endLoc
+          let outerLet cont = m :< RT.LetOn (LetKind.Plain False) [] mxt' [] mys [] e1 [] startLoc [] cont endLoc
           discern h $ outerLet pinnedLet
         else do
           discern h $ bind startLoc endLoc mxt e1 pinnedLet
@@ -745,7 +747,7 @@ discern h term =
           let e1' = withBody e1
           let e2' = withBody e2
           case letKind of
-            RT.Bind -> do
+            LetKind.Bind -> do
               tmpVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
               (k, x, e2'') <- modifyLetContinuation h (mPat, pat) False e2'
               let m' = blur m
@@ -1127,7 +1129,7 @@ bind startLoc endLoc (m, k, x, c1, c2, t) =
   bind' False startLoc endLoc (m, k, x, c1, c2, t)
 
 bind' ::
-  RT.MustIgnoreRelayedVars ->
+  LetKind.MustIgnoreRelayedVars ->
   Loc ->
   Loc ->
   RawBinder RT.RawType ->
@@ -1137,7 +1139,7 @@ bind' ::
 bind' mustIgnoreRelayedVars loc endLoc (m, _, x, c1, c2, t) e cont =
   m
     :< RT.Let
-      (RT.Plain mustIgnoreRelayedVars)
+      (LetKind.Plain mustIgnoreRelayedVars)
       []
       (m, RP.Var VK.normal (Bare x), c1, c2, t)
       []
@@ -1449,7 +1451,7 @@ discernRecordUpdate h m name mImpArgs kvs (mRest, _, _, restValue) = do
   let specifiedFields = map (\kv -> kv {RT.kvPrevValue = Nothing}) $ SE.extract kvs
   let bodyFields = SE.fromList SE.Brace SE.Comma $ specifiedFields ++ missingFields
   let body = m :< RT.PiElimByKey name [] mImpArgs False [] bodyFields Nothing
-  discern h $ m' :< RT.Let (RT.Plain False) [] patParam [] [] restValue [] fakeLoc [] body fakeLoc
+  discern h $ m' :< RT.Let (LetKind.Plain False) [] patParam [] [] restValue [] fakeLoc [] body fakeLoc
 
 prevValuePatternItem ::
   (Key -> IsSourceArg) ->
@@ -1492,7 +1494,7 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
 discernLet ::
   H.Handle ->
   Hint ->
-  RT.LetKind ->
+  LetKind ->
   (Hint, RP.RawPattern, C, C, RT.RawType) ->
   RT.RawTerm ->
   RT.RawTerm ->
@@ -1507,13 +1509,13 @@ discernLet h m letKind (mx, pat, c1, c2, t) e1@(m1 :< _) e2 startLoc endLoc = do
         liftIO $ Tag.insertBinder (H.tagHandle h) mxt'
         return $ m :< WT.Let mxt' e1' e2''
   case letKind of
-    RT.Plain _ -> do
+    LetKind.Plain _ -> do
       discernLet' False
-    RT.Noetic -> do
+    LetKind.Noetic -> do
       discernLet' True
-    RT.Bind -> do
+    LetKind.Bind -> do
       raiseError m "`bind` can only be used inside `with`"
-    RT.Try -> do
+    LetKind.Try -> do
       let m' = blur m
       eitherTypeInner <- liftEither $ locatorToTypeVar m' coreEither
       leftType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
@@ -2068,8 +2070,8 @@ isCompileStage h =
 ensureLocalDefStage :: Hint -> H.Handle -> LDK.LocalDefKind -> App ()
 ensureLocalDefStage m h kind =
   if LDK.isMeta kind
-    then ensureCompileStage m h $ "`" <> LDK.keyword kind <> "`"
-    else ensureRuntimeStage m h $ "`" <> LDK.keyword kind <> "`"
+    then ensureCompileStage m h $ "`" <> LDK.toText kind <> "`"
+    else ensureRuntimeStage m h $ "`" <> LDK.toText kind <> "`"
 
 asOpaqueValue :: RT.RawTerm -> RT.RawTerm
 asOpaqueValue e@(m :< _) =

@@ -9,7 +9,7 @@ module Language.Common.StmtKind
     isDeferredStmtKind,
     isEmittedStmtKind,
     isMetaStmtKind,
-    keyword,
+    toText,
     toNominalTag,
   )
 where
@@ -141,8 +141,8 @@ toNominalTag stmtKind =
     DataIntro {} ->
       Nothing
 
-keyword :: StmtKindTermF name binder t -> T.Text
-keyword =
-  maybe "define" NT.nominalTagToText . toNominalTag
+toText :: StmtKindTermF name binder t -> T.Text
+toText =
+  maybe "define" NT.toText . toNominalTag
 
 deriveBinary [''StmtKindTermF, ''StmtKindTypeF]

@@ -20,7 +20,9 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
 import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
+import Language.Common.NominalTag qualified as NT
 import Language.Common.RuleKind
+import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Name
@@ -228,7 +230,7 @@ parseTermDef ::
   Parser (RT.RawDef BN.BaseName, C) ->
   Parser (RawStmt, C)
 parseTermDef isInNamespace kind defParser = do
-  c1 <- keyword $ SK.keyword kind
+  c1 <- keyword $ SK.toText kind
   (def, c) <- defParser
   kind' <- lift $ getTermDefKind isInNamespace kind def
   return (RawStmtDefineTerm c1 kind' def, c)
@@ -248,7 +250,7 @@ getTermDefKind isInNamespace kind def = do
           | otherwise ->
               return $ SK.Main ()
         _ ->
-          raiseError m $ "`" <> BN.reify defName <> "` must be defined using `define`, not `" <> SK.keyword kind <> "`"
+          raiseError m $ "`" <> BN.reify defName <> "` must be defined using `define`, not `" <> SK.toText kind <> "`"
 
 parseAlias :: Handle -> Parser (RawStmt, C)
 parseAlias h = do
@@ -331,7 +333,7 @@ parseNominalItem ::
   Parser (RT.RawNominalGeist BN.BaseName, C) ->
   Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalItem tag geistParser = do
-  cTag <- keyword $ nominalTagToText tag
+  cTag <- keyword $ NT.toText tag
   (geist, cGeist) <- geistParser
   loc <- getCurrentLoc
   return ((tag, RT.pushCommentToGeist cTag geist, loc), cGeist)
@@ -405,7 +407,7 @@ parseResource h = do
 
 parseRule :: Handle -> RuleKind -> Parser (RawStmt, C)
 parseRule h kind = do
-  let k = ruleKindToKeyword kind
+  let k = RK.toText kind
   c1 <- keyword k
   m <- getCurrentHint
   (name, c2) <- baseName

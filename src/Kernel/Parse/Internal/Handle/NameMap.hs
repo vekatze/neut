@@ -46,6 +46,7 @@ import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.IsDestPassing
 import Language.Common.NominalTag
+import Language.Common.NominalTag qualified as NT
 import Language.Common.PrimOp.FromText qualified as PrimOp
 import Language.Common.PrimType.FromText qualified as PT
 import Language.Common.StmtKind qualified as SK
@@ -166,9 +167,9 @@ ensureDefFreshness h m name mTag isConstLike = do
           "`"
             <> name'
             <> "` is declared as `"
-            <> nominalTagToText nominalTag
+            <> NT.toText nominalTag
             <> "`, but defined as `"
-            <> nominalTagToText actualTag
+            <> NT.toText actualTag
             <> "`"
       case (isConstLike', isConstLike) of
         (True, False) -> do

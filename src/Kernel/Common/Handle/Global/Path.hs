@@ -38,7 +38,7 @@ import Data.Text qualified as T
 import Data.Time
 import Ens.Ens qualified as E
 import Ens.ToDoc qualified as E
-import Kernel.Common.Allocator (showAllocator)
+import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.ClangOption qualified as CL
 import Kernel.Common.Const
 import Kernel.Common.Handle.Global.Platform qualified as Platform
@@ -124,7 +124,7 @@ getBuildSignature h t = do
               [ ("platform", _m :< E.String pairText),
                 ("target-triple", _m :< E.String (T.pack $ Platform.getClangTargetTriple (_platformHandle h))),
                 ("toolchain-digest", _m :< E.String toolchainDigest),
-                ("allocator", _m :< E.String (showAllocator allocator)),
+                ("allocator", _m :< E.String (Allocator.toText allocator)),
                 ("compile-option", _m :< E.String (T.unwords $ CL.compileOption clangOption)),
                 ("link-option", _m :< E.String (T.unwords $ CL.linkOption clangOption)),
                 ("module-configuration", _m :< E.String moduleEns')

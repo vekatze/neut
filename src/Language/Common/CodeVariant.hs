@@ -1,6 +1,6 @@
 module Language.Common.CodeVariant
   ( CodeVariant (..),
-    toKeyword,
+    toText,
     getStageOffset,
   )
 where
@@ -13,8 +13,8 @@ data CodeVariant
   | CodeVariantC -- C: A -> □A (completeness principle)
   deriving (Show, Eq)
 
-toKeyword :: CodeVariant -> T.Text
-toKeyword v =
+toText :: CodeVariant -> T.Text
+toText v =
   case v of
     CodeVariantK ->
       "quote"

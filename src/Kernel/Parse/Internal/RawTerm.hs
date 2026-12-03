@@ -55,6 +55,8 @@ import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
+import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Name (Name (..))
 import Language.RawTerm.Name qualified as N
 import Language.RawTerm.NecessityVariant qualified as NV
@@ -82,7 +84,7 @@ rawExpr :: Handle -> Parser (RT.RawTerm, C)
 rawExpr h = do
   m <- getCurrentHint
   (headSymbol, c) <- symbol'
-  case RT.letKindFromText headSymbol of
+  case LetKind.fromText headSymbol of
     Just kind ->
       rawTermLet h m kind c
     Nothing -> do
@@ -523,7 +525,7 @@ extractRestArg' fieldSeries elems acc restArg = do
     entry : rest ->
       extractRestArg' fieldSeries rest (entry : acc) restArg
 
-rawTermLet :: Handle -> Hint -> RT.LetKind -> C -> Parser (RT.RawTerm, C)
+rawTermLet :: Handle -> Hint -> LetKind -> C -> Parser (RT.RawTerm, C)
 rawTermLet h mLet letKind c1 = do
   ((mx, patInner), c2) <- rawTermPattern h
   (c3, (t, c4)) <- rawTermLetVarAscription h mx

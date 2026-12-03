@@ -1,6 +1,6 @@
 module Language.Common.RuleKind
   ( RuleKind (..),
-    ruleKindToKeyword,
+    toText,
   )
 where
 
@@ -12,8 +12,8 @@ data RuleKind
   | RuleRight
   deriving (Show, Eq)
 
-ruleKindToKeyword :: RuleKind -> T.Text
-ruleKindToKeyword kind =
+toText :: RuleKind -> T.Text
+toText kind =
   case kind of
     RuleLeft ->
       "rule-left"

@@ -31,9 +31,10 @@ import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.Key
+import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as Locator
 import Language.RawTerm.Name qualified as N
-import Language.RawTerm.NecessityVariant (showNecessityVariant)
+import Language.RawTerm.NecessityVariant qualified as NV
 import Language.RawTerm.RawBinder
 import Language.RawTerm.RawIdent
 import Language.RawTerm.RawPattern qualified as RP
@@ -125,7 +126,7 @@ toDoc term =
           PI.inject $ toDoc $ m :< Brace c2 (e, c3)
         ]
     _ :< BoxElim nv _ c1 mxt c2 noeticVarList c3 e c4 _ c5 cont _ -> do
-      let keyword = showNecessityVariant nv
+      let keyword = NV.toText nv
       D.join
         [ PI.arrange $
             [ PI.beforeBareSeries $ D.text keyword,
@@ -138,7 +139,7 @@ toDoc term =
         ]
     m :< CodeIntro codeVariant c1 c2 (e, c3) -> do
       PI.arrange
-        [ PI.horizontal $ attachComment c1 $ D.text (CV.toKeyword codeVariant),
+        [ PI.horizontal $ attachComment c1 $ D.text (CV.toText codeVariant),
           PI.inject $ toDoc $ m :< Brace c2 (e, c3)
         ]
     m :< CodeElim c1 c2 (e, c3) -> do
@@ -166,7 +167,7 @@ toDoc term =
     _ :< Let letKind c1 mxt c2 c3 e c4 _ c5 cont _ -> do
       D.join
         [ PI.arrange
-            [ PI.beforeBareSeries $ D.text $ RT.decodeLetKind letKind,
+            [ PI.beforeBareSeries $ D.text $ LetKind.toText letKind,
               PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ],
           decodeLetBody c3 e,
@@ -176,7 +177,7 @@ toDoc term =
     _ :< LetOn letKind c1 mxt c2 noeticVarList c3 e c4 _ c5 cont _ -> do
       D.join
         [ PI.arrange $
-            [ PI.beforeBareSeries $ D.text $ RT.decodeLetKind letKind,
+            [ PI.beforeBareSeries $ D.text $ LetKind.toText letKind,
               PI.bareSeries $ D.join [attachComment c1 $ letBinderToDoc mxt, C.decode c2]
             ]
               ++ decodeNoeticVarList noeticVarList,
@@ -186,7 +187,7 @@ toDoc term =
         ]
     _ :< LetRec kind c1 def c2 _ c3 cont _ -> do
       D.join
-        [ decodeDef (nameToDoc . N.Bare) defaultParamToDoc (LDK.keyword kind) c1 def,
+        [ decodeDef (nameToDoc . N.Bare) defaultParamToDoc (LDK.toText kind) c1 def,
           D.text ";",
           C.decode c2,
           D.line,

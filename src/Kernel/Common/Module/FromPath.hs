@@ -16,7 +16,8 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Ens.Ens qualified as E
 import Ens.Parse qualified as Ens
-import Kernel.Common.Allocator (Allocator (..), defaultAllocator, showAllocator)
+import Kernel.Common.Allocator (Allocator, defaultAllocator)
+import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.ClangOption qualified as CL
 import Kernel.Common.Const (archiveRelDir, cacheRelDir, sourceRelDir)
 import Kernel.Common.Module
@@ -151,14 +152,12 @@ interpretRuleList key interpretPattern interpretBody ens = do
 
 interpretAllocator :: E.Ens -> App Allocator
 interpretAllocator ens = do
-  allocatorEns <- liftEither $ E.access' keyAllocator (E.String $ showAllocator defaultAllocator) ens
+  allocatorEns <- liftEither $ E.access' keyAllocator (E.String $ Allocator.toText defaultAllocator) ens
   (m, allocatorText) <- liftEither $ E.toString allocatorEns
-  case allocatorText of
-    "mimalloc" ->
-      return Mimalloc
-    "system" ->
-      return System
-    _ ->
+  case Allocator.fromText allocatorText of
+    Just allocator ->
+      return allocator
+    Nothing ->
       raiseError m $ "Unknown allocator: " <> allocatorText
 
 interpretTargetConfig :: E.Ens -> App TargetConfig

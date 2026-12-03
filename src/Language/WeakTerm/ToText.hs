@@ -114,7 +114,7 @@ toTextIndented kit term =
           <> "; "
           <> toTextIndented (atLevel kit 0) e2
     _ :< WT.CodeIntro codeVariant e ->
-      indentText (level kit) (CV.toKeyword codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
+      indentText (level kit) (CV.toText codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.CodeElim e ->
       indentText (level kit) ("unquote " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.TauIntro ty ->
@@ -236,7 +236,7 @@ renderPiIntroHeader ::
 renderPiIntroHeader distinct attr impParams expParams defaultParams =
   case AttrL.lamKind attr of
     LK.Fix kind isDestPassing (_, k, x, codType) ->
-      LDK.keyword kind
+      LDK.toText kind
         <> " "
         <> showVarWithKind distinct k x
         <> showSourceImpParams distinct impParams

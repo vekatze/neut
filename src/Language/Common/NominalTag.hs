@@ -1,6 +1,6 @@
 module Language.Common.NominalTag
   ( NominalTag (..),
-    nominalTagToText,
+    toText,
     isTermTag,
     isExpandedTag,
     getHeadOnlyKind,
@@ -23,8 +23,8 @@ data NominalTag
   | ResourceActual
   deriving (Eq, Ord, Show)
 
-nominalTagToText :: NominalTag -> T.Text
-nominalTagToText tag =
+toText :: NominalTag -> T.Text
+toText tag =
   case tag of
     Define ->
       "define"

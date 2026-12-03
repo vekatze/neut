@@ -9,7 +9,6 @@ module Language.RawTerm.RawTerm
     FuncInfo,
     TopDef,
     TopGeist,
-    LetKind (..),
     RawMagic (..),
     MarkedArg,
     KeyValueArg (..),
@@ -17,7 +16,6 @@ module Language.RawTerm.RawTerm
     StaticItem (..),
     KeywordClause,
     EL,
-    MustIgnoreRelayedVars,
     Params,
     RawGeistF (..),
     RawGeist,
@@ -40,10 +38,8 @@ module Language.RawTerm.RawTerm
     pushCommentToKeywordClause,
     pushCommentToGeist,
     extractFromKeywordClause,
-    decodeLetKind,
     mapEL,
     mapKeywordClause,
-    letKindFromText,
     force,
   )
 where
@@ -68,6 +64,7 @@ import Language.Common.Noema qualified as N
 import Language.Common.Rune qualified as R
 import Language.Common.VarKind (VarKind)
 import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant (NecessityVariant)
 import Language.RawTerm.RawBinder
@@ -330,38 +327,6 @@ lam loc m varList codType e =
             endLoc = loc
           }
       )
-
-type MustIgnoreRelayedVars =
-  Bool
-
-data LetKind
-  = Plain MustIgnoreRelayedVars
-  | Noetic
-  | Try
-  | Bind
-
-{-# INLINE decodeLetKind #-}
-decodeLetKind :: LetKind -> T.Text
-decodeLetKind letKind =
-  case letKind of
-    Plain _ -> "let"
-    Noetic -> "tie"
-    Try -> "try"
-    Bind -> "bind"
-
-letKindFromText :: T.Text -> Maybe LetKind
-letKindFromText t =
-  case t of
-    "let" ->
-      return $ Plain False
-    "tie" ->
-      return Noetic
-    "try" ->
-      return Try
-    "bind" ->
-      return Bind
-    _ ->
-      Nothing
 
 type VarArg =
   (Hint, RawType, C, RawTerm)

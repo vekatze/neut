@@ -223,7 +223,7 @@ toTextDefinition ::
   WT.WeakTerm ->
   T.Text
 toTextDefinition stmtKind isDestPassing name expParams cod body =
-  SK.keyword stmtKind
+  SK.toText stmtKind
     <> " "
     <> DD.localLocator name
     <> "("
@@ -486,7 +486,7 @@ ensureEmbeddableStmt h stmt =
   case stmt of
     StmtDefineTerm _ _ stmtKind _ x _ _ defaultParams _ e ->
       unless (SK.isDeferredStmtKind stmtKind) $ do
-        let headLabel = SK.keyword stmtKind <> " " <> TraceSites.sourceLevelName x
+        let headLabel = SK.toText stmtKind <> " " <> TraceSites.sourceLevelName x
         mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
     StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
       let headLabel = "resource " <> TraceSites.sourceLevelName x

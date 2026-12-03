@@ -383,7 +383,7 @@ getRuleListInfo key getFieldList ruleList =
 
 getAllocatorInfo :: Allocator.Allocator -> (T.Text, E.Ens)
 getAllocatorInfo allocator =
-  (keyAllocator, _m :< E.String (Allocator.showAllocator allocator))
+  (keyAllocator, _m :< E.String (Allocator.toText allocator))
 
 getClangOptionInfo :: CL.ClangOption -> [(T.Text, E.Ens)]
 getClangOptionInfo clangOption = do
