@@ -53,11 +53,11 @@ toAffineApp h v t = do
 
 toAffineAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
 toAffineAppWith h forceInline v t = do
-  callSwitcher h forceInline Switcher.discardSwitch v C.intValue1 t
+  callSwitcher h forceInline Switcher.discardSwitch v C.true t
 
 toDropInPlaceAppWith :: Handle -> C.ForceInline -> C.Value -> C.Comp -> IO C.Comp
 toDropInPlaceAppWith h forceInline v t = do
-  callSwitcher h forceInline Switcher.discardSwitch v C.intValue0 t
+  callSwitcher h forceInline Switcher.discardSwitch v C.false t
 
 -- toRelevantApp h x t ~>
 --   bind exp := t in

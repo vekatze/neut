@@ -12,8 +12,8 @@ module Language.Comp.Comp
     Label,
     fromCompStmt,
     getCompStmtName,
-    intValue0,
-    intValue1,
+    false,
+    true,
     mulInt64,
     isUnreachable,
     null,
@@ -336,12 +336,12 @@ toDefMap stmtList =
   Map.fromList $
     mapMaybe (\stmt -> (,) <$> getCompStmtName stmt <*> fromCompStmt stmt) stmtList
 
-intValue0 :: Value
-intValue0 =
+false :: Value
+false =
   Int IntSize1 0
 
-intValue1 :: Value
-intValue1 =
+true :: Value
+true =
   Int IntSize1 1
 
 mulInt64 :: Value -> Value -> Primitive

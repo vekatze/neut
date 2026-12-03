@@ -953,4 +953,4 @@ memcpyExternal dest src byteCount = do
   let ptr = BLT.Pointer
   let int1 = BLT.PrimNum $ BPT.Int $ BPT.Explicit IntSize1
   let int64 = BLT.PrimNum $ BPT.Int $ BPT.Explicit IntSize64
-  C.Magic $ LM.External [ptr, ptr, int64, int1] FCT.Void EN.memcpy [dest, src, byteCount, C.intValue0] []
+  C.Magic $ LM.External [ptr, ptr, int64, int1] FCT.Void EN.memcpy [dest, src, byteCount, C.false] []

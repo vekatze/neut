@@ -1710,7 +1710,7 @@ callClosure ::
   [(CC.Argument C.Comp, Maybe (Ident, C.Comp, C.Value))] ->
   IO C.Comp
 callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
-  let flag = if CC.isNoetic kind then C.intValue1 else C.intValue0
+  let flag = if CC.isNoetic kind then C.true else C.false
   let (passings, expArgs) = unzip expArgsWithPassings
   let (impNames, impComps, impVals) = unzip3 impArgs
   let (expNames, expComps, expVals) = unzip3 expArgs
@@ -1824,7 +1824,7 @@ callDefaultLabel h envTypeVarName envVar prefixVals labelVar = do
   let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySwitch, envVar, C.null]
   return $
     Utility.bindLet [(envCopyName, envCopyComp)] $
-      C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.intValue0])
+      C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.false])
 
 newClosureNames :: Handle -> IO ((Ident, C.Value), Ident, (Ident, C.Value), (Ident, C.Value))
 newClosureNames h = do
