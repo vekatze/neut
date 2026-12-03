@@ -9,8 +9,8 @@ import Kernel.Common.Module
 import Path.IO
 
 getExistingVersions :: MainModule -> App [PV.PackageVersion]
-getExistingVersions (MainModule targetModule) = do
-  let archiveDir = getArchiveDir targetModule
+getExistingVersions mainModule = do
+  let archiveDir = getArchiveDir $ extractModule mainModule
   b <- doesDirExist archiveDir
   if not b
     then return []

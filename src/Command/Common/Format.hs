@@ -20,7 +20,7 @@ import Gensym.CreateHandle qualified as Gensym
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Module (MainModule (MainModule))
+import Kernel.Common.Module (extractModule)
 import Kernel.Common.Module.GetEnabledPreset qualified as GetEnabledPreset
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
@@ -60,7 +60,7 @@ type ShouldMinimizeImports =
 
 _formatSource :: Handle -> ShouldMinimizeImports -> Path Abs File -> T.Text -> App T.Text
 _formatSource h shouldMinimizeImports filePath fileContent = do
-  let MainModule mainModule = Env.getMainModule (Global.envHandle (globalHandle h))
+  let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
   gensymHandle <- liftIO Gensym.createHandle
   let parseCoreHandle = ParseRT.new gensymHandle
   let getEnabledPresetHandle = GetEnabledPreset.new (globalHandle h)

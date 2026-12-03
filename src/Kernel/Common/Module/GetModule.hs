@@ -51,8 +51,8 @@ getModule h m moduleID locatorText = do
       return nextModule
 
 getAllDependencies :: Handle -> Module -> App [(ModuleAlias, Module)]
-getAllDependencies h baseModule = do
-  forM (Map.toList $ moduleDependency baseModule) $ \(alias, dependency) -> do
+getAllDependencies h someModule = do
+  forM (Map.toList $ moduleDependency someModule) $ \(alias, dependency) -> do
     let moduleID = MID.Library $ dependencyDigest dependency
     moduleFilePath <- Module.getModuleFilePath (moduleHandle h) Nothing moduleID
     let m = H.newSourceHint moduleFilePath

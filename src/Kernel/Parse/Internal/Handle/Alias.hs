@@ -70,15 +70,15 @@ resolveModulePath h m modulePath = do
       return result
 
 resolveModulePathFrom :: Handle -> Hint -> Module -> Int -> [ModuleAlias] -> App MID.ModuleID
-resolveModulePathFrom h m baseModule depth modulePath =
+resolveModulePathFrom h m someModule depth modulePath =
   case modulePath of
     [] ->
-      return $ moduleID baseModule
+      return $ moduleID someModule
     moduleAlias : rest -> do
       when (depth > 0 && isPrivate moduleAlias) $
         raiseError m $
           "No such module alias is defined: " <> BN.reify (extract moduleAlias)
-      nextModuleID <- resolveModuleAliasIn h m baseModule moduleAlias
+      nextModuleID <- resolveModuleAliasIn h m someModule moduleAlias
       case rest of
         [] ->
           return nextModuleID
@@ -95,8 +95,8 @@ getModuleLocation h m moduleID = do
       ModuleHandle.getModuleFilePath (moduleHandle h) (Just m) moduleID
 
 resolveModuleAliasIn :: Handle -> Hint -> Module -> ModuleAlias -> App MID.ModuleID
-resolveModuleAliasIn h m baseModule moduleAlias = do
-  let dependencyMap = moduleDependency baseModule
+resolveModuleAliasIn h m someModule moduleAlias = do
+  let dependencyMap = moduleDependency someModule
   case Map.lookup moduleAlias dependencyMap of
     Just dep -> do
       let dependencyID = MID.Library $ dependencyDigest dep
@@ -105,7 +105,7 @@ resolveModuleAliasIn h m baseModule moduleAlias = do
       | moduleAlias == baseModuleAlias ->
           return MID.Base
       | moduleAlias == coreModuleAlias ->
-          return $ moduleID baseModule
+          return $ moduleID someModule
       | otherwise ->
           raiseError m $
             "No such module alias is defined: " <> BN.reify (extract moduleAlias)

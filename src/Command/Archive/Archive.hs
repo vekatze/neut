@@ -41,16 +41,16 @@ archive h cfg = do
   packageVersion <-
     maybe (PV.chooseNewVersion mainModule) (PV.reflect mainModule) (getArchiveName cfg)
   archiveEns <- makeArchiveEns packageVersion mainModule
-  (moduleRootDir, contents) <- collectModuleFiles mainModule
+  (moduleRootDir, contents) <- collectModuleFiles (extractModule mainModule)
   Archive.archive (archiveHandle h) packageVersion archiveEns moduleRootDir contents
 
-collectModuleFiles :: MainModule -> App (Path Abs Dir, [SomePath Rel])
-collectModuleFiles (MainModule baseModule) = do
-  let moduleRootDir = parent $ moduleLocation baseModule
-  let relModuleSourceDir = Left $ moduleSourceDir baseModule
-  let foreignContents = nubOrdOn snd $ concatMap input $ getForeignList baseModule
-  let extraContents = moduleExtraContents baseModule
-  let staticContents = map (\(m, path) -> (m, Right path)) $ Map.elems $ moduleStaticFiles baseModule
+collectModuleFiles :: Module -> App (Path Abs Dir, [SomePath Rel])
+collectModuleFiles someModule = do
+  let moduleRootDir = parent $ moduleLocation someModule
+  let relModuleSourceDir = Left $ moduleSourceDir someModule
+  let foreignContents = nubOrdOn snd $ concatMap input $ getForeignList someModule
+  let extraContents = moduleExtraContents someModule
+  let staticContents = map (\(m, path) -> (m, Right path)) $ Map.elems $ moduleStaticFiles someModule
   let declaredContents = foreignContents ++ staticContents ++ extraContents
   forM_ declaredContents $ ensureDeclaredPathExistence moduleRootDir
   return (moduleRootDir, relModuleSourceDir : map snd declaredContents)

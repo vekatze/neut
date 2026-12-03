@@ -61,7 +61,7 @@ new globalHandle = do
 
 check :: Handle -> Maybe MainTarget -> App [Log]
 check h mainTarget = do
-  let M.MainModule mainModule = Env.getMainModule (Global.envHandle (globalHandle h))
+  let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
   liftIO $ _check h Peripheral mainTarget mainModule
 
 checkOrFail :: Handle -> Maybe MainTarget -> App [Log]
@@ -76,13 +76,13 @@ checkModule h mainTarget = do
 
 checkAll :: Handle -> Maybe MainTarget -> App [Log]
 checkAll h mainTarget = do
-  let mainModule = Env.getMainModule (Global.envHandle (globalHandle h))
+  let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
   let getModuleHandle = GetModule.new $ Global.moduleHandle $ globalHandle h
-  deps <- GetModule.getAllDependencies getModuleHandle (extractModule mainModule)
+  deps <- GetModule.getAllDependencies getModuleHandle mainModule
   unravelHandle <- liftIO $ Unravel.new (globalHandle h)
   Unravel.registerShiftMap unravelHandle
   depLogs <- fmap concat $ forM deps $ \(_, m) -> liftIO $ checkModule h Nothing m
-  mainLogs <- liftIO $ checkModule h mainTarget (extractModule mainModule)
+  mainLogs <- liftIO $ checkModule h mainTarget mainModule
   return $ depLogs <> mainLogs
 
 checkAllOrFail :: Handle -> Maybe MainTarget -> App [Log]
@@ -98,17 +98,17 @@ throwIfFailure logs = do
       E.MakeError logs
 
 checkSingle :: Handle -> M.Module -> Path Abs File -> App (Maybe Elaborate.Handle)
-checkSingle h baseModule path = do
-  _check' h (PeripheralSingle path) baseModule
+checkSingle h someModule path = do
+  _check' h (PeripheralSingle path) someModule
 
 _check :: Handle -> Target -> Maybe MainTarget -> M.Module -> IO [Log]
-_check h target mainTarget baseModule = do
+_check h target mainTarget someModule = do
   collectLogs (Global.globalRemarkHandle (globalHandle h)) $ do
     startTime <- liftIO getCurrentTime
     let loadHandle = Load.new (globalHandle h)
     unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-    dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle baseModule target
-    forM_ mainTarget $ Unravel.checkTargetCapabilities unravelHandle baseModule
+    dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle someModule target
+    forM_ mainTarget $ Unravel.checkTargetCapabilities unravelHandle someModule
     sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
     traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
     contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target dependenceSeq
@@ -133,11 +133,11 @@ _check h target mainTarget baseModule = do
         (Global.unusedTopLevelNameHandle $ globalHandle h)
 
 _check' :: Handle -> Target -> M.Module -> App (Maybe Elaborate.Handle)
-_check' h target baseModule = do
+_check' h target someModule = do
   startTime <- liftIO getCurrentTime
   unravelHandle <- liftIO $ Unravel.new (globalHandle h)
   let loadHandle = Load.new (globalHandle h)
-  dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle baseModule target
+  dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle someModule target
   sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
   traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
   contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target dependenceSeq

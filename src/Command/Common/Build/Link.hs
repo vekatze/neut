@@ -106,8 +106,8 @@ link' h target linkResponseFilePath linkResponse numOfObjects = do
   let clang = Platform.getClang (platformHandle h)
   let targetTriple = Platform.getClangTargetTriple (platformHandle h)
   let userLinkOptions = getLinkOption target
-  let baseModule = extractModule $ Env.getMainModule (envHandle h)
-  ltoCacheDir <- Path.getLtoCacheDir (pathHandle h) (Main target) baseModule
+  let mainModule = extractModule $ Env.getMainModule (envHandle h)
+  ltoCacheDir <- Path.getLtoCacheDir (pathHandle h) (Main target) mainModule
   ltoOption <- liftIO $ getLtoOption h clang userLinkOptions ltoCacheDir
   liftIO $ writeText linkResponseFilePath linkResponse
   let responseFileMessage = "Created a response file at: " <> T.pack (toFilePath linkResponseFilePath)
@@ -210,16 +210,16 @@ checkIfLldIsAvailable h clang = do
       return False
 
 getLinkedOutputList :: Handle -> MainTarget -> (Module, Foreign) -> App [Path Abs File]
-getLinkedOutputList h target (baseModule, foreignInfo) = do
-  foreignDir <- Path.getForeignDir (pathHandle h) (Main target) baseModule
+getLinkedOutputList h target (someModule, foreignInfo) = do
+  foreignDir <- Path.getForeignDir (pathHandle h) (Main target) someModule
   return $ map (foreignDir </>) $ linkedOutput foreignInfo
 
 getAllocatorLibraryIfNecessary :: Handle -> MainTarget -> Allocator -> App (Maybe (Path Abs File))
 getAllocatorLibraryIfNecessary h target allocator = do
   case allocator of
     Mimalloc -> do
-      let baseModule = extractModule $ Env.getMainModule (envHandle h)
-      allocatorDir <- Path.getAllocatorDir (pathHandle h) (Main target) baseModule
+      let mainModule = extractModule $ Env.getMainModule (envHandle h)
+      allocatorDir <- Path.getAllocatorDir (pathHandle h) (Main target) mainModule
       archivePath <- resolveFile allocatorDir "libmimalloc.a"
       archiveExists <- doesFileExist archivePath
       if archiveExists

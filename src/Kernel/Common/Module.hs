@@ -287,38 +287,38 @@ keyPreset =
   "preset"
 
 getSourceDir :: Module -> Path Abs Dir
-getSourceDir baseModule =
-  getModuleRootDir baseModule </> moduleSourceDir baseModule
+getSourceDir someModule =
+  getModuleRootDir someModule </> moduleSourceDir someModule
 
 getTargetPathList :: Module -> [Path Abs File]
-getTargetPathList baseModule = do
-  let moduleSourceDir = getSourceDir baseModule
-  let sourceLocatorList = Map.elems $ moduleTarget baseModule
+getTargetPathList someModule = do
+  let moduleSourceDir = getSourceDir someModule
+  let sourceLocatorList = Map.elems $ moduleTarget someModule
   map ((moduleSourceDir </>) . SL.reify . Target.entryPoint) sourceLocatorList
 
 getTargetPath :: Module -> T.Text -> Maybe (Path Abs File)
-getTargetPath baseModule target = do
-  let moduleSourceDir = getSourceDir baseModule
-  sourceLocator <- Map.lookup target (moduleTarget baseModule)
+getTargetPath someModule target = do
+  let moduleSourceDir = getSourceDir someModule
+  sourceLocator <- Map.lookup target (moduleTarget someModule)
   return $ moduleSourceDir </> SL.reify (Target.entryPoint sourceLocator)
 
 getArchiveDir :: Module -> Path Abs Dir
-getArchiveDir baseModule =
-  getModuleRootDir baseModule </> moduleArchiveDir baseModule
+getArchiveDir someModule =
+  getModuleRootDir someModule </> moduleArchiveDir someModule
 
 getModuleRootDir :: Module -> Path Abs Dir
-getModuleRootDir baseModule =
-  parent $ moduleLocation baseModule
+getModuleRootDir someModule =
+  parent $ moduleLocation someModule
 
 getRelativePathFromModuleRoot :: Module -> Path Abs File -> T.Text
-getRelativePathFromModuleRoot baseModule path = do
-  let rootDirText = T.pack $ toFilePath $ getModuleRootDir baseModule
+getRelativePathFromModuleRoot someModule path = do
+  let rootDirText = T.pack $ toFilePath $ getModuleRootDir someModule
   let pathText = T.pack $ toFilePath path
   fromMaybe pathText $ T.stripPrefix rootDirText pathText
 
 getDigestMap :: Module -> Map.HashMap ModuleDigest (NE.NonEmpty MA.ModuleAlias)
-getDigestMap baseModule = do
-  let depMap = moduleDependency baseModule
+getDigestMap someModule = do
+  let depMap = moduleDependency someModule
   let depList = map (\(alias, dep) -> (dependencyDigest dep, alias)) $ Map.toList depMap
   let groupedDepList = NE.groupBy (\(c1, _) (c2, _) -> c1 == c2) depList
   Map.fromList $ flip map groupedDepList $ \depSummary -> do
@@ -528,8 +528,8 @@ stylize ens = do
       E.put keyDependency (m :< E.Dictionary depDict') ens
 
 getAliasListWithEnabledPresets :: Module -> [MA.ModuleAlias]
-getAliasListWithEnabledPresets baseModule = do
-  let depList = Map.toList $ moduleDependency baseModule
+getAliasListWithEnabledPresets someModule = do
+  let depList = Map.toList $ moduleDependency someModule
   map fst $ filter (\(_, dep) -> dependencyPresetEnabled dep) depList
 
 type PresetSummary =
@@ -542,8 +542,8 @@ reifyPresetMap moduleName presetMap = do
     (moduleName <> doubleColon <> loc, lls)
 
 getRelPathFromSourceDir :: (MonadThrow m) => Module -> Path Abs File -> m (Path Rel File)
-getRelPathFromSourceDir baseModule path = do
-  let sourceDir = getSourceDir baseModule
+getRelPathFromSourceDir someModule path = do
+  let sourceDir = getSourceDir someModule
   case stripProperPrefix sourceDir path of
     Just relPath ->
       return relPath

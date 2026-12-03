@@ -71,8 +71,8 @@ ensureNotSymlink moduleRootDir path = do
     raiseError' $ "Archived files must not be symbolic links, but found: " <> pathText
 
 getArchiveFilePath :: MainModule -> T.Text -> App (Path Abs File)
-getArchiveFilePath (MainModule mainModule) versionText = do
-  let archiveDir = getArchiveDir mainModule
+getArchiveFilePath mainModule versionText = do
+  let archiveDir = getArchiveDir $ extractModule mainModule
   ensureDir archiveDir
   archiveFile <- resolveFile archiveDir $ T.unpack $ versionText <> packageFileExtension
   archiveExists <- doesFileExist archiveFile

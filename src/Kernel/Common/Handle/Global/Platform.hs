@@ -323,11 +323,11 @@ calculateToolchainDigest h toolchainRoot = do
   return $ decodeUtf8 $ hashAndEncode stamp
 
 getBaseBuildDir :: P.Platform -> Module -> App (Path Abs Dir)
-getBaseBuildDir name baseModule = do
-  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName name
+getBaseBuildDir platform someModule = do
+  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName platform
   versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
-  let moduleRootDir = getModuleRootDir baseModule
-  return $ moduleRootDir </> moduleCacheDir baseModule </> $(mkRelDir "build") </> platformPrefix </> versionDir
+  let moduleRootDir = getModuleRootDir someModule
+  return $ moduleRootDir </> moduleCacheDir someModule </> $(mkRelDir "build") </> platformPrefix </> versionDir
 
 ensureClang :: FilePath -> App ()
 ensureClang clang = do

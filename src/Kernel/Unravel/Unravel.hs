@@ -111,35 +111,35 @@ getVisitedMainSourceList h =
   S.toList <$> readIORef (visitedMainSourceSetRef h)
 
 unravel :: Handle -> Module -> Target -> App Result
-unravel h baseModule t = do
+unravel h someModule t = do
   liftIO $ Logger.report (Global.loggerHandle (globalHandle h)) "Resolving file dependencies"
   case t of
     Main t' -> do
-      path <- entryPointPath baseModule t'
-      unravelFromFile h t baseModule path
+      path <- entryPointPath someModule t'
+      unravelFromFile h t someModule path
     Peripheral -> do
       registerShiftMap h
-      unravelFoundational h t baseModule
+      unravelFoundational h t someModule
     PeripheralSingle path -> do
-      unravelFromFile h t baseModule path
+      unravelFromFile h t someModule path
 
 entryPointPath :: Module -> MainTarget -> App (Path Abs File)
-entryPointPath baseModule mainTarget =
+entryPointPath someModule mainTarget =
   case mainTarget of
     Zen path _ ->
       return path
     Named targetName _ ->
-      case getTargetPath baseModule targetName of
+      case getTargetPath someModule targetName of
         Just path ->
           return path
         Nothing ->
           raiseError' $ "No such target is defined: `" <> targetName <> "`"
 
 checkTargetCapabilities :: Handle -> Module -> MainTarget -> App ()
-checkTargetCapabilities h baseModule mainTarget = do
-  path <- entryPointPath baseModule mainTarget
-  source <- Module.sourceFromPath baseModule path
-  void $ checkCapabilities h (Main mainTarget) baseModule [source]
+checkTargetCapabilities h someModule mainTarget = do
+  path <- entryPointPath someModule mainTarget
+  source <- Module.sourceFromPath someModule path
+  void $ checkCapabilities h (Main mainTarget) someModule [source]
 
 unravelFromFile ::
   Handle ->
@@ -147,18 +147,18 @@ unravelFromFile ::
   Module ->
   Path Abs File ->
   App Result
-unravelFromFile h t baseModule path = do
-  Module.sourceFromPath baseModule path >>= unravel' h t baseModule
+unravelFromFile h t someModule path = do
+  Module.sourceFromPath someModule path >>= unravel' h t someModule
 
 unravel' :: Handle -> Target -> Module -> Source.Source -> App Result
-unravel' h t baseModule source = do
+unravel' h t someModule source = do
   registerShiftMap h
   prefetchSources h t [source]
   (_, sourceSeq) <- unravel'' h t source
   let sourceList = toList sourceSeq
   forM_ sourceSeq Source.ensureSourceExistence
   reportResolvedSources h sourceList
-  liveSourceSet <- checkCapabilities h t baseModule [source]
+  liveSourceSet <- checkCapabilities h t someModule [source]
   return $ Result sourceList liveSourceSet
 
 reportResolvedSources ::
@@ -198,8 +198,7 @@ registerShiftMap h = do
   unless isRegistered $ do
     axis <- liftIO newAxis
     let mainModule = getMainModule (Global.envHandle (globalHandle h))
-    let m = extractModule mainModule
-    arrowList <- unravelAntecedentArrow h axis m
+    arrowList <- unravelAntecedentArrow h axis (extractModule mainModule)
     moduleList <- liftIO $ readIORef $ moduleListRef axis
     cAxis <- liftIO newCAxis
     compressedMap <- compressMap cAxis (Map.fromList arrowList) arrowList
@@ -369,9 +368,9 @@ unravelModule' h axis currentModule = do
 getModuleList :: Handle -> [Source.Source] -> App [Module]
 getModuleList h sourceList = do
   let moduleList = map Source.sourceModule sourceList
-  let mainModule = getMainModule (Global.envHandle (globalHandle h))
+  let mainModule = extractModule $ getMainModule (Global.envHandle (globalHandle h))
   compressedMap <- liftIO $ Antecedent.get (Global.antecedentHandle (globalHandle h))
-  (_, reversedIDList) <- collectDependedFirst (Global.moduleHandle (globalHandle h)) compressedMap (S.empty, []) (extractModule mainModule)
+  (_, reversedIDList) <- collectDependedFirst (Global.moduleHandle (globalHandle h)) compressedMap (S.empty, []) mainModule
   let moduleMap = Map.fromList $ map (\m -> (moduleID m, m)) moduleList
   return $ mapMaybe (`Map.lookup` moduleMap) $ reverse reversedIDList
 
@@ -453,15 +452,15 @@ unravelImportItem h t importItem = do
       return (Nothing, Seq.empty)
 
 unravelFoundational :: Handle -> Target -> Module -> App Result
-unravelFoundational h t baseModule = do
+unravelFoundational h t someModule = do
   let shiftToLatestHandle = STL.new (Global.antecedentHandle (globalHandle h))
-  children <- Module.getAllSourceInModule baseModule
+  children <- Module.getAllSourceInModule someModule
   children' <- mapM (STL.shiftToLatest shiftToLatestHandle) children
   prefetchSources h t children'
   seqList <- mapM (fmap snd . unravel'' h t) children'
   let sourceList = toList $ foldl' (><) Seq.empty seqList
   reportResolvedSources h sourceList
-  liveSourceSet <- checkCapabilities h t baseModule children'
+  liveSourceSet <- checkCapabilities h t someModule children'
   return $ Result sourceList liveSourceSet
 
 getArtifactTime :: [A.ArtifactTime] -> [A.ArtifactTime] -> A.ArtifactTime -> A.ArtifactTime
@@ -634,8 +633,8 @@ targetEnvironment h =
   Capability.providedBy $ Platform.getTargetPlatform $ Global.platformHandle $ globalHandle h
 
 demandList :: Handle -> Target -> Module -> [(Demand, S.Set Capability.Capability)]
-demandList h t baseModule =
-  if moduleUniversal baseModule
+demandList h t someModule =
+  if moduleUniversal someModule
     then map ((,) ByUniversality) Capability.everyProvidedSet
     else case t of
       Main _ ->
@@ -644,10 +643,10 @@ demandList h t baseModule =
         []
 
 checkCapabilities :: Handle -> Target -> Module -> [Source.Source] -> App (S.Set (Path Abs File))
-checkCapabilities h t baseModule roots = do
+checkCapabilities h t someModule roots = do
   sourceChildrenMap <- liftIO $ getSourceChildrenMap h
   let (graph, rootNodes) = buildSourceGraph sourceChildrenMap roots
-  forM_ (demandList h t baseModule) $ \(demand, environment) ->
+  forM_ (demandList h t someModule) $ \(demand, environment) ->
     void $ walkReachable graph environment (ensureCapabilitiesAreProvided h demand environment) rootNodes
   reachable <- walkReachable graph (targetEnvironment h) (\_ _ -> return ()) rootNodes
   return $ S.fromList $ map (graphPaths graph IntMap.!) $ IntSet.toList reachable
@@ -793,9 +792,9 @@ insertAtomically ref k v =
   atomicModifyIORef' ref $ \m -> (Map.insert k v m, ())
 
 getAntecedentArrow :: Module -> [(MID.ModuleID, Module)]
-getAntecedentArrow baseModule = do
-  let antecedents = moduleAntecedents baseModule
-  map (\antecedent -> (MID.Library antecedent, baseModule)) antecedents
+getAntecedentArrow someModule = do
+  let antecedents = moduleAntecedents someModule
+  map (\antecedent -> (MID.Library antecedent, someModule)) antecedents
 
 newtype CAxis = CAxis
   { cacheMapRef :: IORef STL.ShiftMap

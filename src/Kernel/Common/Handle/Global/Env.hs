@@ -60,16 +60,16 @@ new reuseHandle moduleFilePathOrNone = do
 
 getMainDefiniteDescriptionByTarget :: Handle -> Target.MainTarget -> App DD.DefiniteDescription
 getMainDefiniteDescriptionByTarget h targetOrZen = do
-  let mainModule = getMainModule h
+  let mainModule = extractModule $ getMainModule h
   case targetOrZen of
     Target.Named target _ -> do
-      case Map.lookup target (Module.moduleTarget $ extractModule mainModule) of
+      case Map.lookup target (Module.moduleTarget mainModule) of
         Nothing ->
           raiseError' $ "No such target is defined: " <> target
         Just targetSummary -> do
           relPathToDD (SL.reify $ Target.entryPoint targetSummary) BN.mainName
     Target.Zen path _ -> do
-      relPath <- Module.getRelPathFromSourceDir (extractModule mainModule) path
+      relPath <- Module.getRelPathFromSourceDir mainModule path
       relPathToDD relPath BN.zenName
 
 getAllocatorByTarget :: Target.Target -> App Allocator

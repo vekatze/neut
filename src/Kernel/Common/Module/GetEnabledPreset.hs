@@ -25,11 +25,11 @@ new (Global.Handle {..}) = do
   Handle {..}
 
 getEnabledPreset :: Handle -> Module -> App [(T.Text, [BN.BaseName])]
-getEnabledPreset h baseModule = do
+getEnabledPreset h someModule = do
   let h' = GetModule.Handle {moduleHandle = moduleHandle h}
-  dependencies <- GetModule.getAllDependencies h' baseModule
+  dependencies <- GetModule.getAllDependencies h' someModule
   let aliasPresetInfo = map getAllTopCandidate' dependencies
-  let aliasList = getAliasListWithEnabledPresets baseModule
+  let aliasList = getAliasListWithEnabledPresets someModule
   let aliasPresetMap = constructAliasPresetMap aliasPresetInfo
   return $ concat $ flip map aliasList $ \alias -> do
     let alias' = MA.reify alias

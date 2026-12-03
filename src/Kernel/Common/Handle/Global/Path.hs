@@ -100,8 +100,8 @@ getExecutableOutputPath h targetOrZen = do
       return $ zenExecutableDir </> zenPath
 
 getBuildDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getBuildDir h t baseModule = do
-  baseBuildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) baseModule
+getBuildDir h t someModule = do
+  baseBuildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) someModule
   buildSignature <- getBuildSignature h t
   buildPrefix <- P.parseRelDir $ "build-" ++ buildSignature
   return $ baseBuildDir </> buildPrefix
@@ -115,9 +115,9 @@ getBuildSignature h t = do
     Nothing -> do
       let toolchainDigest = Platform.getToolchainDigest (_platformHandle h)
       let pairText = PF.reifyPair (Platform.getPlatformPair (_platformHandle h))
-      let MainModule m = _mainModule h
-      TC.TargetConfig {allocator, clangOption} <- getTargetConfig t m
-      moduleEns' <- readTextFromPath (moduleLocation m)
+      let mainModule = extractModule $ _mainModule h
+      TC.TargetConfig {allocator, clangOption} <- getTargetConfig t mainModule
+      moduleEns' <- readTextFromPath (moduleLocation mainModule)
       let ens =
             E.dictFromList
               _m
@@ -134,10 +134,10 @@ getBuildSignature h t = do
       return sig
 
 getTargetConfig :: Target.Target -> Module -> App TC.TargetConfig
-getTargetConfig t baseModule =
+getTargetConfig t someModule =
   case t of
     Target.Main (Target.Named name _) ->
-      case findTargetConfig baseModule name of
+      case findTargetConfig someModule name of
         Just targetConfig ->
           return targetConfig
         Nothing ->
@@ -150,80 +150,80 @@ getTargetConfig t baseModule =
       return TC.emptyTargetConfig
 
 getArtifactDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getArtifactDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getArtifactDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> artifactRelDir
 
 getForeignInputRecordPath :: Handle -> Target.Target -> Module -> App (Path Abs File)
-getForeignInputRecordPath h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getForeignInputRecordPath h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> foreignInputRelFile
 
 getForeignDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getForeignDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getForeignDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> foreignRelDir
 
 getAllocatorDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getAllocatorDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getAllocatorDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let allocatorDir = buildDir </> allocatorRelDir
   P.ensureDir allocatorDir
   return allocatorDir
 
 getExpandedClangOptionPath :: Handle -> Target.Target -> Module -> App (Path Abs File)
-getExpandedClangOptionPath h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getExpandedClangOptionPath h t someModule = do
+  buildDir <- getBuildDir h t someModule
   P.resolveFile buildDir "clang-option.ens"
 
 getLtoCacheDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getLtoCacheDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getLtoCacheDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let ltoCacheDir = buildDir </> ltoRelDir
   P.ensureDir ltoCacheDir
   return ltoCacheDir
 
 getLinkResponseFilePath :: Handle -> Target.MainTarget -> App (Path Abs File)
 getLinkResponseFilePath h mainTarget = do
-  let baseModule = extractModule $ _mainModule h
+  let mainModule = extractModule $ _mainModule h
   relativeResponseFilePath <-
     case mainTarget of
       Target.Named target _ ->
         P.parseRelFile $ T.unpack target
       Target.Zen path _ -> do
-        relPath <- getRelPathFromSourceDir baseModule path
+        relPath <- getRelPathFromSourceDir mainModule path
         (relPathWithoutExtension, _) <- P.splitExtension relPath
         return relPathWithoutExtension
-  linkDir <- getLinkDir h (Target.Main mainTarget) baseModule
+  linkDir <- getLinkDir h (Target.Main mainTarget) mainModule
   responseFilePath <- P.addExtension ".rsp" $ linkDir </> relativeResponseFilePath
   P.ensureDir $ P.parent responseFilePath
   return responseFilePath
 
 getLinkDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getLinkDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getLinkDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let linkDir = buildDir </> linkRelDir
   P.ensureDir linkDir
   return linkDir
 
 getEntryDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getEntryDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getEntryDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> entryRelDir
 
 getExecutableDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getExecutableDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getExecutableDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> executableRelDir
 
 getZenExecutableDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getZenExecutableDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getZenExecutableDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> zenRelDir </> executableRelDir
 
 getZenEntryDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getZenEntryDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getZenEntryDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> zenRelDir </> entryRelDir
 
 sourceToOutputPath :: Handle -> Target.Target -> OK.OutputKind -> Src.Source -> App (Path Abs File)
@@ -263,16 +263,16 @@ getOutputPathForEntryPoint ::
   Target.MainTarget ->
   App (OK.OutputKind, Path Abs File)
 getOutputPathForEntryPoint h kind mainTarget = do
-  let baseModule = extractModule $ _mainModule h
+  let mainModule = extractModule $ _mainModule h
   case mainTarget of
     Target.Named target _ -> do
-      entryDir <- getEntryDir h (Target.Main mainTarget) baseModule
+      entryDir <- getEntryDir h (Target.Main mainTarget) mainModule
       relPath <- P.parseRelFile $ T.unpack target
       outputPath <- attachExtension (entryDir </> relPath) kind
       return (kind, outputPath)
     Target.Zen path _ -> do
-      zenEntryDir <- getZenEntryDir h (Target.Main mainTarget) baseModule
-      relPath <- getRelPathFromSourceDir baseModule path
+      zenEntryDir <- getZenEntryDir h (Target.Main mainTarget) mainModule
+      relPath <- getRelPathFromSourceDir mainModule path
       (relPathWithoutExtension, _) <- P.splitExtension relPath
       outputPath <- attachExtension (zenEntryDir </> relPathWithoutExtension) kind
       return (kind, outputPath)

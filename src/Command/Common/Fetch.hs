@@ -66,8 +66,8 @@ new (Global.Handle {..}) = do
   Handle {..}
 
 fetch :: Handle -> M.MainModule -> App ()
-fetch h (M.MainModule baseModule) = do
-  fetchDeps h $ collectDependency baseModule
+fetch h mainModule = do
+  fetchDeps h $ collectDependency (M.extractModule mainModule)
 
 fetchDeps :: Handle -> [(ModuleAlias, M.Dependency)] -> App ()
 fetchDeps h deps = do
@@ -92,8 +92,8 @@ insertDependency h aliasName url = do
     download h tempFilePath alias [url]
     archive <- liftIO $ B.hGetContents tempFileHandle
     let digest = MD.fromByteString archive
-    let mainModule = Env.getMainModule (envHandle h)
-    case Map.lookup alias (M.moduleDependency $ M.extractModule mainModule) of
+    let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
+    case Map.lookup alias (M.moduleDependency mainModule) of
       Just dep -> do
         if M.dependencyDigest dep == digest
           then do
@@ -123,7 +123,7 @@ insertDependency h aliasName url = do
                   <> MD.reify digest
             installModule' h tempFilePath alias digest >>= fetchDeps h
             let dep' = dep {M.dependencyDigest = digest, M.dependencyMirrorList = [url]}
-            updateDependencyInModuleFile h (moduleLocation $ M.extractModule mainModule) alias dep'
+            updateDependencyInModuleFile h (moduleLocation mainModule) alias dep'
       Nothing -> do
         liftIO $ printInstallationRemark h alias digest
         installModule' h tempFilePath alias digest >>= fetchDeps h
@@ -186,8 +186,8 @@ printInstallationRemark h alias digest = do
   Logger.printNote' (loggerHandle h) $ "Install: " <> BN.reify (extract alias) <> " (" <> MD.reify digest <> ")"
 
 collectDependency :: M.Module -> [(ModuleAlias, M.Dependency)]
-collectDependency baseModule = do
-  Map.toList $ M.moduleDependency baseModule
+collectDependency someModule = do
+  Map.toList $ M.moduleDependency someModule
 
 checkIfInstalled :: Handle -> MD.ModuleDigest -> App Bool
 checkIfInstalled h digest = do
@@ -244,12 +244,12 @@ extractToDependencyDir h archivePath (ModuleAlias alias) digest = do
 
 addDependencyToModuleFile :: Handle -> ModuleAlias -> M.Dependency -> App ()
 addDependencyToModuleFile h alias dep = do
-  let mainModule = Env.getMainModule (envHandle h)
-  let mm = M.extractModule mainModule
-  (c1, (baseEns@(m :< _), c2)) <- EnsParse.fromFilePath (moduleLocation mm)
+  let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
+  let moduleFilePath = M.moduleLocation mainModule
+  (c1, (baseEns@(m :< _), c2)) <- EnsParse.fromFilePath moduleFilePath
   let depEns = makeDependencyEns m alias dep
   mergedEns <- liftEither $ E.merge baseEns depEns
-  SaveModule.save (saveModuleHandle h) (M.moduleLocation mm) (c1, (mergedEns, c2))
+  SaveModule.save (saveModuleHandle h) moduleFilePath (c1, (mergedEns, c2))
 
 makeDependencyEns :: Hint -> ModuleAlias -> M.Dependency -> E.Ens
 makeDependencyEns m alias dep = do

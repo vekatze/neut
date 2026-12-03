@@ -38,8 +38,8 @@ new globalHandle = do
 
 clean :: Handle -> App ()
 clean h = do
-  let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
-  moduleList <- Unravel.unravelModule (unravelHandle h) mainModule
+  let mainModule = Env.getMainModule (envHandle h)
+  moduleList <- Unravel.unravelModule (unravelHandle h) (M.extractModule mainModule)
   forM_ moduleList $ \someModule -> do
     forM_ [minBound .. maxBound :: P.Platform] $ \platform -> do
       baseBuildDir <- Platform.getBaseBuildDir platform someModule
@@ -48,9 +48,9 @@ clean h = do
         removeDirRecur baseBuildDir
   removeUnusedDependencies mainModule moduleList
 
-removeUnusedDependencies :: M.Module -> [M.Module] -> App ()
+removeUnusedDependencies :: M.MainModule -> [M.Module] -> App ()
 removeUnusedDependencies mainModule usedModuleList = do
-  case Module.getOwnedDependencyDir mainModule of
+  case Module.getOwnedDependencyDir (M.extractModule mainModule) of
     Nothing ->
       return ()
     Just dependencyDir -> do

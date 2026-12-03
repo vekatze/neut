@@ -106,8 +106,8 @@ getLocalCompletionItems h source loc = do
 
 getGlobalCompletionItems :: Handle -> Source -> Loc -> App [CompletionItem]
 getGlobalCompletionItems h currentSource loc = do
-  let baseModule = sourceModule currentSource
-  (globalVarList, aliasPresetMap) <- getAllTopCandidate h baseModule
+  let currentModule = sourceModule currentSource
+  (globalVarList, aliasPresetMap) <- getAllTopCandidate h currentModule
   baseCacheOrNone <-
     Path.getSourceCompletionCachePath (pathHandle h) Peripheral currentSource
       >>= Cache.loadCompletionCacheOptimistically
@@ -583,11 +583,11 @@ positionToLoc Position {_line, _character} =
   (fromIntegral $ _line + 1, fromIntegral $ _character + 1)
 
 getAllTopCandidate :: Handle -> Module -> App ([(Source, [TopCandidate])], FastPresetSummary)
-getAllTopCandidate h baseModule = do
-  dependencies <- GetModule.getAllDependencies (getModuleHandle h) baseModule
-  baseCandList <- getModuleTopCandidates h baseModule
+getAllTopCandidate h currentModule = do
+  dependencies <- GetModule.getAllDependencies (getModuleHandle h) currentModule
+  currentCandList <- getModuleTopCandidates h currentModule
   (candListList, aliasPresetInfo) <- unzip <$> forP dependencies (getAllTopCandidate' h)
-  let aliasList = getAliasListWithEnabledPresets baseModule
+  let aliasList = getAliasListWithEnabledPresets currentModule
   let aliasPresetMap = constructAliasPresetMap aliasPresetInfo
   let presetSummary =
         concat $ flip map aliasList $ \alias -> do
@@ -597,7 +597,7 @@ getAllTopCandidate h baseModule = do
               []
             Just presetMap ->
               reifyPresetMap (MA.reify alias) presetMap
-  return (baseCandList ++ concat candListList, fromPresetSummary presetSummary)
+  return (currentCandList ++ concat candListList, fromPresetSummary presetSummary)
 
 data FastPresetSummary = FastPresetSummary
   { presetMap :: Map.HashMap T.Text (S.Set T.Text),
@@ -636,25 +636,25 @@ fromCandidateKind candidateKind =
       CompletionItemKind_Function
 
 getHumanReadableLocator :: Antecedent.RevMap -> Module -> Source -> App (Maybe T.Text)
-getHumanReadableLocator revMap baseModule source = do
+getHumanReadableLocator revMap currentModule source = do
   let sourceModuleID = moduleID $ sourceModule source
   baseReadableLocator <- getBaseReadableLocator source
-  return $ _getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator
+  return $ _getHumanReadableLocator revMap currentModule sourceModuleID baseReadableLocator
 
 _getHumanReadableLocator :: Antecedent.RevMap -> Module -> MID.ModuleID -> T.Text -> Maybe T.Text
-_getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator = do
+_getHumanReadableLocator revMap currentModule sourceModuleID baseReadableLocator = do
   case sourceModuleID of
     MID.Main -> do
       Just $ MA.reify MA.thisModuleAlias <> doubleColon <> baseReadableLocator
     MID.Base -> do
       Just $ "base" <> doubleColon <> baseReadableLocator
     MID.Library digest -> do
-      let digestMap = getDigestMap baseModule
+      let digestMap = getDigestMap currentModule
       case Map.lookup digest digestMap of
         Nothing -> do
           case Map.lookup sourceModuleID revMap of
             Just midSet ->
-              _getHumanReadableLocator' revMap baseModule (S.toList midSet) baseReadableLocator
+              _getHumanReadableLocator' revMap currentModule (S.toList midSet) baseReadableLocator
             Nothing ->
               Nothing
         Just aliasList -> do
@@ -662,16 +662,16 @@ _getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator = 
           Just $ alias <> doubleColon <> baseReadableLocator
 
 _getHumanReadableLocator' :: Antecedent.RevMap -> Module -> [MID.ModuleID] -> T.Text -> Maybe T.Text
-_getHumanReadableLocator' revMap baseModule midList baseReadableLocator = do
+_getHumanReadableLocator' revMap currentModule midList baseReadableLocator = do
   case midList of
     [] ->
       Nothing
     mid : rest -> do
-      case _getHumanReadableLocator revMap baseModule mid baseReadableLocator of
+      case _getHumanReadableLocator revMap currentModule mid baseReadableLocator of
         Just locator ->
           Just locator
         Nothing ->
-          _getHumanReadableLocator' revMap baseModule rest baseReadableLocator
+          _getHumanReadableLocator' revMap currentModule rest baseReadableLocator
 
 filterCompletionItems :: Maybe VirtualFile -> Position -> [CompletionItem] -> [CompletionItem]
 filterCompletionItems fileOrNone pos items =

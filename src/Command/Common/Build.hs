@@ -136,10 +136,10 @@ buildMainTarget h target = do
   buildTarget h mainModule (Main target)
 
 buildTarget :: Handle -> M.MainModule -> Target -> App ()
-buildTarget h (M.MainModule baseModule) target = do
+buildTarget h (M.MainModule mainModule) target = do
   reportDebug h $ "Building: " <> T.pack (show target)
   target' <- expandClangOptions h target
-  discardStaleBuildDir h target' baseModule
+  discardStaleBuildDir h target' mainModule
   reportDebug h $
     "Build configuration: target="
       <> T.pack (show target')
@@ -151,7 +151,7 @@ buildTarget h (M.MainModule baseModule) target = do
       <> T.pack (show $ _shouldExecute h)
   startTime <- liftIO getCurrentTime
   unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-  Unravel.Result {..} <- Unravel.unravel unravelHandle baseModule target'
+  Unravel.Result {..} <- Unravel.unravel unravelHandle mainModule target'
   let dependenceSeq = resultSourceList
   let liveSeq = filter (flip S.member resultLiveSourceSet . sourceFilePath) dependenceSeq
   sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
@@ -512,20 +512,20 @@ getForeignClangCommand loggerHandle platformHandle = do
         [clang, "-target", targetTriple] ++ sysrootOption ++ toolchainOption
 
 discardStaleBuildDir :: Handle -> Target -> M.Module -> App ()
-discardStaleBuildDir h target baseModule = do
+discardStaleBuildDir h target someModule = do
   let pathHandle = Global.pathHandle (globalHandle h)
-  recordPath <- Path.getExpandedClangOptionPath pathHandle target baseModule
+  recordPath <- Path.getExpandedClangOptionPath pathHandle target someModule
   let expandedClangOption = showExpandedClangOption target
   recordExists <- doesFileExist recordPath
   recordedClangOption <- if recordExists then Just <$> readTextFromPath recordPath else return Nothing
   when (recordedClangOption /= Just expandedClangOption) $ do
     reportDebug h "The expansion of the clang options changed; discarding the build directories"
     unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-    moduleList <- Unravel.unravelModule unravelHandle baseModule
-    forM_ moduleList $ \someModule -> do
-      buildDir <- Path.getBuildDir pathHandle target someModule
+    moduleList <- Unravel.unravelModule unravelHandle someModule
+    forM_ moduleList $ \reachableModule -> do
+      buildDir <- Path.getBuildDir pathHandle target reachableModule
       ignoringAbsence $ removeDirRecur buildDir
-    Path.getBuildDir pathHandle target baseModule >>= ensureDir
+    Path.getBuildDir pathHandle target someModule >>= ensureDir
     liftIO $ writeText recordPath expandedClangOption
 
 showExpandedClangOption :: Target -> T.Text
