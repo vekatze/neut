@@ -89,7 +89,7 @@ inferStmt h stmt =
       let defaultParamBinders = map fst defaultParams'
       codType' <- inferType h' codType
       when isDestPassing $ do
-        require h VK.Sized Destination m codType'
+        require h VK.Sized DestinationPassingResult m codType'
       liftIO $ insertType h' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestPassing) impParams' expParams' defaultParamBinders codType'
       stmtKind' <- inferStmtKindTerm h' stmtKind
       e' <- check (h' {currentDefinition = Just x}) e codType'
@@ -181,7 +181,7 @@ inferGeist h (G.Geist {..}) = do
   defaultParams' <- inferBinder' h' defaultParams
   cod' <- inferType h' cod
   let kind = PK.makeFunctionKind isConstLike isDestPassing
-  requireSizedForDestination h kind hint cod'
+  requireSizedForDestinationPassingResult h kind hint cod'
   liftIO $ insertType h' name $ hint :< WT.Pi kind impParams' expParams' defaultParams' cod'
   return $ G.Geist {impParams = impParams', defaultParams = defaultParams', expParams = expParams', cod = cod', ..}
 
@@ -703,10 +703,10 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
   let piType = m :< WT.Pi piKind impParams' expParams' defaultParamBinders codType
   case lamKind' of
     LK.Fix _ _ (mx, _, x, _) -> do
-      requireSizedForDestination h piKind mx codType
+      requireSizedForDestinationPassingResult h piKind mx codType
       liftIO $ WeakType.insert (weakTypeHandle h) mx x piType
     LK.Normal {} ->
-      requireSizedForDestination h piKind m codType
+      requireSizedForDestinationPassingResult h piKind m codType
   liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
   e' <- check h' e codType
   return (m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e', piType)
@@ -793,7 +793,7 @@ inferTypeWithKind h ty =
       expParams' <- inferBinder' h' expParams
       defaultParams' <- inferBinder' h' defaultParams
       t' <- inferType h' t
-      requireSizedForDestination h piKind m t'
+      requireSizedForDestinationPassingResult h piKind m t'
       return (m :< WT.Pi piKind impParams' expParams' defaultParams' t', m :< WT.Tau)
     m :< WT.Data attr name es -> do
       (es', _) <- mapAndUnzipM (inferTypeWithKind h) es
@@ -892,7 +892,7 @@ inferBinder' h =
   mapM $ \(mx, k, x, t) -> do
     t' <- inferType h t
     when (VK.isSource k) $ do
-      require h VK.Sized SourceParam mx t'
+      require h VK.Sized SourcePassingParam mx t'
     liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
     return (mx, k, x, t')
 
@@ -978,8 +978,8 @@ inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDes
       subType <- inferArgsTypes h m impArgsTyped impParams
       let impArgs' = map fst impArgsTyped
       requireAttrsForInstantiation h m impParams impArgs'
-      let hasSourceParam = any (\(_, k, _, _) -> VK.isSource k) expParams
-      when (hasSourceParam || or sourceArgs) $
+      let hasSourcePassingParam = any (\(_, k, _, _) -> VK.isSource k) expParams
+      when (hasSourcePassingParam || or sourceArgs) $
         forM_ (zip3 expParams sourceArgs expArgs) $ \(param, isSourceArg, arg) ->
           ensureSourceMarkAgreement param isSourceArg (argumentTerm arg)
       argumentConventions <- do
@@ -1333,11 +1333,11 @@ requirePromotable h codeVariant m t =
     CV.CodeVariantK ->
       return ()
 
-requireSizedForDestination :: Handle -> PK.PiKind -> Hint -> WT.WeakType -> App ()
-requireSizedForDestination h piKind m cod =
+requireSizedForDestinationPassingResult :: Handle -> PK.PiKind -> Hint -> WT.WeakType -> App ()
+requireSizedForDestinationPassingResult h piKind m cod =
   case piKind of
     PK.DestPass _ ->
-      require h VK.Sized Destination m cod
+      require h VK.Sized DestinationPassingResult m cod
     _ ->
       return ()
 

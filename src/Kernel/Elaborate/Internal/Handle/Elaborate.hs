@@ -110,8 +110,8 @@ data Handle = Handle
 type BoundVarEnv = [BinderF WT.WeakType]
 
 data ObligationSite
-  = SourceParam
-  | Destination
+  = SourcePassingParam
+  | DestinationPassingResult
   | Instantiation
   | LiftTarget
   | PromoteTarget

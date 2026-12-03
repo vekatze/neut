@@ -549,10 +549,10 @@ checkTypeAttr h attr m t =
 obligationErrorMessage :: VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
 obligationErrorMessage attr site message =
   case site of
-    SourceParam ->
+    SourcePassingParam ->
       "A source-passing parameter cannot have " <> message <> "."
-    Destination ->
-      "A destination cannot have " <> message <> "."
+    DestinationPassingResult ->
+      "A destination-passing result cannot have " <> message <> "."
     Instantiation ->
       "A parameter declared `" <> VK.reifyAttr attr <> "` cannot be instantiated with " <> message <> "."
     LiftTarget ->
