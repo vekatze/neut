@@ -6,7 +6,6 @@ module Language.WeakTerm.ToText
     toTextIndented,
     toTextType,
     toTextTypeNamed,
-    toTextTypeVerbose,
   )
 where
 
@@ -17,7 +16,6 @@ import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
-import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
@@ -404,10 +402,6 @@ indentText level text =
 toTextType :: WT.WeakType -> T.Text
 toTextType =
   toTextType' (makeHandle DD.localLocator)
-
-toTextTypeVerbose :: ModulePath.ModulePathMap -> WT.WeakType -> T.Text
-toTextTypeVerbose modulePathMap =
-  toTextType' (makeHandle (ModulePath.renderDD modulePathMap))
 
 makeMessageNaming :: [WT.WeakType] -> MessageNaming
 makeMessageNaming tys = do

@@ -1,7 +1,6 @@
 module Kernel.Parse.Internal.Program
   ( parseProgram,
     parseHeader,
-    parseImport,
   )
 where
 
@@ -46,10 +45,6 @@ parseHeader :: Parser ([(RawImport, C)], [(RawRequire, C)])
 parseHeader = do
   headerList <- many $ choice [Left <$> parseSingleImport, Right <$> parseSingleRequire]
   return (lefts headerList, rights headerList)
-
-parseImport :: Parser [(RawImport, C)]
-parseImport =
-  fst <$> parseHeader
 
 parseSingleRequire :: Parser (RawRequire, C)
 parseSingleRequire = do

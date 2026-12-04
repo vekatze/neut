@@ -130,7 +130,7 @@ newHandle consoleHandle loggerHandle envHandle platformHandle zenConfig localArc
   resourceHandle <- Resource.new
   typeHandle <- Type.new
   dataHandle <- Data.new
-  pathHandle <- Path.new mainModule platformHandle loggerHandle
+  pathHandle <- Path.new mainModule platformHandle
   globalRemarkHandle <- GlobalRemark.new
   artifactHandle <- Artifact.new
   moduleHandle <- Module.new mainModule reuseHandle

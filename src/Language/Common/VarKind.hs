@@ -9,7 +9,6 @@ module Language.Common.VarKind
     canCopy,
     withSource,
     withAttr,
-    hasAttr,
     attrList,
     attrClosure,
     reifyAttr,
@@ -66,10 +65,6 @@ withSource k =
 withAttr :: TypeAttr -> VarKind -> VarKind
 withAttr attr k =
   k {typeAttrs = S.insert attr (typeAttrs k)}
-
-hasAttr :: TypeAttr -> VarKind -> Bool
-hasAttr attr k =
-  S.member attr (typeAttrs k)
 
 attrList :: VarKind -> [TypeAttr]
 attrList k =

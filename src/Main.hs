@@ -38,8 +38,7 @@ main = do
   endOnTerminationSignals
   C.Command sharedConfig subcommand <- liftIO CommandParser.run
   let remarkConfig = Shared.remarkConfig sharedConfig
-  let shouldColorize = Remark.shouldColorize remarkConfig
-  consoleHandle <- Console.createHandle shouldColorize shouldColorize (Remark.reportMode remarkConfig)
+  consoleHandle <- Console.createHandle (Remark.shouldColorize remarkConfig) (Remark.reportMode remarkConfig)
   loggerHandle <- Logger.createHandle consoleHandle
   run loggerHandle $ do
     localArchiveMap <- maybe (return LocalArchive.empty) LocalArchive.load (Shared.localArchivesPath sharedConfig)

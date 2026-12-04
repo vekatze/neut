@@ -16,7 +16,6 @@ module Kernel.Parse.Internal.RawTerm
     parseDef,
     parseTropeEntryDef,
     parseAliasDef,
-    parseGeist,
     parseNominalGeist,
     parseAliasGeist,
     parseResourceGeist,
@@ -725,10 +724,6 @@ parseAliasDef h nameParser = do
 data ArrowMode
   = ArrowMeta
   | ArrowObject
-
-parseGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeist h =
-  parseGeistWith ArrowObject (parseImplicitParams h) (parseDefaultParams h) h
 
 parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
 parseNominalGeist arrowMode h =

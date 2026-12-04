@@ -1,7 +1,6 @@
 module Language.Common.Ident
   ( Ident (..),
     isAnonymous,
-    isCartesian,
   )
 where
 
@@ -25,9 +24,5 @@ instance Show Ident where
 isAnonymous :: Ident -> Bool
 isAnonymous (I (varName, _)) =
   isAnonymousName varName
-
-isCartesian :: Ident -> Bool
-isCartesian (I (varName, _)) =
-  expVarPrefix `T.isPrefixOf` varName
 
 deriveBinary [''Ident]

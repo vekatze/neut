@@ -14,7 +14,6 @@ module Language.Comp.Comp
     getCompStmtName,
     false,
     true,
-    mulInt64,
     isUnreachable,
     null,
   )
@@ -41,8 +40,6 @@ import Language.Common.LowMagic
 import Language.Common.Opacity
 import Language.Common.PrimNumSize
 import Language.Common.PrimOp
-import Language.Common.PrimOp.BinaryOp qualified as BOp
-import Language.Common.PrimType qualified as PT
 import Language.Comp.EnumCase hiding (Int)
 import Logger.Hint (Hint)
 import Prelude hiding (null)
@@ -343,10 +340,6 @@ false =
 true :: Value
 true =
   Int IntSize1 1
-
-mulInt64 :: Value -> Value -> Primitive
-mulInt64 x y =
-  PrimOp (PrimBinaryOp BOp.Mul (PT.Int IntSize64) (PT.Int IntSize64)) [x, y]
 
 isUnreachable :: Comp -> Bool
 isUnreachable comp =

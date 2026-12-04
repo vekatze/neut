@@ -51,7 +51,6 @@ import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig qualified as TC
 import Language.Common.Digest
 import Language.Common.ModuleID qualified as MID
-import Logger.Handle qualified as Logger
 import Path (Abs, Dir, File, Path, (</>))
 import Path qualified as P
 import Path.IO qualified as P
@@ -62,12 +61,11 @@ import System.FilePath qualified as FP
 data Handle = Handle
   { _mainModule :: MainModule,
     _buildSignatureRef :: IORef (Maybe String),
-    _loggerHandle :: Logger.Handle,
     _platformHandle :: Platform.Handle
   }
 
-new :: MainModule -> Platform.Handle -> Logger.Handle -> IO Handle
-new _mainModule _platformHandle _loggerHandle = do
+new :: MainModule -> Platform.Handle -> IO Handle
+new _mainModule _platformHandle = do
   _buildSignatureRef <- newIORef Nothing
   return $ Handle {..}
 

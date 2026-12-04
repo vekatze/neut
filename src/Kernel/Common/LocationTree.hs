@@ -6,7 +6,6 @@ module Kernel.Common.LocationTree
     resolve,
     union,
     find,
-    findRef,
     findSymbolRef,
   )
 where
@@ -83,14 +82,6 @@ getDefinitionLength s =
       T.length $ EN.reify externalName
     _ ->
       0
-
-findRef :: Loc -> LocationTree -> [(FilePath, (Line, ColInterval))]
-findRef loc t = do
-  let kvs = M.toList t
-  flip mapMaybe kvs $ \((line, _), (_, colInterval, _, SavedHint m)) -> do
-    if loc == hintLocation m
-      then return (hintFilePath m, (line, colInterval))
-      else Nothing
 
 findSymbolRef :: SymbolName -> LocationTree -> [(FilePath, (Line, ColInterval))]
 findSymbolRef symbolName t = do

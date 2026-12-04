@@ -7,8 +7,6 @@ module Language.RawTerm.RawTerm
     RawPiKind (..),
     DefInfo,
     FuncInfo,
-    TopDef,
-    TopGeist,
     RawMagic (..),
     MarkedArg,
     KeyValueArg (..),
@@ -26,7 +24,6 @@ module Language.RawTerm.RawTerm
     RawDef,
     RawTropeEntryDef,
     RawTypeDef (..),
-    RawImpVar,
     VarArg,
     getDefName,
     emptyParams,
@@ -51,7 +48,6 @@ import Kernel.Common.GlobalName qualified as GN
 import Language.Common.Annotation qualified as Annot
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
-import Language.Common.BaseName qualified as BN
 import Language.Common.CallSite
 import Language.Common.CodeVariant (CodeVariant)
 import Language.Common.DefiniteDescription qualified as DD
@@ -74,9 +70,6 @@ import Logger.Hint
 import Logger.LogLevel
 import SyntaxTree.C
 import SyntaxTree.Series qualified as SE
-
-type RawImpVar =
-  (Hint, RawIdent, C)
 
 type IntrospectClauseKey =
   (Hint, Maybe T.Text)
@@ -270,12 +263,6 @@ type DefInfo =
 
 type FuncInfo =
   RawDef (Maybe T.Text)
-
-type TopGeist =
-  RawGeist BN.BaseName
-
-type TopDef =
-  RawDef BN.BaseName
 
 data GeistKeys = GeistKeys
   { geistImpKeys :: [Key],

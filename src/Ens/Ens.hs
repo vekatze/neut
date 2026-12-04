@@ -1,7 +1,6 @@
 module Ens.Ens
   ( Ens,
     EnsF (..),
-    TopEns,
     EqEns (..),
     FullEns,
     put,
@@ -47,8 +46,6 @@ data EnsF a
   | Dictionary (SE.Series (T.Text, a))
 
 type Ens = Cofree EnsF Hint
-
-type TopEns = (Ens, C)
 
 type FullEns = (C, (Ens, C))
 
