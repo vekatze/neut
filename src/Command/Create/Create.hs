@@ -18,7 +18,6 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
-import Kernel.Common.Module (moduleLocation)
 import Kernel.Common.PlatformRule (defaultPlatformPattern)
 import Logger.Handle qualified as Logger
 
@@ -38,16 +37,16 @@ new consoleHandle loggerHandle saveModuleHandle localArchiveMap = do
 
 create :: Handle -> Config -> App ()
 create h cfg = do
-  newModule <- Create.constructDefaultModule (moduleName cfg) (targetName cfg)
+  newModule <- Create.prepareNewModule (moduleName cfg) (targetName cfg)
   coreLocation <- Fetch.getCoreLocation
-  Create.createNewProject (createHandle h) (moduleName cfg) newModule
+  Create.createNewProject (createHandle h) newModule
   let newGlobalHandle =
         Global.new
           (consoleHandle h)
           (loggerHandle h)
           (localArchiveMap h)
           Reuse.disabled
-          (Just $ moduleLocation newModule)
+          (Just $ Create.getNewModuleFilePath newModule)
           Nothing
   h' <- newGlobalHandle
   Fetch.insertCoreDependency (Fetch.new h') coreLocation

@@ -46,7 +46,6 @@ module Kernel.Common.Module
     getTargetPath,
     getArchiveDir,
     getAliasListWithEnabledPresets,
-    toDefaultEns,
     getDigestMap,
     getDigestFromModulePath,
     reifyPresetMap,
@@ -65,14 +64,10 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Catch
 import Data.HashMap.Strict qualified as Map
-import Data.List (sort)
 import Data.List.NonEmpty qualified as NE
-import Data.Maybe (catMaybes, fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
 import Ens.Ens qualified as E
-import Kernel.Common.Allocator qualified as Allocator
-import Kernel.Common.ClangOption qualified as CL
-import Kernel.Common.Const
 import Kernel.Common.ModuleURL
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.PlatformPattern qualified as PP
@@ -329,167 +324,6 @@ getDigestMap someModule = do
 _m :: Hint
 _m =
   internalHint
-
-toDefaultEns :: Module -> E.Ens
-toDefaultEns someModule =
-  E.dictFromList _m $
-    catMaybes
-      [ return $ getTargetInfo someModule,
-        getZenInfo someModule,
-        getSourceDirInfo someModule,
-        getCacheDirInfo someModule,
-        getArchiveDirInfo someModule,
-        getExtraContentInfo someModule,
-        getForeignInfo someModule,
-        getReductionLimitInfo someModule,
-        getPresetMapInfo someModule,
-        getAntecedentInfo someModule,
-        getDependencyInfo someModule
-      ]
-
-getArchiveDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getArchiveDirInfo someModule = do
-  let dir = moduleArchiveDir someModule
-  if dir == archiveRelDir
-    then Nothing
-    else return (keyArchive, _m :< E.ensPath dir)
-
-getSourceDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getSourceDirInfo someModule = do
-  let dir = moduleSourceDir someModule
-  if dir == sourceRelDir
-    then Nothing
-    else return (keySource, _m :< E.ensPath dir)
-
-getZenInfo :: Module -> Maybe (T.Text, E.Ens)
-getZenInfo someModule =
-  getRuleListInfo keyZen getTargetConfigFieldList (moduleZen someModule)
-
-getTargetConfigFieldList :: TargetConfig -> [(T.Text, E.Ens)]
-getTargetConfigFieldList targetConfig =
-  getAllocatorInfo (allocator targetConfig)
-    : maybeToList (getExecuteCommandInfo (executeCommand targetConfig))
-    ++ getClangOptionInfo (clangOption targetConfig)
-
-getRuleListInfo :: T.Text -> (a -> [(T.Text, E.Ens)]) -> [PlatformRule a] -> Maybe (T.Text, E.Ens)
-getRuleListInfo key getFieldList ruleList =
-  if null ruleList
-    then Nothing
-    else do
-      let ruleEnsList = flip map ruleList $ \rule -> do
-            let platformField = (keyPlatform, _m :< E.String (PP.reify (snd (rulePlatformPattern rule))))
-            E.dictFromList _m $ platformField : getFieldList (ruleBody rule)
-      return (key, E.listFromList _m ruleEnsList)
-
-getAllocatorInfo :: Allocator.Allocator -> (T.Text, E.Ens)
-getAllocatorInfo allocator =
-  (keyAllocator, _m :< E.String (Allocator.toText allocator))
-
-getClangOptionInfo :: CL.ClangOption -> [(T.Text, E.Ens)]
-getClangOptionInfo clangOption = do
-  let compileOption = map (\x -> _m :< E.String x) $ CL.compileOption clangOption
-  let linkOption = map (\x -> _m :< E.String x) $ CL.linkOption clangOption
-  [(keyCompileOption, E.listFromList _m compileOption) | not (null compileOption)]
-    ++ [(keyLinkOption, E.listFromList _m linkOption) | not (null linkOption)]
-
-getExecuteCommandInfo :: Maybe (Hint, T.Text) -> Maybe (T.Text, E.Ens)
-getExecuteCommandInfo commandOrNone = do
-  (_, command) <- commandOrNone
-  return (keyExecute, _m :< E.String command)
-
-getCacheDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getCacheDirInfo someModule = do
-  let dir = moduleCacheDir someModule
-  if dir == cacheRelDir
-    then Nothing
-    else return (keyCache, _m :< E.ensPath dir)
-
-getTargetInfo :: Module -> (T.Text, E.Ens)
-getTargetInfo someModule = do
-  let targetDict = flip Map.map (moduleTarget someModule) $ \summary -> do
-        let (_, platformPattern) = Target.targetPlatformPattern summary
-        let platformField = (keyPlatform, _m :< E.String (PP.reify platformPattern))
-        let platformFields = [platformField | platformPattern /= snd defaultPlatformPattern]
-        E.dictFromList _m $
-          (keyMain, _m :< E.String (SL.getRelPathText (Target.entryPoint summary)))
-            : platformFields
-            ++ getTargetConfigFieldList (Target.targetConfig summary)
-  (keyTarget, E.dictFromList _m (Map.toList targetDict))
-
-getDependencyInfo :: Module -> Maybe (T.Text, E.Ens)
-getDependencyInfo someModule = do
-  let dependency = flip Map.map (moduleDependency someModule) $ \dep -> do
-        let urlList = dependencyMirrorList dep
-        let ModuleDigest digest = dependencyDigest dep
-        let urlEnsList = map (\(ModuleURL url) -> _m :< E.String url) urlList
-        let digestEns = _m :< E.String digest
-        let mirrorEns = E.listFromList _m urlEnsList
-        let enablePresetEns =
-              if dependencyPresetEnabled dep
-                then Just (keyEnablePreset, _m :< E.Bool True)
-                else Nothing
-        E.dictFromList _m $
-          [(keyDigest, digestEns), (keyMirror, mirrorEns)]
-            ++ maybeToList enablePresetEns
-  let dependency' = Map.mapKeys (\(MA.ModuleAlias key) -> BN.reify key) dependency
-  if Map.null dependency'
-    then Nothing
-    else return (keyDependency, E.dictFromList _m (Map.toList dependency'))
-
-getExtraContentInfo :: Module -> Maybe (T.Text, E.Ens)
-getExtraContentInfo someModule = do
-  let extraContentList = map (\(_, x) -> _m :< E.String (ppExtraContent x)) $ moduleExtraContents someModule
-  if null extraContentList
-    then Nothing
-    else return (keyExtraContent, E.listFromList _m extraContentList)
-
-getAntecedentInfo :: Module -> Maybe (T.Text, E.Ens)
-getAntecedentInfo someModule = do
-  let antecedentList = map (\x -> _m :< E.String (ppAntecedent x)) $ moduleAntecedents someModule
-  if null antecedentList
-    then Nothing
-    else return (keyAntecedent, E.listFromList _m antecedentList)
-
-getForeignInfo :: Module -> Maybe (T.Text, E.Ens)
-getForeignInfo someModule =
-  getRuleListInfo keyForeign getForeignEntryFieldList (moduleForeign someModule)
-
-getForeignEntryFieldList :: Foreign -> [(T.Text, E.Ens)]
-getForeignEntryFieldList foreignInfo = do
-  let textList xs = E.listFromList _m $ map (\x -> _m :< E.String x) xs
-  let fieldList =
-        [ (keyForeignInput, map (ppExtraContent . snd) $ input foreignInfo),
-          (keyForeignOutput, map ppExtraContent $ output foreignInfo),
-          (keyForeignLink, map (T.pack . toFilePath) $ linkedOutput foreignInfo),
-          (keyForeignTransitiveLinkOption, transitiveLinkOption foreignInfo),
-          (keyForeignScript, map snd $ script foreignInfo)
-        ]
-  map (fmap textList) (filter (not . null . snd) fieldList)
-
-getPresetMapInfo :: Module -> Maybe (T.Text, E.Ens)
-getPresetMapInfo someModule = do
-  if Map.null (modulePresetMap someModule)
-    then Nothing
-    else do
-      let f bns = E.listFromList _m $ map (\bn -> _m :< E.String (BN.reify bn)) $ sort bns
-      return (keyPreset, E.dictFromList _m (Map.toList (Map.map f (modulePresetMap someModule))))
-
-getReductionLimitInfo :: Module -> Maybe (T.Text, E.Ens)
-getReductionLimitInfo someModule = do
-  limit <- moduleReductionLimit someModule
-  return (keyReductionLimit, _m :< E.Int limit)
-
-ppAntecedent :: ModuleDigest -> T.Text
-ppAntecedent (ModuleDigest digest) =
-  digest
-
-ppExtraContent :: SomePath a -> T.Text
-ppExtraContent somePath =
-  case somePath of
-    Left dirPath ->
-      T.pack $ toFilePath dirPath
-    Right filePath ->
-      T.pack $ toFilePath filePath
 
 attachPrefixPath :: Path Abs Dir -> SomePath Rel -> SomePath Abs
 attachPrefixPath baseDirPath path =
