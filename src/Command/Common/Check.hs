@@ -62,7 +62,7 @@ new globalHandle = do
 check :: Handle -> Maybe MainTarget -> App [Log]
 check h mainTarget = do
   let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
-  liftIO $ _check h Peripheral mainTarget mainModule
+  liftIO $ _check h WholeModule mainTarget mainModule
 
 checkOrFail :: Handle -> Maybe MainTarget -> App [Log]
 checkOrFail h mainTarget = do
@@ -72,7 +72,7 @@ checkOrFail h mainTarget = do
 
 checkModule :: Handle -> Maybe MainTarget -> M.Module -> IO [Log]
 checkModule h mainTarget = do
-  _check h Peripheral mainTarget
+  _check h WholeModule mainTarget
 
 checkAll :: Handle -> Maybe MainTarget -> App [Log]
 checkAll h mainTarget = do
@@ -99,7 +99,7 @@ throwIfFailure logs = do
 
 checkSingle :: Handle -> M.Module -> Path Abs File -> App (Maybe Elaborate.Handle)
 checkSingle h someModule path = do
-  _check' h (PeripheralSingle path) someModule
+  _check' h (SingleSource path) someModule
 
 _check :: Handle -> Target -> Maybe MainTarget -> M.Module -> IO [Log]
 _check h target mainTarget someModule = do

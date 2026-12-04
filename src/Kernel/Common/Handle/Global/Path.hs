@@ -144,9 +144,9 @@ getTargetConfig t someModule =
           raiseError' $ "No such target is defined: `" <> name <> "`"
     Target.Main mainTarget@(Target.Zen {}) ->
       return $ Target.getTargetConfig mainTarget
-    Target.Peripheral ->
+    Target.WholeModule ->
       return TC.emptyTargetConfig
-    Target.PeripheralSingle _ ->
+    Target.SingleSource _ ->
       return TC.emptyTargetConfig
 
 getArtifactDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)

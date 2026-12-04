@@ -150,7 +150,7 @@ type TargetName =
 data Module = Module
   { moduleID :: MID.ModuleID,
     moduleSourceDir :: Path Rel Dir,
-    moduleTarget :: Map.HashMap TargetName Target.TargetSummary,
+    moduleTarget :: Map.HashMap TargetName Target.TargetDefinition,
     moduleZen :: [PlatformRule TargetConfig],
     moduleArchiveDir :: Path Rel Dir,
     moduleCacheDir :: Path Rel Dir,

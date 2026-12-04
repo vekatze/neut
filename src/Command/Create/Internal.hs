@@ -83,7 +83,7 @@ constructDefaultModule moduleName mTargetName = do
         moduleTarget =
           Map.fromList
             [ ( targetName,
-                TargetSummary
+                TargetDefinition
                   { entryPoint = sourceLocator,
                     targetPlatformPattern = defaultPlatformPattern,
                     targetConfig = emptyTargetConfig

@@ -24,7 +24,7 @@ import Kernel.Common.Module
 import Kernel.Common.ModuleURL
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule
-import Kernel.Common.Target (TargetSummary (..))
+import Kernel.Common.Target (TargetDefinition (..))
 import Kernel.Common.TargetConfig (TargetConfig (..))
 import Language.Common.BaseName qualified as BN
 import Language.Common.ModuleAlias
@@ -91,13 +91,13 @@ interpretPresetMap _ ens = do
     return (k, v')
   return $ Map.fromList kvs
 
-interpretTarget :: (H.Hint, SE.Series (T.Text, E.Ens)) -> App (Map.HashMap TargetName TargetSummary)
+interpretTarget :: (H.Hint, SE.Series (T.Text, E.Ens)) -> App (Map.HashMap TargetName TargetDefinition)
 interpretTarget (_, targetDict) = do
   kvs <- forM (SE.extract targetDict) $ \(k, v) -> do
     entryPoint <- liftEither (E.access keyMain v) >>= interpretSourceLocator
     platformPattern <- interpretPlatformField v
     config <- interpretTargetConfig v
-    return (k, TargetSummary {entryPoint, targetPlatformPattern = platformPattern, targetConfig = config})
+    return (k, TargetDefinition {entryPoint, targetPlatformPattern = platformPattern, targetConfig = config})
   return $ Map.fromList kvs
 
 interpretExecuteCommand :: E.Ens -> App (Maybe (H.Hint, T.Text))

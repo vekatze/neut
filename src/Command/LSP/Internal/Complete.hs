@@ -94,7 +94,7 @@ itemGetterList h =
 
 getLocalCompletionItems :: Handle -> Source -> Loc -> App [CompletionItem]
 getLocalCompletionItems h source loc = do
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral source
+  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) WholeModule source
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   case cacheOrNone of
     Nothing ->
@@ -109,7 +109,7 @@ getGlobalCompletionItems h currentSource loc = do
   let currentModule = sourceModule currentSource
   (globalVarList, aliasPresetMap) <- getAllTopCandidate h currentModule
   baseCacheOrNone <-
-    Path.getSourceCompletionCachePath (pathHandle h) Peripheral currentSource
+    Path.getSourceCompletionCachePath (pathHandle h) WholeModule currentSource
       >>= Cache.loadCompletionCacheOptimistically
   let importSummaryOrNone = baseCacheOrNone >>= Cache.rawImportSummary
   let impLoc = getImportLoc importSummaryOrNone
@@ -236,7 +236,7 @@ resolveImportedSource h aliasHandle currentSource locatorText = do
 
 loadTopCandidates :: Handle -> Source -> App (Maybe [TopCandidate])
 loadTopCandidates h candSource = do
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral candSource
+  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) WholeModule candSource
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   return $ fmap Cache.topCandidate cacheOrNone
 

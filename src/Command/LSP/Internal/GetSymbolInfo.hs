@@ -16,7 +16,7 @@ import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.LocationTree qualified as LT
 import Kernel.Common.ManageCache (invalidate)
 import Kernel.Common.Source (Source (sourceFilePath, sourceModule))
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 import Kernel.Elaborate.Elaborate qualified as Elaborate
 import Language.LSP.Protocol.Lens qualified as J
 import Language.LSP.Protocol.Types
@@ -39,7 +39,7 @@ getSymbolInfo globalHandle params = do
       Nothing
   let getSourceHandle = GetSource.new h
   source <- GetSource.getSource getSourceHandle params
-  invalidate (Global.pathHandle h) Peripheral source
+  invalidate (Global.pathHandle h) WholeModule source
   let checkHandle = Check.new h
   handleOrNone <- Check.checkSingle checkHandle (sourceModule source) (sourceFilePath source)
   case handleOrNone of

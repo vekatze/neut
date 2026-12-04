@@ -70,7 +70,7 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
       let loadHandle = Load.new (globalHandle h)
       dependenceSeq <-
         Unravel.resultSourceList <$> Unravel.unravel unravelHandle mainModule (Main (emptyZen filePath))
-      contentSeq <- Load.load loadHandle False Peripheral dependenceSeq
+      contentSeq <- Load.load loadHandle False WholeModule dependenceSeq
       cacheOrProgList <- Parse.parse (globalHandle h) (_replaceLast fileContent contentSeq)
       case unsnoc cacheOrProgList of
         Nothing ->
@@ -78,7 +78,7 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
         Just (_, (rootGensymHandle, rootLocalHandle, (rootSource, rootCacheOrProg))) -> do
           let rootModule = Source.sourceModule rootSource
           interpretHandle <- liftIO $ Interpret.new rootGensymHandle (globalHandle h) rootLocalHandle rootModule
-          _ <- Interpret.interpret interpretHandle Peripheral rootSource rootCacheOrProg
+          _ <- Interpret.interpret interpretHandle WholeModule rootSource rootCacheOrProg
           let unusedHandle = Local.unusedHandle rootLocalHandle
           (unusedGlobalLocators, unusedImportAliases) <- liftIO $ Unused.getUnusedImports unusedHandle
           program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)

@@ -117,10 +117,10 @@ unravel h someModule t = do
     Main t' -> do
       path <- entryPointPath someModule t'
       unravelFromFile h t someModule path
-    Peripheral -> do
+    WholeModule -> do
       registerShiftMap h
       unravelFoundational h t someModule
-    PeripheralSingle path -> do
+    SingleSource path -> do
       unravelFromFile h t someModule path
 
 entryPointPath :: Module -> MainTarget -> App (Path Abs File)
@@ -523,9 +523,9 @@ readBaseArtifactTime gh t source staticFilePathList = do
       llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
       objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime cacheTime
       return A.ArtifactTime {cacheTime, llvmTime, objectTime}
-    Peripheral ->
+    WholeModule ->
       return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
 
 getItemTime' ::

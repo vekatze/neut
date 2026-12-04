@@ -1,6 +1,6 @@
 module Kernel.Common.Target
   ( Target (..),
-    TargetSummary (..),
+    TargetDefinition (..),
     MainTarget (..),
     emptyZen,
     getEntryPointName,
@@ -23,11 +23,11 @@ import Path
 
 data Target
   = Main MainTarget
-  | Peripheral
-  | PeripheralSingle (Path Abs File)
+  | WholeModule
+  | SingleSource (Path Abs File)
   deriving (Show, Eq)
 
-data TargetSummary = TargetSummary
+data TargetDefinition = TargetDefinition
   { entryPoint :: SL.SourceLocator,
     targetPlatformPattern :: (Hint, PlatformPattern),
     targetConfig :: TargetConfig
@@ -35,7 +35,7 @@ data TargetSummary = TargetSummary
   deriving (Show, Eq)
 
 data MainTarget
-  = Named T.Text TargetSummary
+  = Named T.Text TargetDefinition
   | Zen (Path Abs File) TargetConfig
   deriving (Show, Eq)
 
@@ -54,17 +54,17 @@ getEntryPointName target =
 getTargetConfig :: MainTarget -> TargetConfig
 getTargetConfig target =
   case target of
-    Named _ targetSummary ->
-      targetConfig targetSummary
+    Named _ targetDefinition ->
+      targetConfig targetDefinition
     Zen _ zenConfig ->
       zenConfig
 
 getCompileOption :: Target -> [String]
 getCompileOption target =
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       []
-    PeripheralSingle {} ->
+    SingleSource {} ->
       []
     Main mainTarget ->
       map T.unpack $ CL.compileOption $ clangOption $ getTargetConfig mainTarget

@@ -177,9 +177,9 @@ buildTarget h (M.MainModule mainModule) target = do
     GlobalRemark.get (Global.globalRemarkHandle (globalHandle h))
       >>= Logger.printLogList (Global.loggerHandle (globalHandle h))
   case target' of
-    Peripheral {} ->
+    WholeModule {} ->
       return ()
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return ()
     Main ct -> do
       let linkHandle = Link.new (globalHandle h)
@@ -294,9 +294,9 @@ needsCodeGeneration traceConfig cacheHandle outputKindList liveSourceSet source
 shouldRegisterUnusedTopLevelNameRemarks :: Target -> Bool
 shouldRegisterUnusedTopLevelNameRemarks target = do
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       True
-    PeripheralSingle {} ->
+    SingleSource {} ->
       False
     Main {} ->
       False
@@ -351,9 +351,9 @@ getProgressLabel h src = do
 getEntryPointCompilationCount :: Handle -> Target -> [OutputKind] -> App Int
 getEntryPointCompilationCount h target outputKindList = do
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       return 0
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return 0
     Main t -> do
       let pathHandle = Global.pathHandle (globalHandle h)
@@ -367,9 +367,9 @@ compileEntryPoint ::
   App [(Gensym.Handle, Either MainTarget Source, LC.LowCode)]
 compileEntryPoint h target outputKindList = do
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       return []
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return []
     Main t -> do
       gensymHandle <- liftIO Gensym.createHandle
@@ -550,9 +550,9 @@ expandClangOptions h target =
   case target of
     Main concreteTarget ->
       Main <$> expandMainTarget (runProcessHandle h) concreteTarget
-    Peripheral {} ->
+    WholeModule {} ->
       return target
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return target
 
 expandMainTarget :: RunProcess.Handle -> MainTarget -> App MainTarget

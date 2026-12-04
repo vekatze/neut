@@ -66,8 +66,8 @@ getMainDefiniteDescriptionByTarget h targetOrZen = do
       case Map.lookup target (Module.moduleTarget mainModule) of
         Nothing ->
           raiseError' $ "No such target is defined: " <> target
-        Just targetSummary -> do
-          relPathToDD (SL.reify $ Target.entryPoint targetSummary) BN.mainName
+        Just targetDefinition -> do
+          relPathToDD (SL.reify $ Target.entryPoint targetDefinition) BN.mainName
     Target.Zen path _ -> do
       relPath <- Module.getRelPathFromSourceDir mainModule path
       relPathToDD relPath BN.zenName
@@ -75,10 +75,10 @@ getMainDefiniteDescriptionByTarget h targetOrZen = do
 getAllocatorByTarget :: Target.Target -> App Allocator
 getAllocatorByTarget target =
   case target of
-    Target.Peripheral {} ->
-      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected peripheral target"
-    Target.PeripheralSingle {} ->
-      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected peripheral-single target"
+    Target.WholeModule {} ->
+      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected whole-module target"
+    Target.SingleSource {} ->
+      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected single-source target"
     Target.Main mainTarget ->
       return $ TC.allocator $ Target.getTargetConfig mainTarget
 

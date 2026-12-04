@@ -26,7 +26,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Path qualified as KPath
 import Kernel.Common.Source qualified as Source
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 import Language.LSP.Protocol.Types
 import Path.IO qualified as PathIO
 import System.Directory (doesFileExist)
@@ -141,7 +141,7 @@ readSavedTextIfCacheFresh gh uri =
         Nothing ->
           return Nothing
         Just src -> do
-          cachePath <- KPath.getSourceLocationCachePath (Global.pathHandle gh) Peripheral src
+          cachePath <- KPath.getSourceLocationCachePath (Global.pathHandle gh) WholeModule src
           cacheExists <- PathIO.doesFileExist cachePath
           let srcAbs = Source.sourceFilePath src
           srcExists <- PathIO.doesFileExist srcAbs

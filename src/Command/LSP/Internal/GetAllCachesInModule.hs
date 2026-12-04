@@ -17,7 +17,7 @@ import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module
 import Kernel.Common.Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 import Path
 
 data Handle = Handle
@@ -48,7 +48,7 @@ getLatestSource h someModule filePath = do
 getLocationCache :: Handle -> Module -> Path Abs File -> App (Maybe (Source, LocationCache))
 getLocationCache h someModule filePath = do
   source <- getLatestSource h someModule filePath
-  cacheOrNone <- Cache.loadLocationCache (pathHandle h) Peripheral source
+  cacheOrNone <- Cache.loadLocationCache (pathHandle h) WholeModule source
   case cacheOrNone of
     Nothing ->
       return Nothing
@@ -63,7 +63,7 @@ getAllCompletionCachesInModule h someModule = do
 getCompletionCache :: Handle -> Module -> Path Abs File -> App (Maybe (Source, CompletionCache))
 getCompletionCache h someModule filePath = do
   source <- getLatestSource h someModule filePath
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral source
+  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) WholeModule source
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   case cacheOrNone of
     Nothing ->
