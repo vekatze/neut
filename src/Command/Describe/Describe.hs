@@ -39,6 +39,7 @@ import Language.Common.ModuleID qualified as MID
 import Logger.Hint (internalHint)
 import Path
 import Path.FileSystemEncoding (encodeFileSystemPath)
+import Path.SomePath qualified as SomePath
 import System.IO (hFlush, stdout)
 
 newtype Handle = Handle
@@ -139,7 +140,7 @@ decodeUtf8Path path = do
     Right bytes ->
       return $ either (const Nothing) Just $ TE.decodeUtf8' bytes
 
-getInputList :: Global.Handle -> Unravel.Handle -> IO [M.SomePath Abs]
+getInputList :: Global.Handle -> Unravel.Handle -> IO [SomePath.SomePath Abs]
 getInputList h unravelHandle = do
   let mainModule = M.extractModule $ Env.getMainModule $ Global.envHandle h
   let mainForeign = Platform.getForeign (Global.platformHandle h) mainModule
@@ -148,7 +149,7 @@ getInputList h unravelHandle = do
   let staticFileList = map ((moduleRootDir </>) . snd) $ HashMap.elems $ M.moduleStaticFiles mainModule
   foreignInputList <-
     fmap concat $
-      mapM (Path.unrollPath . M.attachPrefixPath moduleRootDir . snd) $
+      mapM (SomePath.unrollPath . SomePath.attachPrefixPath moduleRootDir . snd) $
         M.input mainForeign
   return $
     sort $

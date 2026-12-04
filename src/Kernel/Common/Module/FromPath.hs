@@ -34,6 +34,7 @@ import Language.Common.NumericLiteral (isNumericLike)
 import Language.Common.SourceLocator qualified as SL
 import Logger.Hint qualified as H
 import Path
+import Path.SomePath (SomePath)
 import SyntaxTree.Series qualified as SE
 
 fromFilePath :: Path Abs File -> App Module

@@ -15,7 +15,6 @@ module Kernel.Common.Handle.Global.Platform
     getSysrootOption,
     getClangTargetTriple,
     getToolchainDigest,
-    getBaseBuildDir,
     getCurl,
     getCurlOptions,
   )
@@ -42,8 +41,6 @@ import Language.Common.Digest (hashAndEncode)
 import Logger.Debug qualified as Logger
 import Logger.Handle qualified as Logger
 import Logger.Hint (Hint)
-import Path
-import Paths_neut
 import System.Directory
 import System.Environment (lookupEnv)
 import System.FilePath qualified as FP
@@ -321,13 +318,6 @@ calculateToolchainDigest h toolchainRoot = do
   stamp <- liftIO $ B.readFile stampPath
   liftIO $ Logger.report h $ "Toolchain stamp:\n" <> decodeUtf8With lenientDecode stamp
   return $ decodeUtf8 $ hashAndEncode stamp
-
-getBaseBuildDir :: P.Platform -> Module -> App (Path Abs Dir)
-getBaseBuildDir platform someModule = do
-  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName platform
-  versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
-  let moduleRootDir = getModuleRootDir someModule
-  return $ moduleRootDir </> moduleCacheDir someModule </> $(mkRelDir "build") </> platformPrefix </> versionDir
 
 ensureClang :: FilePath -> App ()
 ensureClang clang = do

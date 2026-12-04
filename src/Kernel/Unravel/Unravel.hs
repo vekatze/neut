@@ -64,7 +64,7 @@ import Language.RawTerm.RawStmt (RawRequire (..), RawRequireItem (..))
 import Logger.Debug qualified as Logger
 import Logger.Hint
 import Path
-import Path.EnsureFileExistence (ensureFileExistence)
+import Path.Ensure (ensureFileExistence)
 import Path.IO
 import Path.Read (readTextFromPath)
 import SyntaxTree.Series qualified as SE

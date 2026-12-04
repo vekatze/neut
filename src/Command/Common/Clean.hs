@@ -12,8 +12,6 @@ import Data.HashSet qualified as HashSet
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Handle.Global.Module qualified as Module
-import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Platform qualified as P
 import Kernel.Unravel.Unravel qualified as Unravel
@@ -42,7 +40,7 @@ clean h = do
   moduleList <- Unravel.unravelModule (unravelHandle h) (M.extractModule mainModule)
   forM_ moduleList $ \someModule -> do
     forM_ [minBound .. maxBound :: P.Platform] $ \platform -> do
-      baseBuildDir <- Platform.getBaseBuildDir platform someModule
+      baseBuildDir <- M.getBaseBuildDir platform someModule
       b <- doesDirExist baseBuildDir
       when b $ do
         removeDirRecur baseBuildDir
@@ -50,7 +48,7 @@ clean h = do
 
 removeUnusedDependencies :: M.MainModule -> [M.Module] -> App ()
 removeUnusedDependencies mainModule usedModuleList = do
-  case Module.getOwnedDependencyDir (M.extractModule mainModule) of
+  case M.getOwnedDependencyDir (M.extractModule mainModule) of
     Nothing ->
       return ()
     Just dependencyDir -> do

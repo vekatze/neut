@@ -1,16 +1,21 @@
-module Path.EnsureFileExistence
+module Path.Ensure
   ( ensureFileExistence,
     ensureFileExistence',
     ensureSourceFileExistence,
+    ensureNotFile,
   )
 where
 
 import App.App (App)
 import App.Run (raiseError, raiseError')
+import Control.Monad (unless, when)
+import Control.Monad.IO.Class (MonadIO (liftIO))
 import Data.Text qualified as T
 import Logger.Hint
 import Path
 import Path.IO
+import System.Directory qualified as Dir
+import System.FilePath qualified as FP
 
 ensureFileExistence :: Path Abs File -> Hint -> App ()
 ensureFileExistence path m = do
@@ -35,3 +40,12 @@ _ensureFileExistence path mHint message = do
           raiseError m message
         Nothing ->
           raiseError' message
+
+ensureNotFile :: T.Text -> Path Abs Dir -> App ()
+ensureNotFile description path = do
+  isDir <- doesDirExist path
+  unless isDir $ do
+    let pathString = FP.dropTrailingPathSeparator $ toFilePath path
+    exists <- liftIO $ Dir.doesPathExist pathString
+    when exists $ do
+      raiseError' $ description <> " is not a directory: " <> T.pack pathString

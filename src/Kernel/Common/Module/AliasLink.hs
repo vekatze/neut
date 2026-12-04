@@ -17,7 +17,7 @@ import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.GetDependency qualified as GetDependency
 import Language.Common.ModuleAlias qualified as MA
 import Language.Common.ModuleID qualified as MID
-import Path (toFilePath, (</>))
+import Path (toFilePath)
 import System.Directory qualified as D
 import System.FilePath qualified as FP
 import System.Posix.Files qualified as PF
@@ -48,8 +48,7 @@ placeAliasLinks' h visited queue =
 
 placeAliasLinksOf :: M.Module -> [(MA.ModuleAlias, M.Module)] -> App ()
 placeAliasLinksOf currentModule dependencyList = do
-  let cacheDir = M.getModuleRootDir currentModule </> M.moduleCacheDir currentModule
-  let aliasDir = toFilePath cacheDir FP.</> "alias"
+  let aliasDir = FP.dropTrailingPathSeparator $ toFilePath $ M.getAliasDir currentModule
   aliasDirExists <- liftIO $ D.doesDirectoryExist aliasDir
   unless (null dependencyList && not aliasDirExists) $ do
     liftIO $ D.createDirectoryIfMissing True aliasDir

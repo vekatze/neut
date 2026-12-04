@@ -1,8 +1,6 @@
 module Kernel.Common.Module
   ( Module (..),
     MainModule (..),
-    SomePath,
-    attachPrefixPath,
     getForeignList,
     selectForeign,
     selectZen,
@@ -45,6 +43,10 @@ module Kernel.Common.Module
     getTargetPathList,
     getTargetPath,
     getArchiveDir,
+    getCacheDir,
+    getBaseBuildDir,
+    getOwnedDependencyDir,
+    getAliasDir,
     getAliasListWithEnabledPresets,
     getDigestMap,
     getDigestFromModulePath,
@@ -67,7 +69,9 @@ import Data.HashMap.Strict qualified as Map
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
+import Data.Version qualified as V
 import Ens.Ens qualified as E
+import Kernel.Common.Const (aliasRelDir, buildRelDir, dependencyRelDir)
 import Kernel.Common.ModuleURL
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.PlatformPattern qualified as PP
@@ -82,11 +86,10 @@ import Language.Common.ModuleID qualified as MID
 import Language.Common.SourceLocator qualified as SL
 import Logger.Hint (Hint, internalHint)
 import Path
+import Path.SomePath (SomePath)
+import Paths_neut (version)
 import SyntaxTree.Series qualified as SE
 import System.FilePath qualified as FP
-
-type SomePath a =
-  Either (Path a Dir) (Path a File)
 
 type LocatorName =
   T.Text
@@ -305,6 +308,28 @@ getModuleRootDir :: Module -> Path Abs Dir
 getModuleRootDir someModule =
   parent $ moduleLocation someModule
 
+getCacheDir :: Module -> Path Abs Dir
+getCacheDir someModule =
+  getModuleRootDir someModule </> moduleCacheDir someModule
+
+getBaseBuildDir :: (MonadThrow m) => P.Platform -> Module -> m (Path Abs Dir)
+getBaseBuildDir platform someModule = do
+  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName platform
+  versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
+  return $ getCacheDir someModule </> buildRelDir </> platformPrefix </> versionDir
+
+getOwnedDependencyDir :: Module -> Maybe (Path Abs Dir)
+getOwnedDependencyDir someModule = do
+  case moduleID someModule of
+    MID.Library _ ->
+      Nothing
+    _ ->
+      Just $ getCacheDir someModule </> dependencyRelDir
+
+getAliasDir :: Module -> Path Abs Dir
+getAliasDir someModule =
+  getCacheDir someModule </> aliasRelDir
+
 getRelativePathFromModuleRoot :: Module -> Path Abs File -> T.Text
 getRelativePathFromModuleRoot someModule path = do
   let rootDirText = T.pack $ toFilePath $ getModuleRootDir someModule
@@ -324,14 +349,6 @@ getDigestMap someModule = do
 _m :: Hint
 _m =
   internalHint
-
-attachPrefixPath :: Path Abs Dir -> SomePath Rel -> SomePath Abs
-attachPrefixPath baseDirPath path =
-  case path of
-    Left dirPath ->
-      Left $ baseDirPath </> dirPath
-    Right filePath ->
-      Right $ baseDirPath </> filePath
 
 getDigestFromModulePath :: Path Abs File -> MID.ModuleID
 getDigestFromModulePath moduleFilePath =

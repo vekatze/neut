@@ -2,6 +2,7 @@ module Command.Common.Build.Install
   ( Handle,
     new,
     install,
+    getInstallDir,
   )
 where
 
@@ -12,6 +13,7 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Target qualified as Target
 import Path
+import Path.Ensure (ensureNotFile)
 import Path.IO
 import Prelude hiding (log)
 
@@ -33,3 +35,10 @@ install h targetOrZen dir = do
       copyFile execPath destPath
     Target.Zen {} ->
       return ()
+
+getInstallDir :: FilePath -> App (Path Abs Dir)
+getInstallDir filePath = do
+  path <- resolveDir' filePath
+  ensureNotFile "The install destination" path
+  ensureDir path
+  return path

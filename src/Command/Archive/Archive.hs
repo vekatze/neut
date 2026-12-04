@@ -17,10 +17,10 @@ import Data.Containers.ListUtils (nubOrdOn)
 import Data.HashMap.Strict qualified as Map
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Module
 import Kernel.Common.Module.EnsureDeclaredPathExistence (ensureDeclaredPathExistence)
 import Path
+import Path.SomePath (SomePath)
 
 data Handle = Handle
   { envHandle :: Env.Handle,
@@ -37,7 +37,7 @@ new globalHandle = do
 archive :: Handle -> Config -> App ()
 archive h cfg = do
   let mainModule = Env.getMainModule (envHandle h)
-  Path.ensureNotInDependencyDir mainModule
+  Env.ensureNotInDependencyDir (envHandle h)
   archiveVersion <-
     maybe (AV.chooseNewVersion mainModule) (AV.reflect mainModule) (getArchiveName cfg)
   archiveEns <- makeArchiveEns archiveVersion mainModule

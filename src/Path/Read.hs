@@ -11,7 +11,7 @@ import Data.ByteString qualified as B
 import Data.Text qualified as T
 import Data.Text.Encoding
 import Path
-import Path.EnsureFileExistence (ensureFileExistence')
+import Path.Ensure (ensureFileExistence')
 
 readTextFromPath :: Path Abs File -> App T.Text
 readTextFromPath path = do

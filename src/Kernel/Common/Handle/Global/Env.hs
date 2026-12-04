@@ -4,6 +4,7 @@ module Kernel.Common.Handle.Global.Env
     getMainModule,
     getMainTarget,
     getMainModuleDir,
+    ensureNotInDependencyDir,
     getMainDefiniteDescriptionByTarget,
     getAllocatorByTarget,
   )
@@ -49,6 +50,14 @@ getMainTarget h targetName = do
 getMainModuleDir :: Handle -> FilePath
 getMainModuleDir h =
   toFilePath $ getModuleRootDir $ extractModule $ getMainModule h
+
+ensureNotInDependencyDir :: Handle -> App ()
+ensureNotInDependencyDir h = do
+  case moduleID (extractModule $ getMainModule h) of
+    MID.Library _ ->
+      raiseError' "This command cannot be used under a dependency directory"
+    _ ->
+      return ()
 
 new :: Reuse.Handle -> Maybe (Path Abs File) -> IO (Either E.Error Handle)
 new reuseHandle moduleFilePathOrNone = do

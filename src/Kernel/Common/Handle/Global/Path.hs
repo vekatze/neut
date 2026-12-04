@@ -1,8 +1,6 @@
 module Kernel.Common.Handle.Global.Path
   ( Handle (..),
     new,
-    ensureNotInDependencyDir,
-    getBaseName,
     getExecutableOutputPath,
     getForeignDir,
     getForeignInputRecordPath,
@@ -11,31 +9,22 @@ module Kernel.Common.Handle.Global.Path
     getBuildDir,
     getExpandedClangOptionPath,
     getLinkResponseFilePath,
-    getInstallDir,
     sourceToOutputPath,
     getDefinitionCachePath,
     getCompletionCachePath,
     getLocationCachePath,
     attachOutputPath,
     getOutputPathForEntryPoint,
-    getLatestModificationTime,
-    getEarliestModificationTime,
-    unrollPath,
-    ensureNotFile,
   )
 where
 
 import App.App (App)
 import App.Run (raiseError')
 import Control.Comonad.Cofree
-import Control.Exception (IOException, try)
-import Control.Monad (unless, when)
 import Control.Monad.IO.Class
 import Data.ByteString.UTF8 qualified as B
 import Data.IORef
-import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as T
-import Data.Time
 import Ens.Ens qualified as E
 import Ens.ToDoc qualified as E
 import Kernel.Common.Allocator qualified as Allocator
@@ -50,13 +39,10 @@ import Kernel.Common.Source qualified as Src
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig qualified as TC
 import Language.Common.Digest
-import Language.Common.ModuleID qualified as MID
 import Path (Abs, Dir, File, Path, (</>))
 import Path qualified as P
 import Path.IO qualified as P
 import Path.Read (readTextFromPath)
-import System.Directory qualified as Dir
-import System.FilePath qualified as FP
 
 data Handle = Handle
   { _mainModule :: MainModule,
@@ -68,20 +54,6 @@ new :: MainModule -> Platform.Handle -> IO Handle
 new _mainModule _platformHandle = do
   _buildSignatureRef <- newIORef Nothing
   return $ Handle {..}
-
-getBaseName :: Path Abs File -> App T.Text
-getBaseName path = do
-  let dirPath = P.parent path
-  filename <- P.stripProperPrefix dirPath path
-  return $ T.replace archiveFileExtension "" $ T.pack $ P.toFilePath filename
-
-ensureNotInDependencyDir :: MainModule -> App ()
-ensureNotInDependencyDir mainModule = do
-  case moduleID (extractModule mainModule) of
-    MID.Library _ ->
-      raiseError' "This command cannot be used under a dependency directory"
-    _ ->
-      return ()
 
 getExecutableOutputPath :: Handle -> Target.MainTarget -> App (Path Abs File)
 getExecutableOutputPath h targetOrZen = do
@@ -99,7 +71,7 @@ getExecutableOutputPath h targetOrZen = do
 
 getBuildDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
 getBuildDir h t someModule = do
-  baseBuildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) someModule
+  baseBuildDir <- M.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) someModule
   buildSignature <- getBuildSignature h t
   buildPrefix <- P.parseRelDir $ "build-" ++ buildSignature
   return $ baseBuildDir </> buildPrefix
@@ -274,55 +246,6 @@ getOutputPathForEntryPoint h kind mainTarget = do
       (relPathWithoutExtension, _) <- P.splitExtension relPath
       outputPath <- attachExtension (zenEntryDir </> relPathWithoutExtension) kind
       return (kind, outputPath)
-
-getInstallDir :: FilePath -> App (Path Abs Dir)
-getInstallDir filePath = do
-  path <- P.resolveDir' filePath
-  ensureNotFile "The install destination" path
-  P.ensureDir path
-  return path
-
-ensureNotFile :: T.Text -> Path Abs Dir -> App ()
-ensureNotFile description path = do
-  isDir <- P.doesDirExist path
-  unless isDir $ do
-    let pathString = FP.dropTrailingPathSeparator $ P.toFilePath path
-    exists <- liftIO $ Dir.doesPathExist pathString
-    when exists $ do
-      raiseError' $ description <> " is not a directory: " <> T.pack pathString
-
-getLatestModificationTime :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getLatestModificationTime =
-  aggregateModificationTime maximum
-
-getEarliestModificationTime :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getEarliestModificationTime =
-  aggregateModificationTime minimum
-
-aggregateModificationTime :: (NE.NonEmpty UTCTime -> UTCTime) -> [M.SomePath Abs] -> App (Maybe UTCTime)
-aggregateModificationTime aggregate pathList = do
-  timeListOrNone <- fmap sequence $ mapM getModificationTimeOrNone pathList
-  return $ aggregate <$> (timeListOrNone >>= NE.nonEmpty)
-
-getModificationTimeOrNone :: M.SomePath Abs -> App (Maybe UTCTime)
-getModificationTimeOrNone path = do
-  exists <- either P.doesDirExist P.doesFileExist path
-  if exists
-    then Just <$> either P.getModificationTime P.getModificationTime path
-    else return Nothing
-
-unrollPath :: M.SomePath Abs -> IO [M.SomePath Abs]
-unrollPath path = do
-  case path of
-    Left dirPath -> do
-      contentOrError <- try $ P.listDirRecur dirPath
-      case contentOrError of
-        Left (_ :: IOException) ->
-          return [path]
-        Right (dirList, fileList) ->
-          return $ path : map Left dirList ++ map Right fileList
-    Right _ ->
-      return [path]
 
 attachExtension :: Path Abs File -> OK.OutputKind -> App (Path Abs File)
 attachExtension file kind =

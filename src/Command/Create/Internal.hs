@@ -22,7 +22,6 @@ import Ens.Ens qualified as E
 import Kernel.Common.Allocator (defaultAllocator)
 import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.Const
-import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Module
 import Kernel.Common.Module.FromPath qualified as ModuleReflect
@@ -31,6 +30,7 @@ import Logger.Handle qualified as Logger
 import Logger.Hint (internalHint)
 import Logger.Print qualified as Logger
 import Path
+import Path.Ensure (ensureNotFile)
 import Path.IO
 import Path.Write (writeText)
 
@@ -86,7 +86,7 @@ getNewModuleFilePath newModule =
 createNewProject :: Handle -> NewModule -> App ()
 createNewProject h newModule = do
   let moduleDir = newModuleRootDir newModule
-  Path.ensureNotFile "The module destination" moduleDir
+  ensureNotFile "The module destination" moduleDir
   moduleDirExists <- doesDirExist moduleDir
   if moduleDirExists
     then raiseError' $ "The directory `" <> newModuleName newModule <> "` already exists"
@@ -108,7 +108,7 @@ createModuleFile h newModule = do
   ensureDir $ parent moduleFilePath
   SaveModule.save (saveModuleHandle h) moduleFilePath ([], (makeModuleEns newModule, []))
   createdModule <- ModuleReflect.fromFilePath moduleFilePath
-  buildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (platformHandle h)) createdModule
+  buildDir <- getBaseBuildDir (Platform.getTargetPlatform (platformHandle h)) createdModule
   ensureDir buildDir
   return createdModule
 

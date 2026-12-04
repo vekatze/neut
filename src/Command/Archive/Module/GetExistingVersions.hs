@@ -4,8 +4,10 @@ import App.App (App)
 import Command.Archive.ArchiveVersion.ArchiveVersion qualified as AV
 import Data.List qualified as List
 import Data.Maybe
-import Kernel.Common.Handle.Global.Path (getBaseName)
+import Data.Text qualified as T
+import Kernel.Common.Const (archiveFileExtension)
 import Kernel.Common.Module
+import Path
 import Path.IO
 
 getExistingVersions :: MainModule -> App [AV.ArchiveVersion]
@@ -18,3 +20,9 @@ getExistingVersions mainModule = do
       (_, archiveFiles) <- listDir archiveDir
       basenameList <- mapM getBaseName archiveFiles
       return $ List.sortBy AV.compareVersion $ mapMaybe AV.reflect basenameList
+
+getBaseName :: Path Abs File -> App T.Text
+getBaseName path = do
+  let dirPath = parent path
+  fileName <- stripProperPrefix dirPath path
+  return $ T.replace archiveFileExtension "" $ T.pack $ toFilePath fileName

@@ -84,6 +84,18 @@ zenRelDir :: Path Rel Dir
 zenRelDir =
   $(mkRelDir "zen")
 
+buildRelDir :: Path Rel Dir
+buildRelDir =
+  $(mkRelDir "build")
+
+dependencyRelDir :: Path Rel Dir
+dependencyRelDir =
+  $(mkRelDir "dependency")
+
+aliasRelDir :: Path Rel Dir
+aliasRelDir =
+  $(mkRelDir "alias")
+
 defaultReductionLimit :: Int
 defaultReductionLimit =
   1000000

@@ -23,6 +23,7 @@ import Logger.Print qualified as Logger
 import Path
 import Path.Archive (writeArchive)
 import Path.IO
+import Path.SomePath (SomePath)
 import System.FilePath qualified as FP
 import Prelude hiding (log)
 

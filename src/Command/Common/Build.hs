@@ -80,6 +80,7 @@ import Logger.Print qualified as Logger
 import Path
 import Path.IO
 import Path.Read (readTextFromPath)
+import Path.SomePath qualified as SomePath
 import Path.Write (placeAtomically, writeText)
 import ProgressIndicator.ShowProgress qualified as Indicator
 import System.Console.ANSI
@@ -121,7 +122,7 @@ new cfg globalHandle = do
 prepareMainModule :: Global.Handle -> App M.MainModule
 prepareMainModule h = do
   let mainModule = Env.getMainModule (Global.envHandle h)
-  Path.ensureNotInDependencyDir mainModule
+  Env.ensureNotInDependencyDir (Global.envHandle h)
   Fetch.fetch (Fetch.new h) mainModule
   return mainModule
 
@@ -370,7 +371,7 @@ execute h shouldExecute target args = do
 
 install :: Handle -> Maybe FilePath -> MainTarget -> App ()
 install h filePathOrNone target = do
-  mDir <- mapM Path.getInstallDir filePathOrNone
+  mDir <- mapM Install.getInstallDir filePathOrNone
   let installHandle = Install.new (globalHandle h)
   mapM_ (Install.install installHandle target) mDir
 
@@ -388,13 +389,13 @@ compileForeign' h t startTime (m, foreignInfo) = do
   let resolver = getForeignResolver h foreignDir m
   forM_ (M.input foreignInfo) $ ensureDeclaredPathExistence moduleRootDir
   inputPathList <-
-    fmap concat $ mapM (liftIO . Path.unrollPath . M.attachPrefixPath moduleRootDir . snd) $ M.input foreignInfo
-  let outputPathList = map (M.attachPrefixPath foreignDir) $ M.output foreignInfo
+    fmap concat $ mapM (liftIO . SomePath.unrollPath . SomePath.attachPrefixPath moduleRootDir . snd) $ M.input foreignInfo
+  let outputPathList = map (SomePath.attachPrefixPath foreignDir) $ M.output foreignInfo
   let linkedOutputPathList = map (foreignDir </>) $ M.linkedOutput foreignInfo
   for_ outputPathList $ \outputPath -> do
     ensureDir $ either parent parent outputPath
-  inputTime <- Path.getLatestModificationTime inputPathList
-  outputTime <- fmap concat (mapM (liftIO . Path.unrollPath) outputPathList) >>= Path.getEarliestModificationTime
+  inputTime <- SomePath.getLatestModificationTime inputPathList
+  outputTime <- fmap concat (mapM (liftIO . SomePath.unrollPath) outputPathList) >>= SomePath.getEarliestModificationTime
   inputModTimeList <- mapM (fmap Cache.toRecordedModTime . either getModificationTime getModificationTime) inputPathList
   inputRecordPath <- Path.getForeignInputRecordPath (Global.pathHandle (globalHandle h)) t m
   recordedInputModTimeList <- liftIO $ readForeignInputRecord inputRecordPath
@@ -433,7 +434,7 @@ compileForeign' h t startTime (m, foreignInfo) = do
         unless b $
           raiseError' $
             "Missing foreign output: " <> T.pack (either toFilePath toFilePath outputPath)
-      producedPathList <- fmap concat $ mapM (liftIO . Path.unrollPath) outputPathList
+      producedPathList <- fmap concat $ mapM (liftIO . SomePath.unrollPath) outputPathList
       forM_ producedPathList $ \producedPath -> do
         either (`setModificationTime` startTime) (`setModificationTime` startTime) producedPath
       liftIO $ placeAtomically inputRecordPath startTime $ \stagingPath ->

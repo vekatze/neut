@@ -4,7 +4,6 @@ module Kernel.Common.Handle.Global.Module
     readModule,
     getModuleFilePath,
     getModuleDirByID,
-    getOwnedDependencyDir,
     getModuleCacheMap,
     getCoreModuleURL,
     getCoreModuleDigest,
@@ -170,14 +169,6 @@ getDependencyDirPath someModule = do
       returnDirectory dependencyDir
     Nothing ->
       returnDirectory $ parent $ getModuleRootDir someModule
-
-getOwnedDependencyDir :: Module -> Maybe (Path Abs Dir)
-getOwnedDependencyDir someModule = do
-  case moduleID someModule of
-    MID.Library _ ->
-      Nothing
-    _ -> do
-      Just $ getModuleRootDir someModule </> moduleCacheDir someModule </> $(mkRelDir "dependency")
 
 returnDirectory :: Path Abs Dir -> App (Path Abs Dir)
 returnDirectory path =
