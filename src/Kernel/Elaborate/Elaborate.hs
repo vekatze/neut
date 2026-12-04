@@ -130,7 +130,7 @@ import Logger.Hint
 import Logger.Log qualified as L
 import Logger.LogLevel qualified as LL
 
-elaborate :: Handle -> Target -> [L.Log] -> Either Cache.Cache ([WeakStmt], TopLevelReferences) -> App [Stmt]
+elaborate :: Handle -> Target -> [L.Log] -> Either Cache.DefinitionCache ([WeakStmt], TopLevelReferences) -> App [Stmt]
 elaborate h t logs cacheOrStmt = do
   case cacheOrStmt of
     Left cache -> do
@@ -266,8 +266,8 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
   countSnapshot <- liftIO $ Gensym.getCount (gensymHandle h)
   localLogs <- liftIO $ LocalLogs.get (localLogsHandle h)
   let logs' = logs ++ localLogs
-  Cache.saveCache (globalHandle h) (pathHandle h) t (currentSource h) (cacheTimeStamp h) $
-    Cache.Cache
+  Cache.saveDefinitionCache (globalHandle h) (pathHandle h) t (currentSource h) (cacheTimeStamp h) $
+    Cache.DefinitionCache
       { Cache.stmtList = stmtList'',
         Cache.knownTraceSiteIDs = Nothing,
         Cache.remarkList = logs',

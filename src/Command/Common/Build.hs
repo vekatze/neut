@@ -203,7 +203,7 @@ compile ::
   [OutputKind] ->
   SourceDependencyMap ->
   S.Set (Path Abs File) ->
-  [(Source, Either Cache T.Text)] ->
+  [(Source, Either DefinitionCache T.Text)] ->
   Path Abs Dir ->
   UTCTime ->
   App ()

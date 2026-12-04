@@ -171,7 +171,7 @@ checkSource ::
   Local.Handle ->
   Target ->
   Source ->
-  (Either Cache ([WeakStmt], TopLevelReferences), [Log]) ->
+  (Either DefinitionCache ([WeakStmt], TopLevelReferences), [Log]) ->
   App Elaborate.Handle
 checkSource h startTime gensymHandle traceConfig localHandle target source (cacheOrStmtList, logs) = do
   elaborateHandle <- liftIO $ Elaborate.new gensymHandle (globalHandle h) traceConfig localHandle source startTime

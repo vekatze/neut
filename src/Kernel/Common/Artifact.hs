@@ -7,7 +7,7 @@ where
 import Data.Time
 
 data ArtifactTime = ArtifactTime
-  { cacheTime :: Maybe UTCTime,
+  { definitionCacheTime :: Maybe UTCTime,
     llvmTime :: Maybe UTCTime,
     objectTime :: Maybe UTCTime
   }
@@ -16,7 +16,7 @@ data ArtifactTime = ArtifactTime
 inject :: UTCTime -> ArtifactTime
 inject t =
   ArtifactTime
-    { cacheTime = Just t,
+    { definitionCacheTime = Just t,
       llvmTime = Just t,
       objectTime = Just t
     }

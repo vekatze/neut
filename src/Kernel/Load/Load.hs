@@ -29,7 +29,7 @@ new globalHandle@(Global.Handle {..}) = do
   let cacheHandle = Cache.new globalHandle
   Handle {..}
 
-load :: Handle -> Bool -> Target -> [Source.Source] -> App [(Source.Source, Either Cache.Cache T.Text)]
+load :: Handle -> Bool -> Target -> [Source.Source] -> App [(Source.Source, Either Cache.DefinitionCache T.Text)]
 load h isTraceEnabled target dependenceSeq = do
   liftIO $ Logger.report (loggerHandle h) "Loading source files and caches"
   when isTraceEnabled $ do
@@ -38,12 +38,12 @@ load h isTraceEnabled target dependenceSeq = do
     cacheOrContent <- _load isTraceEnabled (cacheHandle h) target source
     return (source, cacheOrContent)
 
-_load :: Bool -> Cache.Handle -> Target -> Source.Source -> App (Either Cache.Cache T.Text)
+_load :: Bool -> Cache.Handle -> Target -> Source.Source -> App (Either Cache.DefinitionCache T.Text)
 _load isTraceEnabled h t source = do
   mCache <-
     if isTraceEnabled
       then return Nothing
-      else Cache.loadCache h t source
+      else Cache.loadDefinitionCache h t source
   case mCache of
     Just cache -> do
       return $ Left cache

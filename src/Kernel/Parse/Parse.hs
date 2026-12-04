@@ -14,7 +14,7 @@ import Data.HashMap.Strict qualified as Map
 import Data.Text qualified as T
 import Gensym.CreateHandle qualified as Gensym
 import Gensym.Handle qualified as Gensym
-import Kernel.Common.Cache (Cache)
+import Kernel.Common.Cache (DefinitionCache)
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
@@ -76,8 +76,8 @@ getSourcePath (_, _, (source, _)) =
 
 parse ::
   Global.Handle ->
-  [(Source, Either Cache T.Text)] ->
-  App [SourceUnit (Either Cache PostRawProgram)]
+  [(Source, Either DefinitionCache T.Text)] ->
+  App [SourceUnit (Either DefinitionCache PostRawProgram)]
 parse h contentSeq = do
   parseGensymHandle <- liftIO Gensym.createHandle
   let parseHandle = new parseGensymHandle h
@@ -103,8 +103,8 @@ parse h contentSeq = do
 parseSource ::
   Handle ->
   Source.Source ->
-  Either Cache.Cache T.Text ->
-  App (Either Cache.Cache RawProgram)
+  Either Cache.DefinitionCache T.Text ->
+  App (Either Cache.DefinitionCache RawProgram)
 parseSource h source cacheOrContent = do
   let filePath = Source.sourceFilePath source
   case cacheOrContent of
@@ -208,7 +208,7 @@ liftRawCons h nsPath (RawConsInfo {hint, name, impParams, expParams, endLoc}) = 
 registerTopLevelNames ::
   Handle ->
   Source.Source ->
-  Either Cache.Cache PostRawProgram ->
+  Either Cache.DefinitionCache PostRawProgram ->
   App ()
 registerTopLevelNames h source cacheOrContent = do
   case cacheOrContent of

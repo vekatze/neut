@@ -141,7 +141,7 @@ readSavedTextIfCacheFresh gh uri =
         Nothing ->
           return Nothing
         Just src -> do
-          cachePath <- KPath.getSourceLocationCachePath (Global.pathHandle gh) WholeModule src
+          cachePath <- KPath.getLocationCachePath (Global.pathHandle gh) WholeModule src
           cacheExists <- PathIO.doesFileExist cachePath
           let srcAbs = Source.sourceFilePath src
           srcExists <- PathIO.doesFileExist srcAbs

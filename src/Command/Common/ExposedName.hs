@@ -18,7 +18,7 @@ import Logger.Hint
 type ExposedName =
   (Hint, DD.DefiniteDescription, EN.ExternalName)
 
-findConflicts :: ModulePath.ModulePathMap -> [SourceUnit (Either Cache.Cache ([WeakStmt], a), b)] -> [E.Error]
+findConflicts :: ModulePath.ModulePathMap -> [SourceUnit (Either Cache.DefinitionCache ([WeakStmt], a), b)] -> [E.Error]
 findConflicts modulePathMap sourceUnits = do
   let exposedNameList = List.sortOn getSourcePosition $ concatMap getExposedNames sourceUnits
   let foreignNameSet = S.fromList $ concatMap getForeignNames sourceUnits
@@ -35,7 +35,7 @@ findDeclaredConflict foreignNameSet allocatorNameSet (m, _, extName)
   | otherwise =
       []
 
-getForeignNames :: SourceUnit (Either Cache.Cache ([WeakStmt], a), b) -> [EN.ExternalName]
+getForeignNames :: SourceUnit (Either Cache.DefinitionCache ([WeakStmt], a), b) -> [EN.ExternalName]
 getForeignNames (_, _, (_, (cacheOrStmtList, _))) =
   case cacheOrStmtList of
     Left cache ->
@@ -47,7 +47,7 @@ getSourcePosition :: ExposedName -> (FilePath, Loc)
 getSourcePosition (m, _, _) =
   (hintFilePath m, hintLocation m)
 
-getExposedNames :: SourceUnit (Either Cache.Cache ([WeakStmt], a), b) -> [ExposedName]
+getExposedNames :: SourceUnit (Either Cache.DefinitionCache ([WeakStmt], a), b) -> [ExposedName]
 getExposedNames (_, _, (_, (cacheOrStmtList, _))) =
   case cacheOrStmtList of
     Left cache ->

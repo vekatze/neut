@@ -465,10 +465,10 @@ unravelFoundational h t someModule = do
 
 getArtifactTime :: [A.ArtifactTime] -> [A.ArtifactTime] -> A.ArtifactTime -> A.ArtifactTime
 getArtifactTime artifactTimeList liveArtifactTimeList artifactTime = do
-  let cacheTime = getItemTime' (map A.cacheTime artifactTimeList) $ A.cacheTime artifactTime
+  let definitionCacheTime = getItemTime' (map A.definitionCacheTime artifactTimeList) $ A.definitionCacheTime artifactTime
   let llvmTime = getItemTime' (map A.llvmTime liveArtifactTimeList) $ A.llvmTime artifactTime
   let objectTime = getItemTime' (map A.objectTime liveArtifactTimeList) $ A.objectTime artifactTime
-  A.ArtifactTime {cacheTime, llvmTime, objectTime}
+  A.ArtifactTime {definitionCacheTime, llvmTime, objectTime}
 
 prefetchSources :: Handle -> Target -> [Source.Source] -> App ()
 prefetchSources h t roots =
@@ -516,17 +516,17 @@ readBaseArtifactTime gh t source staticFilePathList = do
   liftIO $
     Artifact.insertInputModTimes (Global.artifactHandle gh) (Source.sourceFilePath source) $
       map ManageCache.toRecordedModTime inputModTimeList
-  cachePath <- Path.getSourceCachePath h t source
-  cacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
+  cachePath <- Path.getDefinitionCachePath h t source
+  definitionCacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
   case t of
     Main {} -> do
-      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
-      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime cacheTime
-      return A.ArtifactTime {cacheTime, llvmTime, objectTime}
+      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime definitionCacheTime
+      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime definitionCacheTime
+      return A.ArtifactTime {definitionCacheTime, llvmTime, objectTime}
     WholeModule ->
-      return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
+      return A.ArtifactTime {definitionCacheTime, llvmTime = Nothing, objectTime = Nothing}
     SingleSource {} ->
-      return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
+      return A.ArtifactTime {definitionCacheTime, llvmTime = Nothing, objectTime = Nothing}
 
 getItemTime' ::
   [Maybe UTCTime] ->
@@ -556,8 +556,8 @@ getFreshCacheTime inputModTimeList cachePath = do
         else return Nothing
 
 getFreshDerivedTime :: Maybe UTCTime -> Path Abs File -> IO (Maybe UTCTime)
-getFreshDerivedTime cacheTime itemPath = do
-  case cacheTime of
+getFreshDerivedTime definitionCacheTime itemPath = do
+  case definitionCacheTime of
     Nothing ->
       return Nothing
     Just cacheModTime -> do

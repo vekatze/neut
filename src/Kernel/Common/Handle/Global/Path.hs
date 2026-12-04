@@ -13,9 +13,9 @@ module Kernel.Common.Handle.Global.Path
     getLinkResponseFilePath,
     getInstallDir,
     sourceToOutputPath,
-    getSourceCachePath,
-    getSourceCompletionCachePath,
-    getSourceLocationCachePath,
+    getDefinitionCachePath,
+    getCompletionCachePath,
+    getLocationCachePath,
     attachOutputPath,
     getOutputPathForEntryPoint,
     getLatestModificationTime,
@@ -61,14 +61,14 @@ import System.FilePath qualified as FP
 
 data Handle = Handle
   { _mainModule :: MainModule,
-    _cacheRef :: IORef (Maybe String),
+    _buildSignatureRef :: IORef (Maybe String),
     _loggerHandle :: Logger.Handle,
     _platformHandle :: Platform.Handle
   }
 
 new :: MainModule -> Platform.Handle -> Logger.Handle -> IO Handle
 new _mainModule _platformHandle _loggerHandle = do
-  _cacheRef <- newIORef Nothing
+  _buildSignatureRef <- newIORef Nothing
   return $ Handle {..}
 
 getBaseName :: Path Abs File -> App T.Text
@@ -108,7 +108,7 @@ getBuildDir h t someModule = do
 
 getBuildSignature :: Handle -> Target.Target -> App String
 getBuildSignature h t = do
-  sigCache <- liftIO $ readIORef (_cacheRef h)
+  sigCache <- liftIO $ readIORef (_buildSignatureRef h)
   case sigCache of
     Just sig -> do
       return sig
@@ -130,7 +130,7 @@ getBuildSignature h t = do
                 ("module-configuration", _m :< E.String moduleEns')
               ]
       let sig = B.toString $ hashAndEncode $ B.fromString $ T.unpack $ E.toText $ E.inject ens
-      liftIO $ writeIORef (_cacheRef h) $ Just sig
+      liftIO $ writeIORef (_buildSignatureRef h) $ Just sig
       return sig
 
 getTargetConfig :: Target.Target -> Module -> App TC.TargetConfig
@@ -233,16 +233,16 @@ sourceToOutputPath h t kind source = do
   (relPathWithoutExtension, _) <- P.splitExtension relPath
   attachExtension (artifactDir </> relPathWithoutExtension) kind
 
-getSourceCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceCachePath h t =
+getDefinitionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getDefinitionCachePath h t =
   getCachePath h t ".def"
 
-getSourceCompletionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceCompletionCachePath h t =
+getCompletionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getCompletionCachePath h t =
   getCachePath h t ".cmp"
 
-getSourceLocationCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceLocationCachePath h t =
+getLocationCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getLocationCachePath h t =
   getCachePath h t ".loc"
 
 getCachePath :: Handle -> Target.Target -> String -> Src.Source -> App (Path Abs File)

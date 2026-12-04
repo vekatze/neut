@@ -88,8 +88,8 @@ interpret ::
   Handle ->
   Target ->
   Source.Source ->
-  Either Cache.Cache PostRawProgram ->
-  App (Either Cache.Cache ([WeakStmt], TopLevelReferences), [L.Log])
+  Either Cache.DefinitionCache PostRawProgram ->
+  App (Either Cache.DefinitionCache ([WeakStmt], TopLevelReferences), [L.Log])
 interpret h t source cacheOrContent = do
   case cacheOrContent of
     Left cache -> do

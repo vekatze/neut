@@ -63,7 +63,7 @@ getAllCompletionCachesInModule h someModule = do
 getCompletionCache :: Handle -> Module -> Path Abs File -> App (Maybe (Source, CompletionCache))
 getCompletionCache h someModule filePath = do
   source <- getLatestSource h someModule filePath
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) WholeModule source
+  cachePath <- Path.getCompletionCachePath (pathHandle h) WholeModule source
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   case cacheOrNone of
     Nothing ->

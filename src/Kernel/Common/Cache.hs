@@ -1,6 +1,6 @@
 module Kernel.Common.Cache
-  ( Cache (..),
-    LowCache (..),
+  ( DefinitionCache (..),
+    LowDefinitionCache (..),
     CompletionCache (..),
     LocationCache (..),
     compress,
@@ -28,7 +28,7 @@ import Language.Term.Term qualified as Term
 import Language.Term.Trace qualified as TermTrace
 import Logger.Log
 
-data Cache = Cache
+data DefinitionCache = DefinitionCache
   { stmtList :: [Stmt.Stmt],
     knownTraceSiteIDs :: Maybe [IntSet.IntSet],
     remarkList :: [Log],
@@ -36,7 +36,7 @@ data Cache = Cache
     countSnapshot :: Int
   }
 
-data LowCache = LowCache
+data LowDefinitionCache = LowDefinitionCache
   { stmtList' :: [Stmt.StrippedStmt],
     remarkList' :: [Log],
     topLevelReferences' :: TopLevelReferences,
@@ -54,13 +54,13 @@ newtype LocationCache = LocationCache
   { locationTree :: LT.LocationTree
   }
 
-compress :: TermTrace.Handle -> Cache -> IO LowCache
+compress :: TermTrace.Handle -> DefinitionCache -> IO LowDefinitionCache
 compress traceHandle cache = do
   let (results, traceIDs) = runState (mapM compressStmt $ stmtList cache) IntSet.empty
   let (stmtList', siteGroups) = unzip results
   termTraceSnapshot' <- TermTrace.snapshot traceHandle traceIDs siteGroups
   return
-    LowCache
+    LowDefinitionCache
       { stmtList',
         remarkList' = remarkList cache,
         topLevelReferences' = topLevelReferences cache,
@@ -68,12 +68,12 @@ compress traceHandle cache = do
         termTraceSnapshot'
       }
 
-extend :: TermTrace.Handle -> LowCache -> IO Cache
+extend :: TermTrace.Handle -> LowDefinitionCache -> IO DefinitionCache
 extend traceHandle cache = do
   (remapping, siteGroups) <- TermTrace.restore traceHandle $ termTraceSnapshot' cache
   let stmtList = map (extendStmt remapping) (stmtList' cache)
   return
-    Cache
+    DefinitionCache
       { stmtList,
         knownTraceSiteIDs = Just siteGroups,
         remarkList = remarkList' cache,
@@ -193,4 +193,4 @@ extendTropeEntry remapping tropeEntry =
       Stmt.tropeEntryBody = TM.extend remapping $ Stmt.tropeEntryBody tropeEntry
     }
 
-deriveBinary [''LowCache, ''CompletionCache, ''LocationCache]
+deriveBinary [''LowDefinitionCache, ''CompletionCache, ''LocationCache]
