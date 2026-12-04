@@ -409,7 +409,7 @@ elaborateStmt' h stmt = do
       return ([], [])
     WeakStmtForeign foreignList -> do
       foreignList' <- forM foreignList $ \(F.Foreign m externalName sig) -> do
-        sig' <- mapM (strictifyForeignType h externalName foreignPrimTypes) sig
+        sig' <- mapM (getForeignBaseLowType h externalName foreignPrimTypes) sig
         return $ F.Foreign m externalName sig'
       return ([StmtForeign foreignList'], [])
     WeakStmtExpose exportList -> do
@@ -1014,17 +1014,17 @@ elaborate' h term = do
         M.LowMagic lowMagic ->
           case lowMagic of
             LM.External domList cod name args varArgs -> do
-              domList' <- mapM (strictify h) domList
+              domList' <- mapM (getBaseLowType h) domList
               cod' <- case cod of
                 FCT.Cod t -> do
-                  t' <- strictify h t
+                  t' <- getBaseLowType h t
                   return $ FCT.Cod t'
                 FCT.Void ->
                   return FCT.Void
               args' <- mapM (elaborate' h) args
               let (vArgs, vTypes) = unzip varArgs
               vArgs' <- mapM (elaborate' h) vArgs
-              vTypes' <- mapM (strictifyForeignType h name variadicPrimTypes) vTypes
+              vTypes' <- mapM (getForeignBaseLowType h name variadicPrimTypes) vTypes
               let varArgs' = zip vArgs' vTypes'
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.External domList' cod' name args' varArgs')
             LM.Cast from to value -> do
@@ -1033,13 +1033,13 @@ elaborate' h term = do
               value' <- elaborate' h value
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Cast from' to' value')
             LM.Store t unit value pointer -> do
-              t' <- strictify h t
+              t' <- getBaseLowType h t
               unit' <- elaborateType h unit
               value' <- elaborate' h value
               pointer' <- elaborate' h pointer
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Store t' unit' value' pointer')
             LM.Load t pointer -> do
-              t' <- strictify h t
+              t' <- getBaseLowType h t
               pointer' <- elaborate' h pointer
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Load t' pointer')
             LM.Shift pointer offset -> do
@@ -1047,11 +1047,11 @@ elaborate' h term = do
               offset' <- elaborate' h offset
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Shift pointer' offset')
             LM.Alloca t size -> do
-              t' <- strictify h t
+              t' <- getBaseLowType h t
               size' <- elaborate' h size
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Alloca t' size')
             LM.Global name t -> do
-              t' <- strictify h t
+              t' <- getBaseLowType h t
               return $ m :< TM.Magic noTrace (M.LowMagic $ LM.Global name t')
             LM.OpaqueValue e -> do
               e' <- elaborate' h e
@@ -1184,10 +1184,10 @@ elaboratePrimValue :: Handle -> Hint -> WPV.WeakPrimValue WT.WeakType -> App (PV
 elaboratePrimValue h m primValue =
   case primValue of
     WPV.Int t x -> do
-      (intSize, t') <- strictifyDecimalType h m x t
+      (intSize, t') <- getIntLiteralSize h m x t
       return $ PV.Int t' intSize (Wrap.unsignedOf intSize x)
     WPV.Float t x -> do
-      (size, t') <- strictifyFloatType h m x t
+      (size, t') <- getFloatLiteralSize h m x t
       let rounded = roundExactFloat size x
       case x of
         Finite {}
@@ -1198,7 +1198,7 @@ elaboratePrimValue h m primValue =
     WPV.Op op ->
       return $ PV.Op op
     WPV.String coreModuleID t bytes -> do
-      strictifyStringLiteral h m coreModuleID bytes t
+      elaborateStringLiteral h m coreModuleID bytes t
     WPV.NoeticString t text -> do
       t' <- elaborateType h t
       return $ PV.NoeticString t' text
@@ -1215,12 +1215,12 @@ elaboratePrimValue h m primValue =
 type UnwrappedTypes =
   S.Set DD.DefiniteDescription
 
-strictify :: Handle -> WT.WeakType -> App BLT.BaseLowType
-strictify h t@(mt :< _) =
-  strictify' h mt S.empty t
+getBaseLowType :: Handle -> WT.WeakType -> App BLT.BaseLowType
+getBaseLowType h t@(mt :< _) =
+  getBaseLowTypeUnwrapping h mt S.empty t
 
-strictify' :: Handle -> Hint -> UnwrappedTypes -> WT.WeakType -> App BLT.BaseLowType
-strictify' h m unwrapped t = do
+getBaseLowTypeUnwrapping :: Handle -> Hint -> UnwrappedTypes -> WT.WeakType -> App BLT.BaseLowType
+getBaseLowTypeUnwrapping h m unwrapped t = do
   t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Int size) ->
@@ -1236,11 +1236,11 @@ strictify' h m unwrapped t = do
           unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
           case unaryFieldTypeOrNone of
             Just fieldType ->
-              strictify' h m (S.insert dataName unwrapped) (weakenType fieldType)
+              getBaseLowTypeUnwrapping h m (S.insert dataName unwrapped) (weakenType fieldType)
             Nothing ->
-              raiseNonStrictType h m (weakenType t')
+              raiseNonBaseLowType h m (weakenType t')
     _ :< _ ->
-      raiseNonStrictType h m (weakenType t')
+      raiseNonBaseLowType h m (weakenType t')
 
 lookupUnaryFieldType :: Handle -> Hint -> DD.DefiniteDescription -> App (Maybe TM.Type)
 lookupUnaryFieldType h m dataName = do
@@ -1259,16 +1259,16 @@ variadicPrimTypes :: [PT.PrimType]
 variadicPrimTypes =
   [PT.Int IntSize32, PT.Int IntSize64, PT.Float FloatSize64, PT.Pointer]
 
-strictifyForeignType :: Handle -> EN.ExternalName -> [PT.PrimType] -> WT.WeakType -> App BLT.BaseLowType
-strictifyForeignType h externalName allowedTypes t@(m :< _)
+getForeignBaseLowType :: Handle -> EN.ExternalName -> [PT.PrimType] -> WT.WeakType -> App BLT.BaseLowType
+getForeignBaseLowType h externalName allowedTypes t@(m :< _)
   | EN.isLLVMIntrinsic externalName =
-      strictify' h m S.empty t
+      getBaseLowTypeUnwrapping h m S.empty t
   | otherwise =
-      strictifyBoundaryType h m allowedTypes t
+      getBoundaryBaseLowType h m allowedTypes t
 
-strictifyBoundaryType :: Handle -> Hint -> [PT.PrimType] -> WT.WeakType -> App BLT.BaseLowType
-strictifyBoundaryType h m allowedTypes t = do
-  lowType <- strictify' h m S.empty t
+getBoundaryBaseLowType :: Handle -> Hint -> [PT.PrimType] -> WT.WeakType -> App BLT.BaseLowType
+getBoundaryBaseLowType h m allowedTypes t = do
+  lowType <- getBaseLowTypeUnwrapping h m S.empty t
   let primType = toPrimType lowType
   if primType `elem` allowedTypes
     then return lowType
@@ -1295,14 +1295,14 @@ showAlternatives texts =
     _ ->
       T.concat texts
 
-strictifyCod :: Handle -> Hint -> WT.WeakType -> App (FCT.ForeignCodType BLT.BaseLowType)
-strictifyCod h m t = do
+getForeignCodType :: Handle -> Hint -> WT.WeakType -> App (FCT.ForeignCodType BLT.BaseLowType)
+getForeignCodType h m t = do
   t' <- TypeUtil.reduceWeakType h t
   case t' of
     _ :< WT.Void ->
       return FCT.Void
     _ ->
-      FCT.Cod <$> strictifyBoundaryType h m foreignPrimTypes t'
+      FCT.Cod <$> getBoundaryBaseLowType h m foreignPrimTypes t'
 
 ensureExposableName :: Handle -> Hint -> EN.ExternalName -> App ()
 ensureExposableName h m extName = do
@@ -1330,18 +1330,18 @@ getExposedSignature h m dd = do
           raiseError m "An exposed function cannot be destination-passing"
         _ ->
           return ()
-      domList <- mapM (\(_, _, _, domType) -> strictifyBoundaryType h m foreignPrimTypes domType) expParams
-      cod' <- strictifyCod h m cod
+      domList <- mapM (\(_, _, _, domType) -> getBoundaryBaseLowType h m foreignPrimTypes domType) expParams
+      cod' <- getForeignCodType h m cod
       return (domList, cod')
     _ ->
       raiseCritical m $ "The type of `" <> DD.reify dd <> "` is not a function type"
 
-strictifyDecimalType :: Handle -> Hint -> Integer -> WT.WeakType -> App (IntSize, TM.Type)
-strictifyDecimalType h m =
-  strictifyDecimalType' h m S.empty
+getIntLiteralSize :: Handle -> Hint -> Integer -> WT.WeakType -> App (IntSize, TM.Type)
+getIntLiteralSize h m =
+  getIntLiteralSizeUnwrapping h m S.empty
 
-strictifyDecimalType' :: Handle -> Hint -> UnwrappedTypes -> Integer -> WT.WeakType -> App (IntSize, TM.Type)
-strictifyDecimalType' h m unwrapped x t = do
+getIntLiteralSizeUnwrapping :: Handle -> Hint -> UnwrappedTypes -> Integer -> WT.WeakType -> App (IntSize, TM.Type)
+getIntLiteralSizeUnwrapping h m unwrapped x t = do
   t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Int size) ->
@@ -1351,18 +1351,18 @@ strictifyDecimalType' h m unwrapped x t = do
           unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
           case unaryFieldTypeOrNone of
             Just fieldType ->
-              strictifyDecimalType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
+              getIntLiteralSizeUnwrapping h m (S.insert dataName unwrapped) x (weakenType fieldType)
             Nothing ->
-              raiseNonDecimalType h m x (weakenType t')
+              raiseNonIntType h m x (weakenType t')
     _ :< _ ->
-      raiseNonDecimalType h m x (weakenType t')
+      raiseNonIntType h m x (weakenType t')
 
-strictifyFloatType :: Handle -> Hint -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
-strictifyFloatType h m =
-  strictifyFloatType' h m S.empty
+getFloatLiteralSize :: Handle -> Hint -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
+getFloatLiteralSize h m =
+  getFloatLiteralSizeUnwrapping h m S.empty
 
-strictifyFloatType' :: Handle -> Hint -> UnwrappedTypes -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
-strictifyFloatType' h m unwrapped x t = do
+getFloatLiteralSizeUnwrapping :: Handle -> Hint -> UnwrappedTypes -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
+getFloatLiteralSizeUnwrapping h m unwrapped x t = do
   t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Float size) ->
@@ -1372,14 +1372,14 @@ strictifyFloatType' h m unwrapped x t = do
           unaryFieldTypeOrNone <- lookupUnaryFieldType h m dataName
           case unaryFieldTypeOrNone of
             Just fieldType ->
-              strictifyFloatType' h m (S.insert dataName unwrapped) x (weakenType fieldType)
+              getFloatLiteralSizeUnwrapping h m (S.insert dataName unwrapped) x (weakenType fieldType)
             Nothing ->
               raiseNonFloatType h m x (weakenType t')
     _ :< _ ->
       raiseNonFloatType h m x (weakenType t')
 
-strictifyStringLiteral :: Handle -> Hint -> MID.ModuleID -> BS.ByteString -> WT.WeakType -> App (PV.PrimValue TM.Type)
-strictifyStringLiteral h m coreModuleID bytes t = do
+elaborateStringLiteral :: Handle -> Hint -> MID.ModuleID -> BS.ByteString -> WT.WeakType -> App (PV.PrimValue TM.Type)
+elaborateStringLiteral h m coreModuleID bytes t = do
   let stringDD = makeCoreStringDD coreModuleID
   let binaryDD = makeCoreBinaryDD coreModuleID
   t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
@@ -1601,8 +1601,8 @@ elaborateClause h mOrig cursor cursorType ctx decisionCase = do
               DT.cont = cont'
             }
 
-raiseNonStrictType :: Handle -> Hint -> WT.WeakType -> App a
-raiseNonStrictType h m t = do
+raiseNonBaseLowType :: Handle -> Hint -> WT.WeakType -> App a
+raiseNonBaseLowType h m t = do
   typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "Expected:\n  an integer, a float, or a pointer\nFound:\n  "
@@ -1653,8 +1653,8 @@ normalizeLiteralPattern h m cursorType literal =
               <> toTextType (weakenType cursorType')
               <> "."
 
-raiseNonDecimalType :: Handle -> Hint -> Integer -> WT.WeakType -> App a
-raiseNonDecimalType h m x t = do
+raiseNonIntType :: Handle -> Hint -> Integer -> WT.WeakType -> App a
+raiseNonIntType h m x t = do
   typeText <- liftIO $ showTypeInMessage h t
   raiseError m $
     "The term `"
