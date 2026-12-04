@@ -6,10 +6,10 @@ module Command.Archive.Archive
 where
 
 import App.App (App)
+import Command.Archive.ArchiveVersion.ChooseNewVersion qualified as AV
+import Command.Archive.ArchiveVersion.Reflect qualified as AV
 import Command.Archive.Internal qualified as Archive
 import Command.Archive.Module.MakeArchiveEns
-import Command.Archive.PackageVersion.ChooseNewVersion qualified as PV
-import Command.Archive.PackageVersion.Reflect qualified as PV
 import Command.Common.SaveModule qualified as SaveModule
 import CommandParser.Config.Archive
 import Control.Monad (forM_)
@@ -38,11 +38,11 @@ archive :: Handle -> Config -> App ()
 archive h cfg = do
   let mainModule = Env.getMainModule (envHandle h)
   Path.ensureNotInDependencyDir mainModule
-  packageVersion <-
-    maybe (PV.chooseNewVersion mainModule) (PV.reflect mainModule) (getArchiveName cfg)
-  archiveEns <- makeArchiveEns packageVersion mainModule
+  archiveVersion <-
+    maybe (AV.chooseNewVersion mainModule) (AV.reflect mainModule) (getArchiveName cfg)
+  archiveEns <- makeArchiveEns archiveVersion mainModule
   (moduleRootDir, contents) <- collectModuleFiles (extractModule mainModule)
-  Archive.archive (archiveHandle h) packageVersion archiveEns moduleRootDir contents
+  Archive.archive (archiveHandle h) archiveVersion archiveEns moduleRootDir contents
 
 collectModuleFiles :: Module -> App (Path Abs Dir, [SomePath Rel])
 collectModuleFiles someModule = do

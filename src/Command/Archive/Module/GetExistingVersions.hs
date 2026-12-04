@@ -1,14 +1,14 @@
 module Command.Archive.Module.GetExistingVersions (getExistingVersions) where
 
 import App.App (App)
-import Command.Archive.PackageVersion.PackageVersion qualified as PV
+import Command.Archive.ArchiveVersion.ArchiveVersion qualified as AV
 import Data.List qualified as List
 import Data.Maybe
 import Kernel.Common.Handle.Global.Path (getBaseName)
 import Kernel.Common.Module
 import Path.IO
 
-getExistingVersions :: MainModule -> App [PV.PackageVersion]
+getExistingVersions :: MainModule -> App [AV.ArchiveVersion]
 getExistingVersions mainModule = do
   let archiveDir = getArchiveDir $ extractModule mainModule
   b <- doesDirExist archiveDir
@@ -17,4 +17,4 @@ getExistingVersions mainModule = do
     else do
       (_, archiveFiles) <- listDir archiveDir
       basenameList <- mapM getBaseName archiveFiles
-      return $ List.sortBy PV.compareVersion $ mapMaybe PV.reflect basenameList
+      return $ List.sortBy AV.compareVersion $ mapMaybe AV.reflect basenameList

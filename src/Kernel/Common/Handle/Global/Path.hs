@@ -75,7 +75,7 @@ getBaseName :: Path Abs File -> App T.Text
 getBaseName path = do
   let dirPath = P.parent path
   filename <- P.stripProperPrefix dirPath path
-  return $ T.replace packageFileExtension "" $ T.pack $ P.toFilePath filename
+  return $ T.replace archiveFileExtension "" $ T.pack $ P.toFilePath filename
 
 ensureNotInDependencyDir :: MainModule -> App ()
 ensureNotInDependencyDir mainModule = do

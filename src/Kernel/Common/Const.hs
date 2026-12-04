@@ -8,8 +8,8 @@ sourceFileExtension :: String
 sourceFileExtension =
   ".nt"
 
-packageFileExtension :: T.Text
-packageFileExtension =
+archiveFileExtension :: T.Text
+archiveFileExtension =
   ".tar.zst"
 
 ensFileExtension :: String

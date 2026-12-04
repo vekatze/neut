@@ -16,7 +16,7 @@ import Data.List (isSuffixOf, sort)
 import Data.Text qualified as T
 import Ens.Ens qualified as E
 import Ens.Parse qualified as EnsParse
-import Kernel.Common.Const (packageFileExtension)
+import Kernel.Common.Const (archiveFileExtension)
 import Language.Common.ModuleDigest qualified as MD
 import Path
 import Path.IO
@@ -71,4 +71,4 @@ listArchive dir = do
 
 isArchive :: Path Abs File -> Bool
 isArchive path =
-  T.unpack packageFileExtension `isSuffixOf` toFilePath (filename path)
+  T.unpack archiveFileExtension `isSuffixOf` toFilePath (filename path)

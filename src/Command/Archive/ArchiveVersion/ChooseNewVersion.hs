@@ -1,17 +1,17 @@
-module Command.Archive.PackageVersion.ChooseNewVersion (chooseNewVersion) where
+module Command.Archive.ArchiveVersion.ChooseNewVersion (chooseNewVersion) where
 
 import App.App (App)
+import Command.Archive.ArchiveVersion.ArchiveVersion qualified as AV
 import Command.Archive.Module.GetExistingVersions
-import Command.Archive.PackageVersion.PackageVersion qualified as PV
 import Control.Monad
 import Kernel.Common.Module (MainModule)
 import Prelude hiding (log)
 
-chooseNewVersion :: MainModule -> App PV.PackageVersion
+chooseNewVersion :: MainModule -> App AV.ArchiveVersion
 chooseNewVersion mainModule = do
   existingVersions <- getExistingVersions mainModule
   case existingVersions of
     [] -> do
-      return PV.initialVersion
+      return AV.initialVersion
     v : vs ->
-      return $ PV.increment $ PV.getNewestVersion vs v
+      return $ AV.increment $ AV.getNewestVersion vs v

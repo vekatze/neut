@@ -30,7 +30,7 @@ parseOpt = do
         cmd "describe" parseDescribeOpt "describe the inputs and the executable of given target",
         cmd "clean" parseCleanOpt "remove the resulting files",
         cmd "check" parseCheckOpt "type-check all the files in the current module",
-        cmd "archive" parseArchiveOpt "package a tarball",
+        cmd "archive" parseArchiveOpt "create an archive of the module",
         cmd "create" parseCreateOpt "create a new module",
         cmd "get" parseGetOpt "add or update a dependency",
         cmd "format" parseFormatOpt "format a source file",

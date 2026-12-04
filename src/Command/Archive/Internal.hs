@@ -7,13 +7,14 @@ where
 
 import App.App (App)
 import App.Run (raiseError')
-import Command.Archive.PackageVersion.PackageVersion qualified as PV
+import Command.Archive.ArchiveVersion.ArchiveVersion qualified as AV
+import Command.Archive.Module.GetArchivePath (getArchivePath)
 import Command.Common.SaveModule qualified as SaveModule
 import Control.Monad
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Data.Text qualified as T
 import Ens.Ens qualified as E
-import Kernel.Common.Const
+import Kernel.Common.Const (moduleFile)
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Module
 import Language.Common.ModuleDigest qualified as MD
@@ -35,17 +36,17 @@ new :: SaveModule.Handle -> Env.Handle -> Logger.Handle -> Handle
 new saveModuleHandle envHandle loggerHandle = do
   Handle {..}
 
-archive :: Handle -> PV.PackageVersion -> E.FullEns -> Path Abs Dir -> [SomePath Rel] -> App ()
-archive h packageVersion fullEns moduleRootDir contents = do
+archive :: Handle -> AV.ArchiveVersion -> E.FullEns -> Path Abs Dir -> [SomePath Rel] -> App ()
+archive h archiveVersion fullEns moduleRootDir contents = do
   withSystemTempDir "archive" $ \tempRootDir -> do
     SaveModule.save (saveModuleHandle h) (tempRootDir </> moduleFile) fullEns
     copyModuleContents tempRootDir moduleRootDir contents
     (_, files) <- listDirRecurRel tempRootDir
     let mainModule = Env.getMainModule (envHandle h)
-    outputPath <- getArchiveFilePath mainModule (PV.reify packageVersion)
+    outputPath <- getNewArchivePath mainModule archiveVersion
     archiveBytes <- writeArchive tempRootDir files outputPath
     let digest = MD.fromByteString archiveBytes
-    let archiveNote = "Created an archive: " <> PV.reify packageVersion <> " (" <> MD.reify digest <> ")"
+    let archiveNote = "Created an archive: " <> AV.reify archiveVersion <> " (" <> MD.reify digest <> ")"
     liftIO $ Logger.printNote' (loggerHandle h) archiveNote
 
 copyModuleContents :: Path Abs Dir -> Path Abs Dir -> [SomePath Rel] -> App ()
@@ -70,12 +71,12 @@ ensureNotSymlink moduleRootDir path = do
     let pathText = T.pack (FP.dropTrailingPathSeparator $ toFilePath path)
     raiseError' $ "Archived files must not be symbolic links, but found: " <> pathText
 
-getArchiveFilePath :: MainModule -> T.Text -> App (Path Abs File)
-getArchiveFilePath mainModule versionText = do
-  let archiveDir = getArchiveDir $ extractModule mainModule
-  ensureDir archiveDir
-  archiveFile <- resolveFile archiveDir $ T.unpack $ versionText <> packageFileExtension
+getNewArchivePath :: MainModule -> AV.ArchiveVersion -> App (Path Abs File)
+getNewArchivePath mainModule archiveVersion = do
+  let targetModule = extractModule mainModule
+  ensureDir $ getArchiveDir targetModule
+  archiveFile <- getArchivePath targetModule archiveVersion
   archiveExists <- doesFileExist archiveFile
   when archiveExists $ do
-    raiseError' $ "The archive `" <> versionText <> "` already exists"
+    raiseError' $ "The archive `" <> AV.reify archiveVersion <> "` already exists"
   return archiveFile

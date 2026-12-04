@@ -1,5 +1,5 @@
-module Command.Archive.PackageVersion.PackageVersion
-  ( PackageVersion,
+module Command.Archive.ArchiveVersion.ArchiveVersion
+  ( ArchiveVersion,
     reflect,
     readComponents,
     reify,
@@ -17,7 +17,7 @@ import Data.Text qualified as T
 import Kernel.Common.Const
 import Language.Common.Decimal (readDecimal)
 
-type PackageVersion =
+type ArchiveVersion =
   (AlphaPrefix, (MajorVersion, [MinorVersion]))
 
 type AlphaPrefix =
@@ -29,7 +29,7 @@ type MajorVersion =
 type MinorVersion =
   Integer
 
-reflect :: T.Text -> Maybe PackageVersion
+reflect :: T.Text -> Maybe ArchiveVersion
 reflect releaseName = do
   componentList <- readComponents releaseName
   let (zeroList, versionList) = span (== 0) componentList
@@ -40,19 +40,19 @@ readComponents :: T.Text -> Maybe [Integer]
 readComponents releaseName =
   mapM readDecimal $ T.splitOn verSep releaseName
 
-reify :: PackageVersion -> T.Text
+reify :: ArchiveVersion -> T.Text
 reify version = do
   T.pack $ List.intercalate (T.unpack verSep) $ map show $ toComponentList version
 
-toComponentList :: PackageVersion -> [Integer]
+toComponentList :: ArchiveVersion -> [Integer]
 toComponentList (alphaPrefix, (majorVersion, minorVersionList)) =
   replicate alphaPrefix 0 ++ (majorVersion : minorVersionList)
 
-compareVersion :: PackageVersion -> PackageVersion -> Ordering
+compareVersion :: ArchiveVersion -> ArchiveVersion -> Ordering
 compareVersion v1 v2 =
   compare (toComponentList v1) (toComponentList v2)
 
-isValidNewVersion :: PackageVersion -> [PackageVersion] -> Bool
+isValidNewVersion :: ArchiveVersion -> [ArchiveVersion] -> Bool
 isValidNewVersion (alphaPrefix, (majorVersion1, minorVersionList1)) vs = do
   let vs' = filter (\(a, (m, _)) -> a == alphaPrefix && m == majorVersion1) vs
   isValidNewVersion' minorVersionList1 $ map (snd . snd) vs'
@@ -65,17 +65,17 @@ isValidNewVersion' newVersion vs =
     existingVersion : rest ->
       existingVersion < newVersion && isValidNewVersion' newVersion rest
 
-getAntecedents :: PackageVersion -> [PackageVersion] -> [PackageVersion]
+getAntecedents :: ArchiveVersion -> [ArchiveVersion] -> [ArchiveVersion]
 getAntecedents (alphaPrefix, (majorVersion1, minorVersionList1)) vs = do
   let vs' = filter (\(a, (m, _)) -> a == alphaPrefix && m == majorVersion1) vs
   let antecedentMinorVersionList = filter (< minorVersionList1) $ map (snd . snd) vs'
   map ((alphaPrefix,) . (majorVersion1,)) antecedentMinorVersionList
 
-getNewestVersion :: [PackageVersion] -> PackageVersion -> PackageVersion
+getNewestVersion :: [ArchiveVersion] -> ArchiveVersion -> ArchiveVersion
 getNewestVersion candidates fallback =
   List.foldl' newer fallback candidates
 
-newer :: PackageVersion -> PackageVersion -> PackageVersion
+newer :: ArchiveVersion -> ArchiveVersion -> ArchiveVersion
 newer v1 v2 =
   case compareVersion v1 v2 of
     LT ->
@@ -83,7 +83,7 @@ newer v1 v2 =
     _ ->
       v1
 
-increment :: PackageVersion -> PackageVersion
+increment :: ArchiveVersion -> ArchiveVersion
 increment version = do
   let (alphaPrefix, (majorVersion, minorVersionList)) = version
   case List.unsnoc minorVersionList of
@@ -92,6 +92,6 @@ increment version = do
     Nothing ->
       (alphaPrefix, (majorVersion + 1, []))
 
-initialVersion :: PackageVersion
+initialVersion :: ArchiveVersion
 initialVersion =
   (1, (1, [0]))
