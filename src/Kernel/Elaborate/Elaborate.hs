@@ -956,7 +956,7 @@ elaborate' h term = do
       tree' <- elaborateDecisionTree h [rootElem] m m tree
       when (DT.isUnreachable tree') $ do
         forM_ ts' $ \t -> do
-          t' <- reduceWeakType h (weakenType t) >>= elaborateType h
+          t' <- TypeUtil.reduceWeakType h (weakenType t) >>= elaborateType h
           switchSpec <- getSwitchSpec h m t'
           case switchSpec of
             LiteralSwitch -> do
@@ -998,7 +998,7 @@ elaborate' h term = do
       return $ m :< TM.TauElim noTrace (mx, k, x) e1' e2'
     m :< WT.Let (mx, k, x, t) e1 e2 -> do
       e1' <- elaborate' h e1
-      t' <- reduceWeakType h t >>= elaborateType h
+      t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
       e2' <- elaborate' h e2
       return $ m :< TM.Let (mx, k, x, t') e1' e2'
     m :< WT.LetType {} ->
@@ -1221,7 +1221,7 @@ strictify h t@(mt :< _) =
 
 strictify' :: Handle -> Hint -> UnwrappedTypes -> WT.WeakType -> App BLT.BaseLowType
 strictify' h m unwrapped t = do
-  t' <- reduceWeakType h t >>= elaborateType h
+  t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Int size) ->
       return $ BLT.PrimNum $ BPT.Int $ BPT.Explicit size
@@ -1297,7 +1297,7 @@ showAlternatives texts =
 
 strictifyCod :: Handle -> Hint -> WT.WeakType -> App (FCT.ForeignCodType BLT.BaseLowType)
 strictifyCod h m t = do
-  t' <- reduceWeakType h t
+  t' <- TypeUtil.reduceWeakType h t
   case t' of
     _ :< WT.Void ->
       return FCT.Void
@@ -1342,7 +1342,7 @@ strictifyDecimalType h m =
 
 strictifyDecimalType' :: Handle -> Hint -> UnwrappedTypes -> Integer -> WT.WeakType -> App (IntSize, TM.Type)
 strictifyDecimalType' h m unwrapped x t = do
-  t' <- reduceWeakType h t >>= elaborateType h
+  t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Int size) ->
       return (size, t')
@@ -1363,7 +1363,7 @@ strictifyFloatType h m =
 
 strictifyFloatType' :: Handle -> Hint -> UnwrappedTypes -> ExactFloat -> WT.WeakType -> App (FloatSize, TM.Type)
 strictifyFloatType' h m unwrapped x t = do
-  t' <- reduceWeakType h t >>= elaborateType h
+  t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType (PT.Float size) ->
       return (size, t')
@@ -1382,7 +1382,7 @@ strictifyStringLiteral :: Handle -> Hint -> MID.ModuleID -> BS.ByteString -> WT.
 strictifyStringLiteral h m coreModuleID bytes t = do
   let stringDD = makeCoreStringDD coreModuleID
   let binaryDD = makeCoreBinaryDD coreModuleID
-  t' <- reduceWeakType h t >>= elaborateType h
+  t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
   case t' of
     _ :< TM.PrimType PT.Text -> do
       text <- decodeStringLiteralBytes m bytes
@@ -1390,7 +1390,7 @@ strictifyStringLiteral h m coreModuleID bytes t = do
     _ :< TM.PrimType PT.Blob -> do
       return $ PV.Blob bytes
     _ :< TM.BoxNoema inner -> do
-      inner' <- reduceWeakType h (weakenType inner) >>= elaborateType h
+      inner' <- TypeUtil.reduceWeakType h (weakenType inner) >>= elaborateType h
       if isStringObjectType stringDD inner'
         then do
           text <- decodeStringLiteralBytes m bytes
@@ -1533,7 +1533,7 @@ elaborateDecisionTree h ctx mOrig m tree =
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch (cursor, cursorType) (fallbackClause, clauseList) -> do
-      cursorType' <- reduceWeakType h cursorType >>= elaborateType h
+      cursorType' <- TypeUtil.reduceWeakType h cursorType >>= elaborateType h
       switchSpec <- getSwitchSpecForCaseList h m cursorType' clauseList
       case switchSpec of
         LiteralSwitch -> do
@@ -1720,30 +1720,6 @@ isLiteralCase decisionCase =
       True
     _ ->
       False
-
-reduceWeakType :: Handle -> WT.WeakType -> App WT.WeakType
-reduceWeakType h =
-  reduceWeakTypeWithin h (reductionLimit h)
-
-reduceWeakTypeWithin :: Handle -> Int -> WT.WeakType -> App WT.WeakType
-reduceWeakTypeWithin h budget t = do
-  case t of
-    m :< WT.TypeHole holeID args -> do
-      ensureUnfoldingBudget h m budget
-      fillHole h m holeID args >>= reduceWeakTypeWithin h (budget - 1)
-    m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
-      mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
-      case mDef of
-        Just def
-          | length args == length (WeakTypeDef.typeDefParams def) -> do
-              ensureUnfoldingBudget h m budget
-              let sub = Subst.makeTypeSubst (map getBinderIdent (WeakTypeDef.typeDefParams def)) args
-              body' <- liftIO $ Subst.substType (substHandle h) sub (WeakTypeDef.typeDefBody def)
-              reduceWeakTypeWithin h (budget - 1) body'
-        _ ->
-          return t
-    _ ->
-      return t
 
 fillHole ::
   Handle ->

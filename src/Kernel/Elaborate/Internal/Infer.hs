@@ -30,8 +30,8 @@ import Kernel.Elaborate.Internal.Handle.WeakDecl qualified as WeakDecl
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.TypeMessage (showTypeInMessage)
+import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Internal.Unify qualified as Unify
-import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Annotation qualified as Annotation
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.Data qualified as AttrD
@@ -1169,44 +1169,8 @@ declareConsImpParams h m consDD dataArity consImpParams = do
 
 resolveType :: Handle -> WT.WeakType -> App WT.WeakType
 resolveType h t = do
-  sub <- Unify.unifyCurrentConstraints h
-  reduceWeakType' h sub t
-
-reduceWeakType' :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
-reduceWeakType' h holeSubst =
-  reduceWeakTypeWithin h holeSubst (reductionLimit h)
-
-reduceWeakTypeWithin :: Handle -> THS.TypeHoleSubst -> Int -> WT.WeakType -> App WT.WeakType
-reduceWeakTypeWithin h holeSubst budget t = do
-  case t of
-    m :< WT.TypeHole holeID args -> do
-      case THS.lookup holeID holeSubst of
-        Nothing ->
-          return t
-        Just (xs, body)
-          | length xs == length args -> do
-              ensureUnfoldingBudget h m budget
-              let sub = Subst.makeTypeSubst xs args
-              body' <- liftIO $ Subst.substType (substHandle h) sub body
-              reduceWeakTypeWithin h holeSubst (budget - 1) body'
-          | otherwise ->
-              raiseError m "Arity mismatch"
-    m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
-      mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
-      case mDef of
-        Just def
-          | length args == length (WeakTypeDef.typeDefParams def) -> do
-              ensureUnfoldingBudget h m budget
-              let sub = Subst.makeTypeSubst (map getBinderIdent (WeakTypeDef.typeDefParams def)) args
-              body' <- liftIO $ Subst.substType (substHandle h) sub (WeakTypeDef.typeDefBody def)
-              reduceWeakTypeWithin h holeSubst (budget - 1) body'
-        _ ->
-          return t
-    m :< WT.BoxNoema tInner -> do
-      tInner' <- reduceWeakTypeWithin h holeSubst budget tInner
-      return $ m :< WT.BoxNoema tInner'
-    _ ->
-      return t
+  void $ Unify.unifyCurrentConstraints h
+  TypeUtil.reduceWeakType h t
 
 lookupForeignFunctionOrError :: Handle -> Hint -> EN.ExternalName -> App ([WT.WeakType], FCT.ForeignCodType WT.WeakType)
 lookupForeignFunctionOrError h m name = do
