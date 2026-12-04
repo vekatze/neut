@@ -13,14 +13,11 @@ where
 
 import Control.Applicative ((<|>))
 import Control.Comonad.Cofree
-import Control.Monad (forM)
-import Data.Bitraversable (bimapM)
 import Data.Foldable (asum, toList)
 import Data.IORef
 import Data.IntSet qualified as IntSet
 import Data.Text qualified as T
 import Language.Common.BaseLowType qualified as BLT
-import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.LowMagic qualified as LM
@@ -361,89 +358,6 @@ isValueMagic magic =
 
 forTermM :: TM.Term -> (Hint -> TM.TermF TM.Term -> IO (TM.TermF TM.Term)) -> IO TM.Term
 forTermM (m :< node) transform = do
-  node' <- forNodeM node $ \child -> do
-    forTermM child transform
+  node' <- TM.traverseTermIO (\e -> forTermM e transform) node
   node'' <- transform m node'
   return $ m :< node''
-
-forNodeM :: TM.TermF TM.Term -> (TM.Term -> IO TM.Term) -> IO (TM.TermF TM.Term)
-forNodeM node recur = do
-  case node of
-    TM.Var x ->
-      return $ TM.Var x
-    TM.VarGlobal attr dd ->
-      return $ TM.VarGlobal attr dd
-    TM.PiIntro attr impParams expParams defaultParams body -> do
-      defaultParams' <- forM defaultParams (bimapM return recur)
-      body' <- recur body
-      return $ TM.PiIntro attr impParams expParams defaultParams' body'
-    TM.PiElim traceID kind callee impArgs expArgs defaultArgs -> do
-      callee' <- recur callee
-      expArgs' <- forM expArgs recur
-      defaultArgs' <- forM defaultArgs (traverse recur)
-      return $ TM.PiElim traceID kind callee' impArgs expArgs' defaultArgs'
-    TM.DataIntro attr dd dataArgs consImpArgs consArgs -> do
-      consArgs' <- forM consArgs recur
-      return $ TM.DataIntro attr dd dataArgs consImpArgs consArgs'
-    TM.DataElim traceID isNoetic oets tree -> do
-      oets' <- forM oets $ \(x, e, t) -> do
-        e' <- recur e
-        return (x, e', t)
-      tree' <- forDecisionTreeM tree recur
-      return $ TM.DataElim traceID isNoetic oets' tree'
-    TM.BoxIntro traceID letSeq body -> do
-      letSeq' <- forM letSeq (bimapM return recur)
-      body' <- recur body
-      return $ TM.BoxIntro traceID letSeq' body'
-    TM.BoxIntroLift ty child -> do
-      child' <- recur child
-      return $ TM.BoxIntroLift ty child'
-    TM.EmbedIntro child -> do
-      child' <- recur child
-      return $ TM.EmbedIntro child'
-    TM.BoxElim traceID castSeq binder value uncastSeq body -> do
-      castSeq' <- forM castSeq (bimapM return recur)
-      value' <- recur value
-      uncastSeq' <- forM uncastSeq (bimapM return recur)
-      body' <- recur body
-      return $ TM.BoxElim traceID castSeq' binder value' uncastSeq' body'
-    TM.CodeIntro codeVariant body ->
-      TM.CodeIntro codeVariant <$> recur body
-    TM.CodeElim traceID body ->
-      TM.CodeElim traceID <$> recur body
-    TM.TauIntro ty ->
-      return $ TM.TauIntro ty
-    TM.TauElim traceID binder value body ->
-      TM.TauElim traceID binder <$> recur value <*> recur body
-    TM.Let binder value body ->
-      TM.Let binder <$> recur value <*> recur body
-    TM.Invoke names body ->
-      TM.Invoke names <$> recur body
-    TM.Prim prim ->
-      return $ TM.Prim prim
-    TM.Magic traceID magic ->
-      TM.Magic traceID <$> traverse recur magic
-
-forDecisionTreeM :: DT.DecisionTree TM.Type TM.Term -> (TM.Term -> IO TM.Term) -> IO (DT.DecisionTree TM.Type TM.Term)
-forDecisionTreeM tree recur = do
-  case tree of
-    DT.Leaf xs letSeq body -> do
-      letSeq' <- forM letSeq (bimapM return recur)
-      body' <- recur body
-      return $ DT.Leaf xs letSeq' body'
-    DT.Unreachable ->
-      return DT.Unreachable
-    DT.Switch cursor (fallback, cases) -> do
-      fallback' <- forDecisionTreeM fallback recur
-      cases' <- forM cases $ \decisionCase ->
-        forCaseM decisionCase recur
-      return $ DT.Switch cursor (fallback', cases')
-
-forCaseM :: DT.Case TM.Type TM.Term -> (TM.Term -> IO TM.Term) -> IO (DT.Case TM.Type TM.Term)
-forCaseM decisionCase recur = do
-  case decisionCase of
-    DT.LiteralCase m literal cont ->
-      DT.LiteralCase m literal <$> forDecisionTreeM cont recur
-    DT.ConsCase record -> do
-      cont' <- forDecisionTreeM (DT.cont record) recur
-      return $ DT.ConsCase record {DT.cont = cont'}

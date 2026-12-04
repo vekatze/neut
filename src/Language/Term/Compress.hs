@@ -123,34 +123,8 @@ collectTraceID (TraceID rawID) = do
   when (rawID /= 0) $ modify' $ IntSet.insert rawID
 
 compressType :: TM.Type -> Cofree TM.TypeF ()
-compressType ty =
-  case ty of
-    _ :< TM.Tau ->
-      () :< TM.Tau
-    _ :< TM.TyVar x ->
-      () :< TM.TyVar x
-    _ :< TM.TyVarGlobal attr g ->
-      () :< TM.TyVarGlobal attr g
-    _ :< TM.TyApp t args ->
-      () :< TM.TyApp (compressType t) (map compressType args)
-    _ :< TM.Pi piKind impParams expParams defaultParams cod ->
-      () :< TM.Pi piKind (map compressBinder impParams) (map compressBinder expParams) (map compressBinder defaultParams) (compressType cod)
-    _ :< TM.Data attr name es ->
-      () :< TM.Data attr name (map compressType es)
-    _ :< TM.Box t ->
-      () :< TM.Box (compressType t)
-    _ :< TM.BoxNoema t ->
-      () :< TM.BoxNoema (compressType t)
-    _ :< TM.Embed t ->
-      () :< TM.Embed (compressType t)
-    _ :< TM.Code t ->
-      () :< TM.Code (compressType t)
-    _ :< TM.PrimType pt ->
-      () :< TM.PrimType pt
-    _ :< TM.Void ->
-      () :< TM.Void
-    _ :< TM.Resource dd resourceID ->
-      () :< TM.Resource dd resourceID
+compressType (_ :< ty) =
+  () :< fmap compressType ty
 
 compressBinder :: BinderF TM.Type -> BinderF (Cofree TM.TypeF ())
 compressBinder (m, k, x, t) =

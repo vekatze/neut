@@ -8,6 +8,7 @@ module Language.Term.Term
     isValue,
     fromLetSeq,
     getTypeSize,
+    traverseTermIO,
   )
 where
 
@@ -56,6 +57,7 @@ data TypeF a
   | PrimType PT.PrimType
   | Void
   | Resource DD.DefiniteDescription ID
+  deriving (Functor, Foldable, Traversable)
 
 -- Term representation
 type Term = Cofree TermF Hint
@@ -79,6 +81,7 @@ data TermF a
   | Invoke [DD.DefiniteDescription] a
   | Prim (PV.PrimValue Type)
   | Magic TraceID (Magic BLT.BaseLowType Type a)
+  deriving (Functor, Foldable, Traversable)
 
 type TypeEnv =
   IntMap.IntMap Type
@@ -158,3 +161,7 @@ getTypeSize (_ :< t) =
       1 + getTypeSize t1
     _ ->
       1
+
+traverseTermIO :: (a -> IO b) -> TermF a -> IO (TermF b)
+traverseTermIO =
+  traverse

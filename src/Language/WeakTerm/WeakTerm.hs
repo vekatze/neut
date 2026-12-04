@@ -8,9 +8,12 @@ module Language.WeakTerm.WeakTerm
     getTypeHint,
     fromLetSeq,
     fromBaseLowType,
+    traverseTypeIO,
+    traverseTypeApp,
   )
 where
 
+import App.App (App)
 import Control.Comonad.Cofree
 import Language.Common.Annotation qualified as AN
 import Language.Common.Attr.Data qualified as AttrD
@@ -56,6 +59,7 @@ data WeakTypeF a
   | Void
   | Resource DD.DefiniteDescription Int
   | TypeHole HoleID [WeakType]
+  deriving (Functor, Foldable, Traversable)
 
 type WeakTerm = Cofree WeakTermF Hint
 
@@ -81,6 +85,7 @@ data WeakTermF a
   | Prim (WPV.WeakPrimValue WeakType)
   | Magic (WeakMagic WeakType WeakType a)
   | Annotation LogLevel (AN.Annotation WeakType) a
+  deriving (Functor, Foldable, Traversable)
 
 intType :: Hint -> WeakType
 intType m =
@@ -112,3 +117,11 @@ fromBaseLowType m lt =
 
 type WeakForeign =
   ForeignF WeakType
+
+traverseTypeIO :: (a -> IO b) -> WeakTypeF a -> IO (WeakTypeF b)
+traverseTypeIO =
+  traverse
+
+traverseTypeApp :: (a -> App b) -> WeakTypeF a -> App (WeakTypeF b)
+traverseTypeApp =
+  traverse
