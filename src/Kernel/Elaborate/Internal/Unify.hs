@@ -73,11 +73,11 @@ throwTypeErrors h susList = do
 constraintToRemark :: Handle -> THS.TypeHoleSubst -> C.Constraint -> App L.Log
 constraintToRemark h sub c = do
   case c of
-    C.Eq expected actual -> do
+    C.Eq expected found -> do
       expected' <- fillAsMuchAsPossible h sub expected
-      actual' <- fillAsMuchAsPossible h sub actual
-      message <- liftIO $ constructErrorMessageEq h actual' expected'
-      return $ L.newLog (WT.getTypeHint actual) L.Error message
+      found' <- fillAsMuchAsPossible h sub found
+      message <- liftIO $ makeEqErrorMessage h expected' found'
+      return $ L.newLog (WT.getTypeHint found) L.Error message
 
 fillAsMuchAsPossible :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillAsMuchAsPossible h sub e = do
@@ -85,8 +85,8 @@ fillAsMuchAsPossible h sub e = do
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
 
-constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
-constructErrorMessageEq h found expected = do
+makeEqErrorMessage :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
+makeEqErrorMessage h expected found = do
   let showCanonicalDD = ModulePath.renderCanonicalDD (modulePathMap h)
   let collidingNameSet = collidingNames expected found
   let showCollidingDD dd = if S.member dd collidingNameSet then showCanonicalDD dd else DD.localLocator dd
@@ -156,12 +156,12 @@ simplify h susList constraintList =
   case constraintList of
     [] ->
       return susList
-    headConstraint@(C.Eq expected actual, orig) : cs -> do
+    headConstraint@(C.Eq expected found, orig) : cs -> do
       detectPossibleInfiniteLoop h orig
-      if WT.eqType expected actual
+      if WT.eqType expected found
         then simplify h susList cs
         else do
-          case (expected, actual) of
+          case (expected, found) of
             (_ :< WT.Pi piKind1 impParams1 expParams1 defaultParams1 cod1, _ :< WT.Pi piKind2 impParams2 expParams2 defaultParams2 cod2)
               | piKind1 == piKind2,
                 -- `source` is part of the type, and unification on it is exact.

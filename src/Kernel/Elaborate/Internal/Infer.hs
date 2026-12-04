@@ -96,8 +96,8 @@ inferStmt h stmt =
       case getMainUnitType stmtKind of
         Just unitType -> do
           let expected = m :< WT.Pi PK.normal [] [] [] unitType
-          let actual = m :< WT.Pi PK.normal impParams' expParams' defaultParamBinders codType'
-          liftIO $ Constraint.insert (constraintHandle h') expected actual
+          let found = m :< WT.Pi PK.normal impParams' expParams' defaultParamBinders codType'
+          liftIO $ Constraint.insert (constraintHandle h') expected found
         Nothing ->
           return ()
       return $ WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m x impParams' expParams' defaultParams' codType' e'
@@ -160,10 +160,10 @@ inferTropeEntry h tropeEntry = do
   expParams' <- inferBinder' h $ weakTropeEntryExpParams tropeEntry
   defaultParams' <- inferBinder' h $ weakTropeEntryDefaultParams tropeEntry
   cod' <- inferType h $ weakTropeEntryCodType tropeEntry
-  let actualKind = PK.makeFunctionKind False $ weakTropeEntryIsDestinationPassing tropeEntry
+  let foundKind = PK.makeFunctionKind False $ weakTropeEntryIsDestinationPassing tropeEntry
   let expectedHelperType = m :< WT.Pi expectedKind [] expectedExpParams expectedDefaultParams expectedCod
-  let actualHelperType = m :< WT.Pi actualKind [] expParams' defaultParams' cod'
-  liftIO $ Constraint.insert (constraintHandle h) expectedHelperType actualHelperType
+  let foundHelperType = m :< WT.Pi foundKind [] expParams' defaultParams' cod'
+  liftIO $ Constraint.insert (constraintHandle h) expectedHelperType foundHelperType
   body' <- check h (weakTropeEntryBody tropeEntry) cod'
   return
     tropeEntry
