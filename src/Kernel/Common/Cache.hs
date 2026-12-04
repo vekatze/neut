@@ -30,6 +30,7 @@ import Logger.Log
 
 data DefinitionCache = DefinitionCache
   { stmtList :: [Stmt.Stmt],
+    instanceStmtList :: [Stmt.Stmt],
     knownTraceSiteIDs :: Maybe [IntSet.IntSet],
     remarkList :: [Log],
     topLevelReferences :: TopLevelReferences,
@@ -38,6 +39,7 @@ data DefinitionCache = DefinitionCache
 
 data LowDefinitionCache = LowDefinitionCache
   { stmtList' :: [Stmt.StrippedStmt],
+    instanceStmtList' :: [Stmt.StrippedStmt],
     remarkList' :: [Log],
     topLevelReferences' :: TopLevelReferences,
     countSnapshot' :: Int,
@@ -56,12 +58,15 @@ newtype LocationCache = LocationCache
 
 compress :: TermTrace.Handle -> DefinitionCache -> IO LowDefinitionCache
 compress traceHandle cache = do
-  let (results, traceIDs) = runState (mapM compressStmt $ stmtList cache) IntSet.empty
+  let compression = (,) <$> mapM compressStmt (stmtList cache) <*> mapM compressStmt (instanceStmtList cache)
+  let ((results, instanceResults), traceIDs) = runState compression IntSet.empty
   let (stmtList', siteGroups) = unzip results
-  termTraceSnapshot' <- TermTrace.snapshot traceHandle traceIDs siteGroups
+  let (instanceStmtList', instanceSiteGroups) = unzip instanceResults
+  termTraceSnapshot' <- TermTrace.snapshot traceHandle traceIDs (siteGroups ++ instanceSiteGroups)
   return
     LowDefinitionCache
       { stmtList',
+        instanceStmtList',
         remarkList' = remarkList cache,
         topLevelReferences' = topLevelReferences cache,
         countSnapshot' = countSnapshot cache,
@@ -72,9 +77,11 @@ extend :: TermTrace.Handle -> LowDefinitionCache -> IO DefinitionCache
 extend traceHandle cache = do
   (remapping, siteGroups) <- TermTrace.restore traceHandle $ termTraceSnapshot' cache
   let stmtList = map (extendStmt remapping) (stmtList' cache)
+  let instanceStmtList = map (extendStmt remapping) (instanceStmtList' cache)
   return
     DefinitionCache
       { stmtList,
+        instanceStmtList,
         knownTraceSiteIDs = Just siteGroups,
         remarkList = remarkList' cache,
         topLevelReferences = topLevelReferences' cache,

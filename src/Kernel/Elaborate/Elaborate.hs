@@ -134,7 +134,7 @@ elaborate :: Handle -> Target -> [L.Log] -> Either Cache.DefinitionCache ([WeakS
 elaborate h t logs cacheOrStmt = do
   case cacheOrStmt of
     Left cache -> do
-      let stmtList = Cache.stmtList cache
+      let stmtList = Cache.stmtList cache ++ Cache.instanceStmtList cache
       let traceSiteIDsList = maybe (repeat Nothing) (map Just) $ Cache.knownTraceSiteIDs cache
       register h $ mconcat $ zipWith makeRegistration traceSiteIDsList stmtList
       insertRemarks h logs
@@ -268,7 +268,8 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
   let logs' = logs ++ localLogs
   Cache.saveDefinitionCache (globalHandle h) (pathHandle h) t (currentSource h) (cacheTimeStamp h) $
     Cache.DefinitionCache
-      { Cache.stmtList = stmtList'',
+      { Cache.stmtList = stmtList',
+        Cache.instanceStmtList = generatedStmtList,
         Cache.knownTraceSiteIDs = Nothing,
         Cache.remarkList = logs',
         Cache.topLevelReferences = topLevelReferences,

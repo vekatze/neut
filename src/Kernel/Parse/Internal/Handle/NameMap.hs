@@ -328,8 +328,8 @@ _getGlobalNames' stmt = do
           let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
-    StmtDefineResource (SavedHint m) _ name _ _ _ _ _ -> do
-      [(name, (m, Nothing, GN.TopLevelFuncType Arity.muxArity True False))]
+    StmtDefineResource (SavedHint m) isActual name _ _ _ _ _ -> do
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True False))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     StmtRule kind (SavedHint m) name -> do
