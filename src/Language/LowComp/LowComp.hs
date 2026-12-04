@@ -18,11 +18,9 @@ module Language.LowComp.LowComp
     DefContent (..),
     Label,
     nop,
-    traverseOpValues,
     mapOpValues,
     foldOpValues,
     getPhiList,
-    getReturnValue,
   )
 where
 
@@ -284,23 +282,3 @@ reachesJoin comp =
       True
     Nothing ->
       False
-
-getReturnValue :: Comp -> Maybe Value
-getReturnValue comp =
-  case comp of
-    Return v ->
-      return v
-    ReturnVoid ->
-      Nothing
-    Let _ _ cont ->
-      getReturnValue cont
-    Perform _ cont ->
-      getReturnValue cont
-    Switch _ _ _ _ _ cont ->
-      getReturnValue cont
-    TailCall {} ->
-      Nothing
-    Unreachable ->
-      Nothing
-    Phi {} ->
-      Nothing

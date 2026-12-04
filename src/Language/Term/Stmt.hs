@@ -6,7 +6,6 @@ module Language.Term.Stmt
     Stmt,
     StrippedStmt,
     getStmtName,
-    getStmtName',
     isEmittedStmt,
   )
 where

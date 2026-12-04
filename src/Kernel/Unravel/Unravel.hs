@@ -3,12 +3,10 @@ module Kernel.Unravel.Unravel
     Result (..),
     new,
     unravel,
-    unravelFromFile,
     checkTargetCapabilities,
     registerShiftMap,
     getSourceDependencyMap,
     getVisitedMainSourceList,
-    unravel',
     unravelModule,
     getModuleList,
   )

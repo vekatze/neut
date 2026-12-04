@@ -2,7 +2,6 @@ module Language.Common.BodyPath
   ( BodyPath,
     new,
     fromBaseNameList,
-    extend,
     prepend,
     baseName,
     baseNameList,
@@ -56,10 +55,6 @@ new base =
 fromBaseNameList :: BN.BaseName -> [BN.BaseName] -> BodyPath
 fromBaseNameList b bs =
   MakeBodyPath {segments = b :| bs}
-
-extend :: BodyPath -> [BN.BaseName] -> BodyPath
-extend bp rest =
-  MakeBodyPath {segments = NE.appendList (segments bp) rest}
 
 prepend :: [BN.BaseName] -> BodyPath -> BodyPath
 prepend prefix bp =

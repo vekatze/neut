@@ -1,8 +1,6 @@
 module Kernel.Emit.LowValue
   ( emitValue,
-    emitFloat,
     floatToBits,
-    emitIdentAsVar,
     emitIdentAsLabel,
     emitIdentAsLabelVar,
     showArgs,

@@ -42,7 +42,6 @@ module Kernel.Common.Module
     getTargetPathList,
     getTargetPath,
     getArchiveDir,
-    getCacheDir,
     getBaseBuildDir,
     getDependencyDir,
     getAliasDir,

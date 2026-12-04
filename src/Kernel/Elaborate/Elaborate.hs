@@ -1,7 +1,6 @@
 module Kernel.Elaborate.Elaborate
   ( getWeakTypeEnv,
     elaborate,
-    elaborate',
     elaborateType,
   )
 where

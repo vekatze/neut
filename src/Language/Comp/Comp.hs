@@ -9,7 +9,6 @@ module Language.Comp.Comp
     IsReducible,
     DefMap,
     toDefMap,
-    Label,
     fromCompStmt,
     getCompStmtName,
     false,
@@ -77,9 +76,6 @@ type IsReducible = Bool
 type ForceInline = Bool
 
 type ShouldDeallocate = Bool
-
-type Label =
-  Ident
 
 data Comp
   = PiElimDownElim ForceInline Value [Value] -- ((force v) v1 ... vn)

@@ -1,14 +1,11 @@
 module Console.Handle
   ( Handle (..),
     ReportMode (..),
-    stdoutSupportsANSI,
-    stderrSupportsANSI,
     shouldColorizeStderr,
     getReportMode,
     getTraceConfig,
     isActivityMode,
     isTraceMode,
-    supportsInteractiveOutput,
   )
 where
 

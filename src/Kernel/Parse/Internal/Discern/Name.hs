@@ -4,7 +4,6 @@ module Kernel.Parse.Internal.Discern.Name
     ResolvedCons (..),
     resolveConstructor,
     resolveConstructorMaybe,
-    resolveLocator,
     interpretGlobalName,
     interpretGlobalTypeName,
     resolveDefiniteDescription,

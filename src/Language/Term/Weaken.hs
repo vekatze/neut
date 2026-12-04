@@ -1,9 +1,6 @@
 module Language.Term.Weaken
-  ( weaken,
-    weakenType,
-    weakenTypeBinder,
+  ( weakenType,
     weakenStmt,
-    weakenDecisionTree,
   )
 where
 

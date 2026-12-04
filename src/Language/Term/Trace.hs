@@ -1,8 +1,6 @@
 module Language.Term.Trace
   ( Handle,
-    FrameID (..),
     FrameKind (..),
-    TraceEntry (..),
     Frame (..),
     TracePath (..),
     Snapshot,

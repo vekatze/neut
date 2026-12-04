@@ -6,7 +6,6 @@ module Language.Common.DataInfo
     cellShape,
     cellShapeOf,
     consLayout,
-    consStorages,
     discriminantLoadType,
     discriminantWidth,
     dataArgStorage,

@@ -1,6 +1,5 @@
 module Language.Term.Children
   ( termChildren,
-    decisionTreeTerms,
     globalNames,
   )
 where

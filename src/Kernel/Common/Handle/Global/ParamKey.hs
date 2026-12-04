@@ -4,8 +4,6 @@ module Kernel.Common.Handle.Global.ParamKey
     ExpKey,
     ImpKey,
     DefaultKey,
-    _eqKeys,
-    _showKeys,
     showKeyList,
     Entry (..),
     new,
@@ -52,8 +50,8 @@ data Origin
   | Defined
   deriving (Eq)
 
-_eqKeys :: [Key] -> [Key] -> Bool
-_eqKeys ks1 ks2 =
+eqKeys :: [Key] -> [Key] -> Bool
+eqKeys ks1 ks2 =
   case (ks1, ks2) of
     ([], []) ->
       True
@@ -64,26 +62,26 @@ _eqKeys ks1 ks2 =
     (k1 : rest1, k2 : rest2) ->
       case (isAnonymousName k1, isAnonymousName k2) of
         (True, True) ->
-          _eqKeys rest1 rest2
+          eqKeys rest1 rest2
         (True, False) ->
           False
         (False, True) ->
           False
         (False, False)
           | k1 == k2 ->
-              _eqKeys rest1 rest2
+              eqKeys rest1 rest2
           | otherwise ->
               False
 
-_showKeys :: [Key] -> T.Text
-_showKeys keys =
+showKeys :: [Key] -> T.Text
+showKeys keys =
   case keys of
     [] ->
       "(empty)"
     [k] ->
       showKey k
     k : rest ->
-      showKey k <> ", " <> _showKeys rest
+      showKey k <> ", " <> showKeys rest
 
 showKey :: Key -> T.Text
 showKey k =
@@ -156,23 +154,23 @@ acceptEntry modulePathMap kmap accepted (Entry m funcName origin isConstLike imp
               <> ", but defined as "
               <> T.pack (show $ length impKeys)
               <> "."
-      | not $ _eqKeys defaultKeys defaultKeys' ->
+      | not $ eqKeys defaultKeys defaultKeys' ->
           raiseError m $
             "The default key sequence of `"
               <> funcName'
               <> "` is declared as `"
-              <> _showKeys defaultKeys'
+              <> showKeys defaultKeys'
               <> "`, but defined as `"
-              <> _showKeys defaultKeys
+              <> showKeys defaultKeys
               <> "`."
-      | not $ _eqKeys expKeys expKeys' ->
+      | not $ eqKeys expKeys expKeys' ->
           raiseError m $
             "The explicit key sequence of `"
               <> funcName'
               <> "` is declared as `"
-              <> _showKeys expKeys'
+              <> showKeys expKeys'
               <> "`, but defined as `"
-              <> _showKeys expKeys
+              <> showKeys expKeys
               <> "`."
       | otherwise ->
           return $ Map.insert funcName value accepted

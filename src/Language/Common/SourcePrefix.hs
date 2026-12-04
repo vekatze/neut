@@ -1,9 +1,6 @@
 module Language.Common.SourcePrefix
   ( SourcePrefix,
     canImport,
-    contains,
-    internalOwnerOf,
-    internalPrefixOf,
     isPrefixOf,
   )
 where
