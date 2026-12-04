@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.Trope
+module Kernel.Common.Handle.Global.Trope
   ( Handle,
     TropeMap,
     new,

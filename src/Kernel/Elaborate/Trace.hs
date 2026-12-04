@@ -13,7 +13,7 @@ import Kernel.Common.Handle.Global.Module qualified as GlobalModule
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as ElaborateHandle
+import Kernel.Elaborate.Handle qualified as ElaborateHandle
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites

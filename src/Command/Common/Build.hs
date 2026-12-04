@@ -65,7 +65,7 @@ import Kernel.Common.TargetConfig (TargetConfig)
 import Kernel.Common.TargetConfig qualified as TC
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Elaborate qualified as Elaborate
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
+import Kernel.Elaborate.Handle qualified as Elaborate
 import Kernel.Emit.Emit qualified as Emit
 import Kernel.Lower.Lower qualified as Lower
 import Kernel.Parse.Parse qualified as Parse

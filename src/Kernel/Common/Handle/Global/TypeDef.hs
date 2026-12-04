@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.TypeDef
+module Kernel.Common.Handle.Global.TypeDef
   ( Handle,
     TypeDefInfo (..),
     TypeDefMap,

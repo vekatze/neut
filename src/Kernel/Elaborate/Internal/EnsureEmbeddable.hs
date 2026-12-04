@@ -8,7 +8,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.IntMap qualified as IntMap
 import Data.Set qualified as S
 import Data.Text qualified as T
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as ElaborateHandle
+import Kernel.Elaborate.Handle qualified as ElaborateHandle
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Trace qualified as ElaborateTrace
 import Language.Common.Binder

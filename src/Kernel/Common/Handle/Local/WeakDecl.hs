@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.WeakDecl
+module Kernel.Common.Handle.Local.WeakDecl
   ( Handle,
     new,
     insert,

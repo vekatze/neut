@@ -31,6 +31,7 @@ import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.Const (holeLiteral)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Data qualified as Data
+import Kernel.Common.Handle.Global.Def qualified as Definition
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
@@ -38,6 +39,8 @@ import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Resource qualified as Resource
 import Kernel.Common.Handle.Global.Type qualified as Type
+import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module qualified as Module
@@ -47,16 +50,13 @@ import Kernel.Common.StorageWidth qualified as StorageWidth
 import Kernel.Common.Target hiding (Main)
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
 import Kernel.Common.Trace qualified as Trace
+import Kernel.Elaborate.Handle
 import Kernel.Elaborate.Internal.EnsureAffinity qualified as EnsureAffinity
 import Kernel.Elaborate.Internal.EnsureEmbeddable (ensureEmbeddable)
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
-import Kernel.Elaborate.Internal.Handle.Def qualified as Definition
-import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.LocalLogs qualified as LocalLogs
-import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.Infer qualified as Infer
 import Kernel.Elaborate.Internal.Registration
 import Kernel.Elaborate.Internal.TypeMessage (showTypeInMessage)

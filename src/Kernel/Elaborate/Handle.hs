@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.Elaborate
+module Kernel.Elaborate.Handle
   ( Handle (..),
     ObligationSite (..),
     TypeObligation (..),
@@ -27,6 +27,7 @@ import Kernel.Common.Const (defaultReductionLimit)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Data qualified as Data
+import Kernel.Common.Handle.Global.Def qualified as Definition
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
@@ -34,9 +35,13 @@ import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Global.Trope qualified as Trope
 import Kernel.Common.Handle.Global.Type qualified as Type
+import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.WeakDecl qualified as WeakDecl
 import Kernel.Common.Module (Module (moduleReductionLimit))
 import Kernel.Common.Source
 import Kernel.Common.Trace qualified as Trace
@@ -44,14 +49,9 @@ import Kernel.Elaborate.Inline qualified as Inline
 import Kernel.Elaborate.Inline.Env qualified as InlineEnv
 import Kernel.Elaborate.Inline.Handle qualified as InlineHandle
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
-import Kernel.Elaborate.Internal.Handle.Def qualified as Definition
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.LocalLogs qualified as LocalLogs
-import Kernel.Elaborate.Internal.Handle.Trope qualified as Trope
-import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
-import Kernel.Elaborate.Internal.Handle.WeakDecl qualified as WeakDecl
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.WeakTerm.Fill qualified as Fill
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement

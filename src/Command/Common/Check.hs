@@ -35,7 +35,7 @@ import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Elaborate qualified as Elaborate
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
+import Kernel.Elaborate.Handle qualified as Elaborate
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.WeakTerm.WeakStmt (WeakStmt)

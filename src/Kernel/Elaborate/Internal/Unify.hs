@@ -15,12 +15,12 @@ import Data.List (partition)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Constraint (SuspendedConstraint)
 import Kernel.Elaborate.Constraint qualified as C
+import Kernel.Elaborate.Handle
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
-import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.TypeMessage (describeTypeVars)
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Kernel.Elaborate.TypeHoleSubst qualified as THS

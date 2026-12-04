@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.WeakTypeDef
+module Kernel.Common.Handle.Global.WeakTypeDef
   ( Handle,
     TypeDef (..),
     new,

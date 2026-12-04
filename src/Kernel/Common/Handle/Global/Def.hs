@@ -1,4 +1,4 @@
-module Kernel.Elaborate.Internal.Handle.Def
+module Kernel.Common.Handle.Global.Def
   ( Handle,
     DefInfo (..),
     DefKind (..),

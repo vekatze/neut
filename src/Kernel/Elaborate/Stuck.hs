@@ -10,8 +10,8 @@ module Kernel.Elaborate.Stuck
 where
 
 import Control.Comonad.Cofree
+import Kernel.Common.Handle.Global.WeakTypeDef (TypeDef (..))
 import Kernel.Elaborate.Constraint qualified as C
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef (TypeDef (..))
 import Language.Common.Binder (getBinderIdent)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.HoleID qualified as HID

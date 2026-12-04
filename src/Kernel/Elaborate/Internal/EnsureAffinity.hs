@@ -18,10 +18,10 @@ import Data.Maybe (catMaybes)
 import Data.Set qualified as S
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Common.OptimizableData
 import Kernel.Common.OptimizableData qualified as OD
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Elaborate.Handle qualified as Elaborate
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder

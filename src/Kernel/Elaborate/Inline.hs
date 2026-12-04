@@ -24,14 +24,14 @@ import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
+import Kernel.Common.Handle.Global.Def (DefInfo (..), DefKind (..))
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Elaborate.Inline.ConstantFold qualified as ConstantFold
 import Kernel.Elaborate.Inline.Env qualified as Env
 import Kernel.Elaborate.Inline.Handle
 import Kernel.Elaborate.Inline.Magic qualified as Magic
-import Kernel.Elaborate.Internal.Handle.Def (DefInfo (..), DefKind (..))
-import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL

@@ -9,7 +9,7 @@ import Data.Maybe (catMaybes)
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Module qualified as Module
-import Kernel.Elaborate.Internal.Handle.Elaborate
+import Kernel.Elaborate.Handle
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Language.Common.DefiniteDescription qualified as DD
 import Language.WeakTerm.ToText (MessageNaming, getNamedTypeVars, makeMessageNaming, toTextTypeNamed)
