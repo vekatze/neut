@@ -19,9 +19,7 @@ module Ens.Ens
     merge,
     inject,
     dictFromList,
-    dictFromList',
-    dictFromListVertical,
-    dictFromListVertical',
+    listFromList,
   )
 where
 
@@ -244,16 +242,8 @@ inject ens =
 
 dictFromList :: a -> [(T.Text, Cofree EnsF a)] -> Cofree EnsF a
 dictFromList m xs = do
-  m :< dictFromList' xs
+  m :< Dictionary ((SE.fromList SE.Brace SE.Comma xs) {SE.hasOptionalSeparator = True})
 
-dictFromList' :: [(T.Text, Cofree EnsF a)] -> EnsF (Cofree EnsF a)
-dictFromList' xs = do
-  Dictionary (SE.fromList SE.Brace SE.Comma xs)
-
-dictFromListVertical :: a -> [(T.Text, Cofree EnsF a)] -> Cofree EnsF a
-dictFromListVertical m xs = do
-  m :< dictFromListVertical' xs
-
-dictFromListVertical' :: [(T.Text, Cofree EnsF a)] -> EnsF (Cofree EnsF a)
-dictFromListVertical' xs = do
-  Dictionary ((SE.fromList SE.Brace SE.Comma xs) {SE.hasOptionalSeparator = True})
+listFromList :: a -> [Cofree EnsF a] -> Cofree EnsF a
+listFromList m xs = do
+  m :< List ((SE.fromList SE.Bracket SE.Comma xs) {SE.hasOptionalSeparator = True})

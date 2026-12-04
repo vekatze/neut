@@ -378,8 +378,8 @@ getRuleListInfo key getFieldList ruleList =
     else do
       let ruleEnsList = flip map ruleList $ \rule -> do
             let platformField = (keyPlatform, _m :< E.String (PP.reify (snd (rulePlatformPattern rule))))
-            E.dictFromListVertical _m $ platformField : getFieldList (ruleBody rule)
-      return (key, _m :< E.List (seriesFromList ruleEnsList))
+            E.dictFromList _m $ platformField : getFieldList (ruleBody rule)
+      return (key, E.listFromList _m ruleEnsList)
 
 getAllocatorInfo :: Allocator.Allocator -> (T.Text, E.Ens)
 getAllocatorInfo allocator =
@@ -389,8 +389,8 @@ getClangOptionInfo :: CL.ClangOption -> [(T.Text, E.Ens)]
 getClangOptionInfo clangOption = do
   let compileOption = map (\x -> _m :< E.String x) $ CL.compileOption clangOption
   let linkOption = map (\x -> _m :< E.String x) $ CL.linkOption clangOption
-  [(keyCompileOption, _m :< E.List (seriesFromList compileOption)) | not (null compileOption)]
-    ++ [(keyLinkOption, _m :< E.List (seriesFromList linkOption)) | not (null linkOption)]
+  [(keyCompileOption, E.listFromList _m compileOption) | not (null compileOption)]
+    ++ [(keyLinkOption, E.listFromList _m linkOption) | not (null linkOption)]
 
 getExecuteCommandInfo :: Maybe (Hint, T.Text) -> Maybe (T.Text, E.Ens)
 getExecuteCommandInfo commandOrNone = do
@@ -410,11 +410,11 @@ getTargetInfo someModule = do
         let (_, platformPattern) = Target.targetPlatformPattern summary
         let platformField = (keyPlatform, _m :< E.String (PP.reify platformPattern))
         let platformFields = [platformField | platformPattern /= snd defaultPlatformPattern]
-        E.dictFromListVertical _m $
+        E.dictFromList _m $
           (keyMain, _m :< E.String (SL.getRelPathText (Target.entryPoint summary)))
             : platformFields
             ++ getTargetConfigFieldList (Target.targetConfig summary)
-  (keyTarget, E.dictFromListVertical _m (Map.toList targetDict))
+  (keyTarget, E.dictFromList _m (Map.toList targetDict))
 
 getDependencyInfo :: Module -> Maybe (T.Text, E.Ens)
 getDependencyInfo someModule = do
@@ -423,32 +423,32 @@ getDependencyInfo someModule = do
         let ModuleDigest digest = dependencyDigest dep
         let urlEnsList = map (\(ModuleURL url) -> _m :< E.String url) urlList
         let digestEns = _m :< E.String digest
-        let mirrorEns = _m :< E.List (seriesFromList urlEnsList)
+        let mirrorEns = E.listFromList _m urlEnsList
         let enablePresetEns =
               if dependencyPresetEnabled dep
                 then Just (keyEnablePreset, _m :< E.Bool True)
                 else Nothing
-        E.dictFromListVertical _m $
+        E.dictFromList _m $
           [(keyDigest, digestEns), (keyMirror, mirrorEns)]
             ++ maybeToList enablePresetEns
   let dependency' = Map.mapKeys (\(MA.ModuleAlias key) -> BN.reify key) dependency
   if Map.null dependency'
     then Nothing
-    else return (keyDependency, E.dictFromListVertical _m (Map.toList dependency'))
+    else return (keyDependency, E.dictFromList _m (Map.toList dependency'))
 
 getExtraContentInfo :: Module -> Maybe (T.Text, E.Ens)
 getExtraContentInfo someModule = do
   let extraContentList = map (\(_, x) -> _m :< E.String (ppExtraContent x)) $ moduleExtraContents someModule
   if null extraContentList
     then Nothing
-    else return (keyExtraContent, _m :< E.List (seriesFromList extraContentList))
+    else return (keyExtraContent, E.listFromList _m extraContentList)
 
 getAntecedentInfo :: Module -> Maybe (T.Text, E.Ens)
 getAntecedentInfo someModule = do
   let antecedentList = map (\x -> _m :< E.String (ppAntecedent x)) $ moduleAntecedents someModule
   if null antecedentList
     then Nothing
-    else return (keyAntecedent, _m :< E.List (seriesFromList antecedentList))
+    else return (keyAntecedent, E.listFromList _m antecedentList)
 
 getForeignInfo :: Module -> Maybe (T.Text, E.Ens)
 getForeignInfo someModule =
@@ -456,7 +456,7 @@ getForeignInfo someModule =
 
 getForeignEntryFieldList :: Foreign -> [(T.Text, E.Ens)]
 getForeignEntryFieldList foreignInfo = do
-  let textList xs = _m :< E.List (seriesFromList $ map (\x -> _m :< E.String x) xs)
+  let textList xs = E.listFromList _m $ map (\x -> _m :< E.String x) xs
   let fieldList =
         [ (keyForeignInput, map (ppExtraContent . snd) $ input foreignInfo),
           (keyForeignOutput, map ppExtraContent $ output foreignInfo),
@@ -471,7 +471,7 @@ getPresetMapInfo someModule = do
   if Map.null (modulePresetMap someModule)
     then Nothing
     else do
-      let f bns = _m :< E.List (seriesFromList $ map (\bn -> _m :< E.String (BN.reify bn)) $ sort bns)
+      let f bns = E.listFromList _m $ map (\bn -> _m :< E.String (BN.reify bn)) $ sort bns
       return (keyPreset, E.dictFromList _m (Map.toList (Map.map f (modulePresetMap someModule))))
 
 getReductionLimitInfo :: Module -> Maybe (T.Text, E.Ens)
@@ -555,7 +555,3 @@ getRelPathFromSourceDir someModule path = do
             <> "` is not located in the source directory `"
             <> toFilePath sourceDir
             <> "`"
-
-seriesFromList :: [a] -> SE.Series a
-seriesFromList =
-  SE.fromList SE.Bracket SE.Comma

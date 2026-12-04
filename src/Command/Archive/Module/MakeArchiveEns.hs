@@ -17,8 +17,6 @@ import Language.Common.ModuleDigest (ModuleDigest (..))
 import Language.Common.ModuleDigest qualified as MD
 import Logger.Hint
 import Path
-import SyntaxTree.Series (Series (hasOptionalSeparator))
-import SyntaxTree.Series qualified as SE
 import System.IO
 import Prelude hiding (log)
 
@@ -45,6 +43,6 @@ makeAntecedentEns m antecedentList = do
   E.dictFromList
     m
     [ ( keyAntecedent,
-        m :< E.List ((SE.fromList SE.Bracket SE.Comma antecedentList') {hasOptionalSeparator = True})
+        E.listFromList m antecedentList'
       )
     ]

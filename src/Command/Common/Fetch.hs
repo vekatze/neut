@@ -21,7 +21,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.Maybe
 import Data.Text qualified as T
 import Ens.Ens qualified as E
-import Ens.Ens qualified as SE
 import Ens.Parse qualified as EnsParse
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
@@ -43,8 +42,6 @@ import Logger.Print qualified as Logger
 import Path
 import Path.Archive (extractArchive)
 import Path.IO
-import SyntaxTree.Series (Series (hasOptionalSeparator))
-import SyntaxTree.Series qualified as SE
 import System.Process (CmdSpec (RawCommand))
 
 data Handle = Handle
@@ -253,13 +250,13 @@ addDependencyToModuleFile h alias dep = do
 
 makeDependencyEns :: Hint -> ModuleAlias -> M.Dependency -> E.Ens
 makeDependencyEns m alias dep = do
-  SE.dictFromList
+  E.dictFromList
     m
     [ ( keyDependency,
-        SE.dictFromList
+        E.dictFromList
           m
           [ ( BN.reify $ extract alias,
-              SE.dictFromList m $ makeDependencyFieldList m dep
+              E.dictFromList m $ makeDependencyFieldList m dep
             )
           ]
       )
@@ -274,19 +271,18 @@ updateDependencyInModuleFile h mainModuleFileLoc alias dep = do
 
 makeDependencyEns' :: Hint -> M.Dependency -> E.Ens
 makeDependencyEns' m dep = do
-  SE.dictFromList m $ makeDependencyFieldList m dep
+  E.dictFromList m $ makeDependencyFieldList m dep
 
 makeDependencyFieldList :: Hint -> M.Dependency -> [(T.Text, E.Ens)]
 makeDependencyFieldList m dep = do
   let digest = M.dependencyDigest dep
   let mirrorList = M.dependencyMirrorList dep
-  let mirrorList' = SE.fromList SE.Bracket SE.Comma $ map (\(ModuleURL mirror) -> m :< E.String mirror) mirrorList
   let enablePreset = M.dependencyPresetEnabled dep
   let enablePresetField =
         if enablePreset
           then Just (keyEnablePreset, m :< E.Bool enablePreset)
           else Nothing
   [ (keyDigest, m :< E.String (MD.reify digest)),
-    (keyMirror, m :< E.List (mirrorList' {hasOptionalSeparator = True}))
+    (keyMirror, E.listFromList m $ map (\(ModuleURL mirror) -> m :< E.String mirror) mirrorList)
     ]
     ++ catMaybes [enablePresetField]

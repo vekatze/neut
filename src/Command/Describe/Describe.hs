@@ -39,7 +39,6 @@ import Language.Common.ModuleID qualified as MID
 import Logger.Hint (internalHint)
 import Path
 import Path.FileSystemEncoding (encodeFileSystemPath)
-import SyntaxTree.Series qualified as SE
 import System.IO (hFlush, stdout)
 
 newtype Handle = Handle
@@ -82,7 +81,7 @@ writeDescription h unravelHandle target moduleList = do
           ("input", list $ map string inputList),
           ("foreign", list foreignList)
         ]
-  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.toText $ E.inject $ E.dictFromListVertical internalHint fieldList
+  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.toText $ E.inject $ E.dictFromList internalHint fieldList
   liftIO $ hFlush stdout
 
 describeForeign :: Handle -> MainTarget -> M.Module -> App E.Ens
@@ -99,7 +98,7 @@ describeForeign h target someModule = do
           _ ->
             []
   return $
-    E.dictFromListVertical internalHint $
+    E.dictFromList internalHint $
       digestField
         ++ [ ("directory", string directory),
              ("output", list $ map string outputList),
@@ -120,7 +119,7 @@ string t =
 
 list :: [E.Ens] -> E.Ens
 list xs =
-  internalHint :< E.List ((SE.fromList SE.Bracket SE.Comma xs) {SE.hasOptionalSeparator = True})
+  E.listFromList internalHint xs
 
 toUtf8Text :: FilePath -> App T.Text
 toUtf8Text path = do

@@ -82,7 +82,6 @@ import Path.IO
 import Path.Read (readTextFromPath)
 import Path.Write (placeAtomically, writeText)
 import ProgressIndicator.ShowProgress qualified as Indicator
-import SyntaxTree.Series qualified as SE
 import System.Console.ANSI
 import System.Process (CmdSpec (RawCommand, ShellCommand))
 import UnliftIO.Async
@@ -508,10 +507,10 @@ showExpandedClangOption target = do
         _ ->
           []
   let toEnsString option = internalHint :< E.String option
-  let toEnsList optionList = internalHint :< E.List (SE.fromList SE.Bracket SE.Comma (map toEnsString optionList))
+  let toEnsList optionList = E.listFromList internalHint (map toEnsString optionList)
   E.toText $
     E.inject $
-      E.dictFromListVertical internalHint $
+      E.dictFromList internalHint $
         [ (M.keyCompileOption, toEnsList compileOption'),
           (M.keyLinkOption, toEnsList linkOption')
         ]
