@@ -73,7 +73,7 @@ import Data.Text qualified as T
 import Data.Version qualified as V
 import Ens.Ens qualified as E
 import Kernel.Common.Const (aliasRelDir, buildRelDir, dependencyRelDir)
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL (ModuleURL)
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule

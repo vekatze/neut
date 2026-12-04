@@ -25,7 +25,7 @@ import Kernel.Common.Const
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.Module
 import Kernel.Common.Module.FromPath qualified as ModuleReflect
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.Source qualified as Source
 import Language.Common.ModuleDigest
 import Language.Common.ModuleDigest qualified as MD
@@ -93,12 +93,12 @@ getModuleDirByID h mHint moduleID = do
           liftIO $ atomicModifyIORef' (_moduleDirMapRef h) (\mp -> (Map.insert moduleID moduleDir mp, ()))
           return moduleDir
 
-getCoreModuleURL :: App ModuleURL
+getCoreModuleURL :: App MU.ModuleURL
 getCoreModuleURL = do
   mCoreModuleURL <- liftIO $ lookupEnv envVarCoreModuleURL
   case mCoreModuleURL of
     Just coreModuleURL ->
-      return $ ModuleURL $ T.pack coreModuleURL
+      either raiseError' return $ MU.fromText $ T.pack coreModuleURL
     Nothing ->
       raiseError' $ "The URL of the core module is not specified; set it via " <> T.pack envVarCoreModuleURL
 

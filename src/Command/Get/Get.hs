@@ -6,6 +6,7 @@ module Command.Get.Get
 where
 
 import App.App (App)
+import App.Run (raiseError')
 import Command.Common.Check qualified as Check
 import Command.Common.Clean qualified as Clean
 import Command.Common.Fetch qualified as Fetch
@@ -14,7 +15,7 @@ import Control.Monad
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Module qualified as M
-import Kernel.Common.ModuleURL (ModuleURL (ModuleURL))
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.ProcessContext (ProcessContext)
 import Prelude hiding (log)
 
@@ -40,7 +41,8 @@ new globalHandle = do
 get :: Handle -> Config -> App ()
 get h cfg = do
   M.ensureNotInDependencyDir (Env.getMainModule (envHandle h))
+  url <- either raiseError' return $ MU.fromText $ moduleURLText cfg
   Clean.clean (cleanHandle h)
-  Fetch.insertDependency (fetchHandle h) (moduleAliasText cfg) (ModuleURL $ moduleURLText cfg)
+  Fetch.insertDependency (fetchHandle h) (moduleAliasText cfg) url
   h' <- Global.new (processContext h) Nothing Nothing
   void $ Check.checkAllOrFail (Check.new h') Nothing

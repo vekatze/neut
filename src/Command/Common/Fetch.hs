@@ -30,7 +30,8 @@ import Kernel.Common.LocalArchive qualified as LocalArchive
 import Kernel.Common.Module (keyDependency, keyDigest, keyEnablePreset, keyMirror, moduleLocation)
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.FromPath qualified as FromPath
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL (ModuleURL)
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.RunProcess qualified as RunProcess
 import Language.Common.BaseName qualified as BN
 import Language.Common.ModuleAlias
@@ -209,10 +210,11 @@ download h tempFilePath ma@(ModuleAlias alias) mirrorList = do
   case mirrorList of
     [] ->
       raiseError' $ "Could not obtain the module `" <> BN.reify alias <> "`."
-    ModuleURL mirror : rest -> do
+    mirrorURL : rest -> do
+      let mirror = MU.toText mirrorURL
       let curlOptions =
             Platform.getCurlOptions (platformHandle h)
-              ++ ["-f", "-s", "-S", "-L", "-o", toFilePath tempFilePath, T.unpack mirror]
+              ++ ["--proto", "=https", "--proto-redir", "=https", "-f", "-s", "-S", "-L", "-o", toFilePath tempFilePath, "--url", T.unpack mirror]
       let spec =
             RunProcess.Spec
               { cmdspec = RawCommand (Platform.getCurl (platformHandle h)) curlOptions,
@@ -283,6 +285,6 @@ makeDependencyFieldList m dep = do
           then Just (keyEnablePreset, m :< E.Bool enablePreset)
           else Nothing
   [ (keyDigest, m :< E.String (MD.reify digest)),
-    (keyMirror, E.listFromList m $ map (\(ModuleURL mirror) -> m :< E.String mirror) mirrorList)
+    (keyMirror, E.listFromList m $ map (\mirror -> m :< E.String (MU.toText mirror)) mirrorList)
     ]
     ++ catMaybes [enablePresetField]

@@ -21,7 +21,7 @@ import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.ClangOption qualified as CL
 import Kernel.Common.Const (archiveRelDir, cacheRelDir, sourceRelDir)
 import Kernel.Common.Module
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule
 import Kernel.Common.Target (TargetDefinition (..))
@@ -218,10 +218,9 @@ interpretDependencyDict (m, dep) = do
   items <- forM dep $ \(k, ens) -> do
     k' <- interpretModuleAlias m k
     (_, urlEnsSeries) <- liftEither $ E.access keyMirror ens >>= E.toList
-    urlList <- liftEither $ mapM (E.toString >=> return . snd) $ SE.extract urlEnsSeries
+    mirrorList <- mapM interpretModuleURL $ SE.extract urlEnsSeries
     (_, digest) <- liftEither $ E.access keyDigest ens >>= E.toString
     (_, enablePreset) <- liftEither $ E.access' keyEnablePreset (E.Bool False) ens >>= E.toBool
-    let mirrorList = map ModuleURL urlList
     let digest' = ModuleDigest digest
     return
       ( k',
@@ -234,6 +233,11 @@ interpretDependencyDict (m, dep) = do
   let itemList = SE.extract items
   ensureNoDependencyAliasCollision m itemList
   return $ Map.fromList itemList
+
+interpretModuleURL :: E.Ens -> App MU.ModuleURL
+interpretModuleURL ens = do
+  (m, urlText) <- liftEither $ E.toString ens
+  either (raiseError m) return $ MU.fromText urlText
 
 interpretModuleAlias :: H.Hint -> T.Text -> App ModuleAlias
 interpretModuleAlias m rawAlias = do
