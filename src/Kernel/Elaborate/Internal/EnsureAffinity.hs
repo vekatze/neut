@@ -509,7 +509,7 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
           dataConsParamsList <-
             if S.member dataName dataNameSet
               then return []
-              else getConsParamTypes h m dataName dataArgs
+              else instantiateConsParamsList h m dataName dataArgs
           constraintsFromDataConsArgs <- fmap concat $ forM dataConsParamsList $ \dataConsParams -> do
             fmap concat $ forM dataConsParams $ \(_, _, _, consParamType) -> do
               simplifyAffine h dataNameSet' (consParamType, orig)
@@ -546,13 +546,13 @@ substConsParams h sub consParams =
     t' <- liftIO $ Subst.substType (Elaborate.substHandle (elaborateHandle h)) sub t
     return (m, k, x, t')
 
-getConsParamTypes ::
+instantiateConsParamsList ::
   Handle ->
   Hint ->
   DD.DefiniteDescription ->
   [WT.WeakType] ->
   App [[BinderF WT.WeakType]]
-getConsParamTypes h m dataName dataArgs = do
+instantiateConsParamsList h m dataName dataArgs = do
   DI.DataInfo {DI.dataParams = dataParams, DI.consInfoList = consInfoList} <-
     Data.lookupWeakOrCritical (Elaborate.dataHandle (elaborateHandle h)) m dataName
   if length dataParams == length dataArgs
@@ -561,7 +561,7 @@ getConsParamTypes h m dataName dataArgs = do
       mapM (substConsParams h sub . DI.consParams) consInfoList
     else
       raiseCritical m $
-        "Could not specialize constructor metadata for `" <> DD.reify dataName <> "` due to arity mismatch"
+        "Could not instantiate the constructors of `" <> DD.reify dataName <> "` due to arity mismatch"
 
 lookupOptimizableData :: Handle -> DD.DefiniteDescription -> IO (Maybe OptimizableData)
 lookupOptimizableData h dd = do

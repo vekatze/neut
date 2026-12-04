@@ -1,7 +1,7 @@
 module Kernel.Elaborate.Internal.TypeUtil
   ( inlineType,
     lookupDataInfoFullOrError,
-    getConsParamTypes,
+    instantiateConsInfoList,
     reduceWeakType,
   )
 where
@@ -45,13 +45,13 @@ lookupDataInfoFullOrError h m dataName = do
           <> ModulePath.renderDD (modulePathMap h) dataName
           <> "`"
 
-getConsParamTypes ::
+instantiateConsInfoList ::
   Handle ->
   Hint ->
   DD.DefiniteDescription ->
   [TM.Type] ->
   App [DI.ConsInfo (BinderF TM.Type)]
-getConsParamTypes h m dataName dataArgs = do
+instantiateConsInfoList h m dataName dataArgs = do
   dataInfo <- lookupDataInfoFullOrError h m dataName
   let dataParams = DI.dataParams dataInfo
   if length dataParams == length dataArgs
@@ -64,7 +64,7 @@ getConsParamTypes h m dataName dataArgs = do
         return consInfo {DI.consImpParams = consImpParams', DI.consParams = consParams'}
     else
       raiseCritical m $
-        "Could not specialize constructor metadata for `" <> DD.reify dataName <> "` due to arity mismatch"
+        "Could not instantiate the constructors of `" <> DD.reify dataName <> "` due to arity mismatch"
 
 substConsParams :: Handle -> TmSubst.TypeSubst -> [BinderF TM.Type] -> IO [BinderF TM.Type]
 substConsParams h sub consParams =

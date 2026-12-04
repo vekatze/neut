@@ -136,7 +136,7 @@ stuckTypeOf h m visited ty0 = do
           | S.member dataName visited ->
               return Nothing
           | otherwise -> do
-              consInfoList <- TypeUtil.getConsParamTypes h m dataName dataArgs
+              consInfoList <- TypeUtil.instantiateConsInfoList h m dataName dataArgs
               consParamTypes <- liftIO $ concat <$> mapM (fieldTypesOfValue h) consInfoList
               stuckTypeOfList h m (S.insert dataName visited) consParamTypes
     _ ->

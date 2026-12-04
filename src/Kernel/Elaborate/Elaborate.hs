@@ -595,7 +595,7 @@ checkActualityType h dataNameSet m t = do
           | S.member dataName dataNameSet ->
               return $ Right ()
           | otherwise -> do
-              consInfoList <- TypeUtil.getConsParamTypes h m dataName dataArgs
+              consInfoList <- TypeUtil.instantiateConsInfoList h m dataName dataArgs
               forM_ (concatMap DI.consImpParams consInfoList) $ \(_, k, x, _) ->
                 declareTypeAttrs h k x
               let consParamTypes = map (\(_, _, _, consParamType) -> consParamType) $ concatMap DI.consParams consInfoList
