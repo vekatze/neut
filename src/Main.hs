@@ -27,6 +27,7 @@ import Control.Monad.IO.Class (MonadIO (liftIO))
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.ProcessContext (ProcessContext (..))
 import Logger.CreateHandle qualified as Logger
 import System.Exit (ExitCode (ExitFailure))
 import System.IO
@@ -42,12 +43,13 @@ main = do
   loggerHandle <- Logger.createHandle consoleHandle
   run loggerHandle $ do
     localArchiveMap <- maybe (return LocalArchive.empty) LocalArchive.load (Shared.localArchivesPath sharedConfig)
+    let processContext = ProcessContext {consoleHandle, loggerHandle, reuseHandle = Reuse.disabled, localArchiveMap}
     case subcommand of
       C.External cmd -> do
         case cmd of
           C.Create cfg -> do
             let saveModuleHandle = SaveModule.new loggerHandle
-            createHandle <- Create.new consoleHandle loggerHandle saveModuleHandle localArchiveMap
+            createHandle <- Create.new processContext saveModuleHandle
             Create.create createHandle cfg
           C.LSP -> do
             LSP.lsp consoleHandle loggerHandle localArchiveMap
@@ -64,7 +66,7 @@ main = do
                   Just $ DescribeConfig.targetName cfg
                 _ ->
                   Nothing
-        h <- Global.new consoleHandle loggerHandle localArchiveMap Reuse.disabled Nothing buildTargetName
+        h <- Global.new processContext Nothing buildTargetName
         case cmd of
           C.Build cfg -> do
             Build.build (Build.new h) cfg

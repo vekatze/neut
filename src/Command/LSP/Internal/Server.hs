@@ -33,6 +33,7 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.ProcessContext (ProcessContext (..))
 import Language.LSP.Logging
 import Language.LSP.Protocol.Lens qualified as J
 import Language.LSP.Protocol.Message
@@ -54,11 +55,8 @@ lsp consoleHandle loggerHandle localArchiveMap = do
         Util.LspState
           { Util.documentStateStore = documentStateStore,
             Util.diagnosticStore = diagnosticStore,
-            Util.consoleHandle = consoleHandle,
-            Util.loggerHandle = loggerHandle,
-            Util.localArchiveMap = localArchiveMap,
-            Util.lintWorker = lintWorker,
-            Util.reuseHandle = reuseHandle
+            Util.processContext = ProcessContext {consoleHandle, loggerHandle, reuseHandle, localArchiveMap},
+            Util.lintWorker = lintWorker
           }
   runQuietServer $
     ServerDefinition
@@ -98,13 +96,7 @@ withGlobalHandle :: LspState -> Lsp () () -> (Global.Handle -> Lsp () ()) -> Lsp
 withGlobalHandle lspState defaultAction cont = do
   vOrErr <-
     liftIO $
-      Global.newOrError
-        (Util.consoleHandle lspState)
-        (Util.loggerHandle lspState)
-        (Util.localArchiveMap lspState)
-        (Util.reuseHandle lspState)
-        Nothing
-        Nothing
+      Global.newOrError (Util.processContext lspState) Nothing Nothing
   case vOrErr of
     Left (E.MakeError errors) -> do
       report lspState errors

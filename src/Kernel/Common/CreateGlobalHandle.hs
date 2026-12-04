@@ -2,6 +2,7 @@ module Kernel.Common.CreateGlobalHandle
   ( Handle (..),
     new,
     newOrError,
+    getProcessContext,
   )
 where
 
@@ -40,6 +41,7 @@ import Kernel.Common.LocalArchive qualified as LocalArchive
 import Kernel.Common.Module qualified as M
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule (PlatformRule (..))
+import Kernel.Common.ProcessContext (ProcessContext (..))
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig (TargetConfig)
 import Language.Common.ModuleID qualified as MID
@@ -80,29 +82,13 @@ data Handle = Handle
     localArchiveMap :: LocalArchive.LocalArchiveMap
   }
 
-new ::
-  Console.Handle ->
-  Logger.Handle ->
-  LocalArchive.LocalArchiveMap ->
-  Reuse.Handle ->
-  Maybe (Path Abs File) ->
-  Maybe M.TargetName ->
-  App Handle
-new consoleHandle loggerHandle localArchiveMap reuseHandle moduleFilePathOrNone targetNameOrNone = do
-  handleOrError <-
-    liftIO $
-      newOrError consoleHandle loggerHandle localArchiveMap reuseHandle moduleFilePathOrNone targetNameOrNone
+new :: ProcessContext -> Maybe (Path Abs File) -> Maybe M.TargetName -> App Handle
+new context moduleFilePathOrNone targetNameOrNone = do
+  handleOrError <- liftIO $ newOrError context moduleFilePathOrNone targetNameOrNone
   liftEither handleOrError
 
-newOrError ::
-  Console.Handle ->
-  Logger.Handle ->
-  LocalArchive.LocalArchiveMap ->
-  Reuse.Handle ->
-  Maybe (Path Abs File) ->
-  Maybe M.TargetName ->
-  IO (Either E.Error Handle)
-newOrError consoleHandle loggerHandle localArchiveMap reuseHandle moduleFilePathOrNone targetNameOrNone = do
+newOrError :: ProcessContext -> Maybe (Path Abs File) -> Maybe M.TargetName -> IO (Either E.Error Handle)
+newOrError ProcessContext {..} moduleFilePathOrNone targetNameOrNone = do
   envHandleOrError <- Env.new reuseHandle moduleFilePathOrNone
   runApp $ do
     envHandle <- liftEither envHandleOrError
@@ -113,6 +99,10 @@ newOrError consoleHandle loggerHandle localArchiveMap reuseHandle moduleFilePath
     platformHandle <- Platform.new loggerHandle host platformPattern
     liftIO $
       newHandle consoleHandle loggerHandle envHandle platformHandle (ruleBody zenRule) localArchiveMap reuseHandle
+
+getProcessContext :: Handle -> ProcessContext
+getProcessContext Handle {..} =
+  ProcessContext {..}
 
 newHandle ::
   Console.Handle ->

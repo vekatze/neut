@@ -20,7 +20,6 @@ import Command.LSP.Internal.DocumentState qualified as DocumentState
 import Command.LSP.Internal.DocumentStateStore (DocumentStateStore)
 import Command.LSP.Internal.DocumentStateStore qualified as DocumentStateStore
 import Command.LSP.Internal.LintWorker qualified as LintWorker
-import Console.Handle qualified as Console
 import Control.Lens hiding (Iso, List)
 import Control.Monad
 import Control.Monad.IO.Class
@@ -34,13 +33,11 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
-import Kernel.Common.Handle.Global.Reuse qualified as Reuse
-import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.ProcessContext (ProcessContext)
 import Language.LSP.Diagnostics (partitionBySource)
 import Language.LSP.Protocol.Lens qualified as J
 import Language.LSP.Protocol.Types
 import Language.LSP.Server
-import Logger.Handle qualified as Logger
 import Logger.Hint
 import Logger.Log
 import Logger.Log qualified as L
@@ -52,11 +49,8 @@ type Lsp config =
 data LspState = LspState
   { documentStateStore :: DocumentStateStore,
     diagnosticStore :: DiagnosticStore,
-    consoleHandle :: Console.Handle,
-    loggerHandle :: Logger.Handle,
-    localArchiveMap :: LocalArchive.LocalArchiveMap,
-    lintWorker :: LintWorker.Handle,
-    reuseHandle :: Reuse.Handle
+    processContext :: ProcessContext,
+    lintWorker :: LintWorker.Handle
   }
 
 run :: LspState -> Global.Handle -> App a -> Lsp b (Maybe a)
