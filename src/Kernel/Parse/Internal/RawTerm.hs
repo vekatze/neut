@@ -378,7 +378,8 @@ rawTypePi h = do
   m <- getCurrentHint
   impParams <- parseImplicitParams h
   expParams <- seriesParen $ binderOrType h SourceAdmissible
-  defaultParams <- parseDefaultTypeParams h
+  (valuelessDefaultParams, cDefault) <- parseValuelessDefaultParams h
+  let defaultParams = (fmap fst valuelessDefaultParams, cDefault)
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract (fst expParams) ++ SE.extract (fst defaultParams)
   (isDestinationPassing, cArrow) <- parseCodArrow ArrowObject
   let piKind = if isDestinationPassing then RT.PiDestinationPassing else RT.PiNormal
@@ -681,9 +682,9 @@ parseDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawDef a, C)
 parseDef arrowMode h =
   parseDefWith arrowMode (parseImplicitParams h) (parseDefaultParams h) h
 
-parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalDef a, C)
+parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawTropeEntryDef a, C)
 parseTropeEntryDef arrowMode h =
-  parseDefWith arrowMode (return RT.emptyImpParams) (parseDefaultParamBinders h) h
+  parseDefWith arrowMode (return RT.emptyImpParams) (parseValuelessDefaultParams h) h
 
 parseDefWith ::
   ArrowMode ->
@@ -731,12 +732,7 @@ parseGeist h =
 
 parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
 parseNominalGeist arrowMode h =
-  parseGeistWith arrowMode (parseImplicitParams h) (parseDefaultParamBinders h) h
-
-parseDefaultParamBinders :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
-parseDefaultParamBinders h = do
-  (binders, c) <- parseDefaultTypeParams h
-  return (fmap (,()) binders, c)
+  parseGeistWith arrowMode (parseImplicitParams h) (parseValuelessDefaultParams h) h
 
 parseGeistWith ::
   ArrowMode ->
@@ -864,12 +860,12 @@ parseDefaultParams h =
       return RT.emptyDefaultParams
     ]
 
-parseDefaultTypeParams :: Handle -> Parser (SE.Series (RawBinder RT.RawType), C)
-parseDefaultTypeParams h =
+parseValuelessDefaultParams :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
+parseValuelessDefaultParams h =
   choice
     [ do
         (s, c) <- seriesBracket $ preBinder h SourceInadmissible
-        return (s, c),
+        return (fmap (,()) s, c),
       return RT.emptyDefaultParams
     ]
 

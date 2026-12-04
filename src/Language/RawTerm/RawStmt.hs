@@ -62,7 +62,7 @@ type RawTropeTarget =
   (N.Name, (SE.Series RT.RawType, C))
 
 type RawTropeEntry =
-  RT.RawNominalDef RawTropeTarget
+  RT.RawTropeEntryDef RawTropeTarget
 
 type RawStmtKindTerm a =
   SK.StmtKindTermF a (RawBinder RT.RawType) ()

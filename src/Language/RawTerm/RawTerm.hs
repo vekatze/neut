@@ -24,7 +24,7 @@ module Language.RawTerm.RawTerm
     getGeistKeys,
     RawDefF (..),
     RawDef,
-    RawNominalDef,
+    RawTropeEntryDef,
     RawTypeDef (..),
     RawImpVar,
     VarArg,
@@ -246,7 +246,7 @@ data RawDefF v a = RawDef
 type RawDef =
   RawDefF RawTerm
 
-type RawNominalDef =
+type RawTropeEntryDef =
   RawDefF ()
 
 instance Functor (RawDefF v) where
