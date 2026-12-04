@@ -48,10 +48,12 @@ clean h = do
 
 removeUnusedDependencies :: M.MainModule -> [M.Module] -> App ()
 removeUnusedDependencies mainModule usedModuleList = do
-  case M.getOwnedDependencyDir (M.extractModule mainModule) of
-    Nothing ->
+  let someModule = M.extractModule mainModule
+  case M.moduleID someModule of
+    MID.Library _ ->
       return ()
-    Just dependencyDir -> do
+    _ -> do
+      let dependencyDir = M.getDependencyDir someModule
       dependencyDirExists <- doesDirExist dependencyDir
       when dependencyDirExists $ do
         let usedModuleIDSet = HashSet.fromList $ map M.moduleID usedModuleList

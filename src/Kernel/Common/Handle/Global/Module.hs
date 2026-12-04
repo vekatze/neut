@@ -87,7 +87,8 @@ getModuleDirByID h mHint moduleID = do
         Just moduleDir ->
           return moduleDir
         Nothing -> do
-          dependencyDir <- getDependencyDirPath mainModule
+          let dependencyDir = getDependencyDir mainModule
+          ensureDir dependencyDir
           moduleDir <- resolveDir dependencyDir $ T.unpack digest
           liftIO $ atomicModifyIORef' (_moduleDirMapRef h) (\mp -> (Map.insert moduleID moduleDir mp, ()))
           return moduleDir
@@ -161,15 +162,3 @@ getAllSourceInModule :: Module -> App [Source.Source]
 getAllSourceInModule someModule = do
   sourcePathList <- getAllSourcePathInModule someModule
   mapM (sourceFromPath someModule) sourcePathList
-
-getDependencyDirPath :: Module -> App (Path Abs Dir)
-getDependencyDirPath someModule = do
-  case getOwnedDependencyDir someModule of
-    Just dependencyDir ->
-      returnDirectory dependencyDir
-    Nothing ->
-      returnDirectory $ parent $ getModuleRootDir someModule
-
-returnDirectory :: Path Abs Dir -> App (Path Abs Dir)
-returnDirectory path =
-  ensureDir path >> return path

@@ -45,7 +45,7 @@ module Kernel.Common.Module
     getArchiveDir,
     getCacheDir,
     getBaseBuildDir,
-    getOwnedDependencyDir,
+    getDependencyDir,
     getAliasDir,
     getAliasListWithEnabledPresets,
     getDigestMap,
@@ -318,13 +318,13 @@ getBaseBuildDir platform someModule = do
   versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
   return $ getCacheDir someModule </> buildRelDir </> platformPrefix </> versionDir
 
-getOwnedDependencyDir :: Module -> Maybe (Path Abs Dir)
-getOwnedDependencyDir someModule = do
+getDependencyDir :: Module -> Path Abs Dir
+getDependencyDir someModule = do
   case moduleID someModule of
     MID.Library _ ->
-      Nothing
+      parent $ getModuleRootDir someModule
     _ ->
-      Just $ getCacheDir someModule </> dependencyRelDir
+      getCacheDir someModule </> dependencyRelDir
 
 getAliasDir :: Module -> Path Abs Dir
 getAliasDir someModule =
