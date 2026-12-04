@@ -11,9 +11,9 @@ where
 
 import App.App (App)
 import App.Error qualified as E
-import App.Run (forP, raiseErrors, runApp)
+import App.Run (raiseErrors, runApp)
 import Command.Common.Dependency qualified as Dependency
-import Command.Common.ExposedName qualified as ExposedName
+import Command.Common.Frontend qualified as Frontend
 import Control.Concurrent (getNumCapabilities)
 import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
@@ -27,20 +27,15 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
-import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Module (extractModule)
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.GetModule qualified as GetModule
 import Kernel.Common.Source (Source (sourceFilePath))
-import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Elaborate qualified as Elaborate
 import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
-import Kernel.Load.Load qualified as Load
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
-import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.WeakTerm.WeakStmt (WeakStmt)
@@ -105,62 +100,32 @@ _check :: Handle -> Target -> Maybe MainTarget -> M.Module -> IO [Log]
 _check h target mainTarget someModule = do
   collectLogs (Global.globalRemarkHandle (globalHandle h)) $ do
     startTime <- liftIO getCurrentTime
-    let loadHandle = Load.new (globalHandle h)
-    unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-    dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle someModule target
-    forM_ mainTarget $ Unravel.checkTargetCapabilities unravelHandle someModule
-    sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
-    traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
-    contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target dependenceSeq
-    cacheOrProgList <- Parse.parse (globalHandle h) contentSeq
-    cacheOrStmtList <- forP cacheOrProgList $ \(gensymHandle, localHandle, (source, cacheOrProg)) -> do
-      liftIO $
-        Logger.report (Global.loggerHandle (globalHandle h)) $
-          "Interpreting: " <> T.pack (toFilePath $ Source.sourceFilePath source)
-      interpretHandle <-
-        liftIO $ Interpret.new gensymHandle (globalHandle h) localHandle (Source.sourceModule source)
-      item <- Interpret.interpret interpretHandle target source cacheOrProg
-      return (gensymHandle, localHandle, (source, item))
+    unraveled <- Frontend.unravel (globalHandle h) someModule target
+    forM_ mainTarget $ Unravel.checkTargetCapabilities (Frontend.unravelHandle unraveled) someModule
+    contentSeq <- Frontend.load (globalHandle h) target unraveled
+    interpretedList <- Frontend.interpret (globalHandle h) target contentSeq
     numCapabilities <- liftIO getNumCapabilities
-    errors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath cacheOrStmtList $ \(gensymHandle, localHandle, (source, cacheOrContent)) -> do
-      void $ checkSource h startTime gensymHandle traceConfig localHandle target source cacheOrContent
-    modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle (globalHandle h)
-    raiseErrors $ errors ++ ExposedName.findConflicts modulePathMap cacheOrStmtList
-    liftIO $
-      UnusedTopLevelName.registerRemarks
-        (Global.modulePathHandle $ globalHandle h)
-        (Global.globalRemarkHandle $ globalHandle h)
-        (Global.unusedTopLevelNameHandle $ globalHandle h)
+    errors <- liftIO $ Dependency.run numCapabilities (Frontend.sourceDependencyMap unraveled) Parse.getSourcePath interpretedList $ \(gensymHandle, localHandle, (source, cacheOrContent)) -> do
+      void $ checkSource h startTime gensymHandle (Frontend.traceConfig unraveled) localHandle target source cacheOrContent
+    Frontend.finish (globalHandle h) target interpretedList errors
 
 _check' :: Handle -> Target -> M.Module -> App (Maybe Elaborate.Handle)
 _check' h target someModule = do
   startTime <- liftIO getCurrentTime
-  unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-  let loadHandle = Load.new (globalHandle h)
-  dependenceSeq <- Unravel.resultSourceList <$> Unravel.unravel unravelHandle someModule target
-  sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
-  traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
-  contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target dependenceSeq
-  cacheOrProgList <- Parse.parse (globalHandle h) contentSeq
-  cacheOrStmtList <- forP cacheOrProgList $ \(gensymHandle, localHandle, (source, cacheOrProg)) -> do
-    liftIO $
-      Logger.report (Global.loggerHandle (globalHandle h)) $
-        "Interpreting: " <> T.pack (toFilePath $ Source.sourceFilePath source)
-    interpretHandle <-
-      liftIO $ Interpret.new gensymHandle (globalHandle h) localHandle (Source.sourceModule source)
-    item <- Interpret.interpret interpretHandle target source cacheOrProg
-    return (gensymHandle, localHandle, (source, item))
-  case unsnoc cacheOrStmtList of
+  unraveled <- Frontend.unravel (globalHandle h) someModule target
+  contentSeq <- Frontend.load (globalHandle h) target unraveled
+  interpretedList <- Frontend.interpret (globalHandle h) target contentSeq
+  let traceConfig = Frontend.traceConfig unraveled
+  case unsnoc interpretedList of
     Nothing ->
       return Nothing
     Just (deps, (rootGensymHandle, rootLocalHandle, (rootSource, rootCacheOrContent))) -> do
       numCapabilities <- liftIO getNumCapabilities
-      errors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath deps $ \(gensymHandle, localHandle, (source, cacheOrContent)) -> do
+      errors <- liftIO $ Dependency.run numCapabilities (Frontend.sourceDependencyMap unraveled) Parse.getSourcePath deps $ \(gensymHandle, localHandle, (source, cacheOrContent)) -> do
         void $ checkSource h startTime gensymHandle traceConfig localHandle target source cacheOrContent
       raiseErrors errors
       rootElaborateHandle <- checkSource h startTime rootGensymHandle traceConfig rootLocalHandle target rootSource rootCacheOrContent
-      modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle (globalHandle h)
-      raiseErrors $ ExposedName.findConflicts modulePathMap cacheOrStmtList
+      Frontend.finish (globalHandle h) target interpretedList []
       return $ Just rootElaborateHandle
 
 checkSource ::

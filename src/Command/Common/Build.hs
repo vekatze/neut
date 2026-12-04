@@ -17,8 +17,8 @@ import Command.Common.Build.Generate qualified as Gen
 import Command.Common.Build.Install qualified as Install
 import Command.Common.Build.Link qualified as Link
 import Command.Common.Dependency qualified as Dependency
-import Command.Common.ExposedName qualified as ExposedName
 import Command.Common.Fetch qualified as Fetch
+import Command.Common.Frontend qualified as Frontend
 import Control.Comonad.Cofree
 import Control.Concurrent (getNumCapabilities)
 import Control.Exception (mask_)
@@ -67,10 +67,7 @@ import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Elaborate qualified as Elaborate
 import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
 import Kernel.Emit.Emit qualified as Emit
-import Kernel.Load.Load qualified as Load
 import Kernel.Lower.Lower qualified as Lower
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
-import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.Common.ModuleID qualified as MID
@@ -150,25 +147,21 @@ buildTarget h (M.MainModule mainModule) target = do
       <> ", execute="
       <> T.pack (show $ _shouldExecute h)
   startTime <- liftIO getCurrentTime
-  unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-  Unravel.Result {..} <- Unravel.unravel unravelHandle mainModule target'
-  let dependenceSeq = resultSourceList
-  let liveSeq = filter (flip S.member resultLiveSourceSet . sourceFilePath) dependenceSeq
-  sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
-  traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
-  moduleList <- Unravel.getModuleList unravelHandle liveSeq
+  unraveled <- Frontend.unravel (globalHandle h) mainModule target'
+  let Unravel.Result {..} = Frontend.unravelResult unraveled
+  let liveSeq = filter (flip S.member resultLiveSourceSet . sourceFilePath) resultSourceList
+  moduleList <- Unravel.getModuleList (Frontend.unravelHandle unraveled) liveSeq
   let getForeign = Platform.getForeign (Global.platformHandle (globalHandle h))
   let moduleForeignList = [(m, getForeign m) | m <- moduleList]
   didPerformForeignCompilation <- compileForeign h target' startTime moduleForeignList
-  let loadHandle = Load.new (globalHandle h)
-  contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target' dependenceSeq
+  contentSeq <- Frontend.load (globalHandle h) target' unraveled
   withSystemTempDir "neut-object" $ \stagingDir -> do
     compile
       h
-      traceConfig
+      (Frontend.traceConfig unraveled)
       target'
       (_outputKindList h)
-      sourceDependencyMap
+      (Frontend.sourceDependencyMap unraveled)
       resultLiveSourceSet
       contentSeq
       stagingDir
@@ -227,15 +220,10 @@ compile h traceConfig target outputKindList sourceDependencyMap liveSourceSet co
   let workingTitle = getWorkingTitle numOfItems
   let completedTitle = getCompletedTitle numOfItems
   Indicator.with consoleHandle loggerHandle (Just numOfItems) workingTitle completedTitle color $ \hp -> do
-    cacheOrProgList <- Parse.parse (globalHandle h) contentSeq
-    cacheOrStmtList <- forP cacheOrProgList $ \(gensymHandle, localHandle, (source, cacheOrProg)) -> do
-      reportDebug h $ "Interpreting: " <> T.pack (toFilePath $ sourceFilePath source)
-      interpretHandle <- liftIO $ Interpret.new gensymHandle (globalHandle h) localHandle (sourceModule source)
-      item <- Interpret.interpret interpretHandle target source cacheOrProg
-      return (gensymHandle, localHandle, (source, item))
+    interpretedList <- Frontend.interpret (globalHandle h) target contentSeq
     codeGenerationListRef <- liftIO $ newIORef []
     errors <- (`onFailure` cancelCodeGenerations codeGenerationListRef) $ do
-      elaborationErrors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath cacheOrStmtList $ \(gensymHandle, localHandle, (source, (cacheOrStmt, logs))) -> do
+      elaborationErrors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath interpretedList $ \(gensymHandle, localHandle, (source, (cacheOrStmt, logs))) -> do
         reportDebug h $ "Elaborating: " <> T.pack (toFilePath $ sourceFilePath source)
         elaborateHandle <- liftIO $ Elaborate.new gensymHandle (globalHandle h) traceConfig localHandle source startTime
         let ensureMainHandle = EnsureMain.new (Global.envHandle (globalHandle h))
@@ -250,14 +238,7 @@ compile h traceConfig target outputKindList sourceDependencyMap liveSourceSet co
           lowerHandle <- Lower.new gensymHandle (globalHandle h) traceConfig target defMap
           virtualCode <- Lower.lower lowerHandle stmtList' auxStmtList
           emit h generateHandle gensymHandle hp startTime target outputKindList (Right source) virtualCode
-      modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle (globalHandle h)
-      raiseErrors $ elaborationErrors ++ ExposedName.findConflicts modulePathMap cacheOrStmtList
-      when (shouldRegisterUnusedTopLevelNameRemarks target) $
-        liftIO $
-          UnusedTopLevelName.registerRemarks
-            (Global.modulePathHandle $ globalHandle h)
-            (Global.globalRemarkHandle $ globalHandle h)
-            (Global.unusedTopLevelNameHandle $ globalHandle h)
+      Frontend.finish (globalHandle h) target interpretedList elaborationErrors
       entryPointVirtualCode <- compileEntryPoint h target outputKindList
       forM_ entryPointVirtualCode $ \(gensymHandle, src, code) ->
         liftIO $
@@ -290,16 +271,6 @@ needsCodeGeneration traceConfig cacheHandle outputKindList liveSourceSet source
       return True
   | otherwise =
       Cache.needsCompilation cacheHandle outputKindList source
-
-shouldRegisterUnusedTopLevelNameRemarks :: Target -> Bool
-shouldRegisterUnusedTopLevelNameRemarks target = do
-  case target of
-    WholeModule {} ->
-      True
-    SingleSource {} ->
-      False
-    Main {} ->
-      False
 
 getCompletedTitle :: Int -> T.Text
 getCompletedTitle numOfItems = do
