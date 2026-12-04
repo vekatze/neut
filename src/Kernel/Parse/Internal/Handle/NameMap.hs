@@ -360,9 +360,9 @@ geistToRemark :: DD.DefiniteDescription -> (Hint, a) -> Log
 geistToRemark dd (m, _) =
   newLog m Error $ "This nominal definition of `" <> DD.localLocator dd <> "` lacks a real definition"
 
-stripTag :: NameEntry -> (DD.DefiniteDescription, (Hint, GN.GlobalName))
-stripTag (dd, (m, _tag, gn)) =
-  (dd, (m, gn))
+stripTag :: NameEntry -> (DD.DefiniteDescription, GN.GlobalName)
+stripTag (dd, (_, _, gn)) =
+  (dd, gn)
 
 tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestinationPassing -> GN.GlobalName
 tagToGlobalName tag arity isConstLike isDestinationPassing =

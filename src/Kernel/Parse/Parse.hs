@@ -368,16 +368,16 @@ optimizableDataEntries (dd, (_, _, gn)) =
     _ ->
       []
 
-isUnary :: [(DD.DefiniteDescription, (Hint, GN.GlobalName))] -> Bool
+isUnary :: [(DD.DefiniteDescription, GN.GlobalName)] -> Bool
 isUnary consInfoList =
   case consInfoList of
-    [(_, (_, GN.DataIntro _ consImpParamNames consSourceFlags _ _))] ->
+    [(_, GN.DataIntro _ consImpParamNames consSourceFlags _ _)] ->
       null consImpParamNames && length consSourceFlags == 1
     _ ->
       False
 
-isNullary :: Arity.Arity -> [(DD.DefiniteDescription, (Hint, GN.GlobalName))] -> Bool
+isNullary :: Arity.Arity -> [(DD.DefiniteDescription, GN.GlobalName)] -> Bool
 isNullary dataArity consInfoList = do
   let b1 = dataArity == Arity.fromInt 0
-  let b2 = all (\(_, (_, gn)) -> GN.isNullary gn) consInfoList
+  let b2 = all (GN.isNullary . snd) consInfoList
   b1 && b2

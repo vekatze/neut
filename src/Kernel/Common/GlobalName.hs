@@ -16,7 +16,6 @@ import Language.Common.IsDestinationPassing
 import Language.Common.PrimOp
 import Language.Common.PrimType qualified as PT
 import Language.Common.RuleKind (RuleKind)
-import Logger.Hint
 
 data GlobalName
   = TopLevelFuncTerm Arity IsConstLike IsDestinationPassing
@@ -24,7 +23,7 @@ data GlobalName
   | TopLevelFuncType Arity IsConstLike Bool
   | PrimType PT.PrimType
   | PrimOp PrimOp
-  | Data Arity [(DD.DefiniteDescription, (Hint, GlobalName))] IsConstLike
+  | Data Arity [(DD.DefiniteDescription, GlobalName)] IsConstLike
   | DataIntro Arity [T.Text] [IsSourceArg] D.Discriminant IsConstLike
   | Rule RuleKind
   | Trope
