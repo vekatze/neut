@@ -19,7 +19,6 @@ module Kernel.Common.Handle.Global.Path
 where
 
 import App.App (App)
-import App.Run (raiseError')
 import Control.Comonad.Cofree
 import Control.Monad.IO.Class
 import Data.ByteString.UTF8 qualified as B
@@ -86,7 +85,7 @@ getBuildSignature h t = do
       let toolchainDigest = Platform.getToolchainDigest (_platformHandle h)
       let pairText = PF.reifyPair (Platform.getPlatformPair (_platformHandle h))
       let mainModule = extractModule $ _mainModule h
-      TC.TargetConfig {allocator, clangOption} <- getTargetConfig t mainModule
+      let TC.TargetConfig {allocator, clangOption} = getTargetConfig t
       moduleEns' <- readTextFromPath (moduleLocation mainModule)
       let ens =
             E.dictFromList
@@ -103,21 +102,15 @@ getBuildSignature h t = do
       liftIO $ writeIORef (_buildSignatureRef h) $ Just sig
       return sig
 
-getTargetConfig :: Target.Target -> Module -> App TC.TargetConfig
-getTargetConfig t someModule =
+getTargetConfig :: Target.Target -> TC.TargetConfig
+getTargetConfig t =
   case t of
-    Target.Main (Target.Named name _) ->
-      case findTargetConfig someModule name of
-        Just targetConfig ->
-          return targetConfig
-        Nothing ->
-          raiseError' $ "No such target is defined: `" <> name <> "`"
-    Target.Main mainTarget@(Target.Zen {}) ->
-      return $ Target.getTargetConfig mainTarget
+    Target.Main mainTarget ->
+      Target.getTargetConfig mainTarget
     Target.WholeModule ->
-      return TC.emptyTargetConfig
+      TC.emptyTargetConfig
     Target.SingleSource _ ->
-      return TC.emptyTargetConfig
+      TC.emptyTargetConfig
 
 getArtifactDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
 getArtifactDir h t someModule = do

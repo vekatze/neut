@@ -4,7 +4,6 @@ module Kernel.Common.Module
     getForeignList,
     selectForeign,
     selectZen,
-    findTargetConfig,
     LocatorName,
     AliasPresetMap,
     Foreign (..),
@@ -137,10 +136,6 @@ selectForeign pair someModule =
 selectZen :: P.Platform -> Module -> PlatformRule TargetConfig
 selectZen host someModule =
   fromMaybe (PlatformRule defaultPlatformPattern emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
-
-findTargetConfig :: Module -> TargetName -> Maybe TargetConfig
-findTargetConfig someModule name =
-  Target.targetConfig <$> Map.lookup name (moduleTarget someModule)
 
 type TargetName =
   T.Text

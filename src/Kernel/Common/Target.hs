@@ -5,8 +5,7 @@ module Kernel.Common.Target
     emptyZen,
     getEntryPointName,
     getTargetConfig,
-    getCompileOption,
-    getLinkOption,
+    getClangOption,
     getExecuteCommand,
     getTargetName,
   )
@@ -59,19 +58,15 @@ getTargetConfig target =
     Zen _ zenConfig ->
       zenConfig
 
-getCompileOption :: Target -> [String]
-getCompileOption target =
+getClangOption :: Target -> CL.ClangOption
+getClangOption target =
   case target of
     WholeModule {} ->
-      []
+      CL.empty
     SingleSource {} ->
-      []
+      CL.empty
     Main mainTarget ->
-      map T.unpack $ CL.compileOption $ clangOption $ getTargetConfig mainTarget
-
-getLinkOption :: MainTarget -> [String]
-getLinkOption =
-  map T.unpack . CL.linkOption . clangOption . getTargetConfig
+      clangOption $ getTargetConfig mainTarget
 
 getTargetName :: MainTarget -> Maybe T.Text
 getTargetName target =

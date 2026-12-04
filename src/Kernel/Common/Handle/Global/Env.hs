@@ -13,7 +13,6 @@ where
 import App.App (App)
 import App.Error qualified as E
 import App.Run (raiseCritical', raiseError', runApp)
-import Data.HashMap.Strict qualified as Map
 import Data.Text qualified as T
 import Kernel.Common.Allocator (Allocator)
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
@@ -71,12 +70,8 @@ getMainDefiniteDescriptionByTarget :: Handle -> Target.MainTarget -> App DD.Defi
 getMainDefiniteDescriptionByTarget h targetOrZen = do
   let mainModule = extractModule $ getMainModule h
   case targetOrZen of
-    Target.Named target _ -> do
-      case Map.lookup target (Module.moduleTarget mainModule) of
-        Nothing ->
-          raiseError' $ "No such target is defined: " <> target
-        Just targetDefinition -> do
-          relPathToDD (SL.reify $ Target.entryPoint targetDefinition) BN.mainName
+    Target.Named _ targetDefinition -> do
+      relPathToDD (SL.reify $ Target.entryPoint targetDefinition) BN.mainName
     Target.Zen path _ -> do
       relPath <- Module.getRelPathFromSourceDir mainModule path
       relPathToDD relPath BN.zenName

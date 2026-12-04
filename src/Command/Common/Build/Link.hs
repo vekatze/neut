@@ -52,9 +52,10 @@ link ::
   Bool ->
   [(Module, Foreign)] ->
   [T.Text] ->
+  [T.Text] ->
   [Source.Source] ->
   App ()
-link h target shouldSkipLink didPerformForeignCompilation moduleForeignList transitiveLinkOption sourceList = do
+link h target shouldSkipLink didPerformForeignCompilation moduleForeignList userLinkOption transitiveLinkOption sourceList = do
   if shouldSkipLink
     then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (--skip-link was specified)"
     else do
@@ -66,7 +67,7 @@ link h target shouldSkipLink didPerformForeignCompilation moduleForeignList tran
       freshExecutableAvailable <- isNewerThanAll executablePath objects
       if not didPerformForeignCompilation && freshExecutableAvailable && previousLinkResponse == Just linkResponse
         then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (the executable is fresh)"
-        else link' h target linkResponseFilePath linkResponse (length objects)
+        else link' h target userLinkOption linkResponseFilePath linkResponse (length objects)
 
 isNewerThanAll :: Path Abs File -> [Path Abs File] -> App Bool
 isNewerThanAll executablePath objects = do
@@ -98,14 +99,14 @@ readLinkResponse linkResponseFilePath = do
     then Just <$> readTextFromPath linkResponseFilePath
     else return Nothing
 
-link' :: Handle -> MainTarget -> Path Abs File -> T.Text -> Int -> App ()
-link' h target linkResponseFilePath linkResponse numOfObjects = do
+link' :: Handle -> MainTarget -> [T.Text] -> Path Abs File -> T.Text -> Int -> App ()
+link' h target userLinkOption linkResponseFilePath linkResponse numOfObjects = do
   outputPath <- Path.getExecutableOutputPath (pathHandle h) target
   ensureDir $ parent outputPath
   allocator <- Env.getAllocatorByTarget (Main target)
   let clang = Platform.getClang (platformHandle h)
   let targetTriple = Platform.getClangTargetTriple (platformHandle h)
-  let userLinkOptions = getLinkOption target
+  let userLinkOptions = map T.unpack userLinkOption
   let mainModule = extractModule $ Env.getMainModule (envHandle h)
   ltoCacheDir <- Path.getLtoCacheDir (pathHandle h) (Main target) mainModule
   ltoOption <- liftIO $ getLtoOption h clang userLinkOptions ltoCacheDir
