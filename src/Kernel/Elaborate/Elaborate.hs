@@ -111,7 +111,6 @@ import Language.Common.Text.Util (decodeUtf8Bytes)
 import Language.Common.VarKind qualified as VK
 import Language.LowComp.DeclarationName qualified as DN
 import Language.Term.DataInfo qualified as DataInfo
-import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Stmt
 import Language.Term.Term qualified as TM
@@ -307,7 +306,7 @@ elaborateStmt' h stmt = do
               then return value
               else inlineDefinition h m True allParams value
       case mDefKind of
-        Just InlineHandle.Define -> do
+        Just Definition.Define -> do
           defaultParamsForSelf <- forM defaultParams' $ \(binder, value) -> do
             value' <- inlineDefaultValue value
             return (binder, value')
@@ -1750,52 +1749,52 @@ chaseHole h m t =
     _ ->
       return t
 
-stmtKindToDefKind :: SK.StmtKindTerm a -> [(binder, b)] -> Maybe InlineHandle.DefKind
+stmtKindToDefKind :: SK.StmtKindTerm a -> [(binder, b)] -> Maybe Definition.DefKind
 stmtKindToDefKind stmtKind defaultParams =
   case stmtKind of
     SK.Inline ->
-      Just InlineHandle.Inline
+      Just Definition.Inline
     SK.Constant ->
-      Just InlineHandle.Inline
+      Just Definition.Inline
     SK.Template ->
-      Just InlineHandle.Template
+      Just Definition.Template
     SK.DefineMeta ->
-      Just InlineHandle.DefineMeta
+      Just Definition.DefineMeta
     SK.DataIntro {} ->
-      Just InlineHandle.DataIntro
+      Just Definition.DataIntro
     _ ->
       if null defaultParams
         then Nothing
-        else Just InlineHandle.Define
+        else Just Definition.Define
 
-prepareDefinitionTrace :: TermTrace.Handle -> Maybe InlineHandle.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
+prepareDefinitionTrace :: TermTrace.Handle -> Maybe Definition.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
 prepareDefinitionTrace traceHandle mDefKind term = do
   case mDefKind of
-    Just InlineHandle.Inline ->
+    Just Definition.Inline ->
       return (term, TraceSites.traceIDSet term)
-    Just InlineHandle.Template ->
+    Just Definition.Template ->
       return (term, IntSet.empty)
-    Just InlineHandle.DefineMeta ->
+    Just Definition.DefineMeta ->
       TraceSites.annotate traceHandle term
-    Just InlineHandle.DataIntro ->
+    Just Definition.DataIntro ->
       return (term, TraceSites.traceIDSet term)
-    Just InlineHandle.Define ->
+    Just Definition.Define ->
       return (term, IntSet.empty)
     Nothing ->
       return (term, IntSet.empty)
 
-shouldTraceDefinition :: Maybe InlineHandle.DefKind -> Bool
+shouldTraceDefinition :: Maybe Definition.DefKind -> Bool
 shouldTraceDefinition mDefKind = do
   case mDefKind of
-    Just InlineHandle.Inline ->
+    Just Definition.Inline ->
       True
-    Just InlineHandle.Template ->
+    Just Definition.Template ->
       False
-    Just InlineHandle.DefineMeta ->
+    Just Definition.DefineMeta ->
       True
-    Just InlineHandle.DataIntro ->
+    Just Definition.DataIntro ->
       True
-    Just InlineHandle.Define ->
+    Just Definition.Define ->
       False
     Nothing ->
       False

@@ -1,5 +1,7 @@
 module Kernel.Elaborate.Internal.Handle.Def
   ( Handle,
+    DefInfo (..),
+    DefKind (..),
     new,
     insert,
     insertMany,
@@ -18,11 +20,28 @@ import Data.IntSet qualified as IntSet
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Term qualified as TM
 
+data DefKind
+  = Define
+  | Inline
+  | Template
+  | DefineMeta
+  | DataIntro
+  deriving (Eq, Show)
+
+data DefInfo = DefInfo
+  { defImpParams :: [BinderF TM.Type],
+    defExpParams :: [BinderF TM.Type],
+    defDefaultParams :: [(BinderF TM.Type, TM.Term)],
+    defBody :: TM.Term,
+    codType :: TM.Type,
+    defKind :: DefKind,
+    traceSiteIDs :: IntSet.IntSet
+  }
+
 data Handle = Handle
-  { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo),
+  { defMapRef :: IORef (Map.HashMap DD.DefiniteDescription DefInfo),
     declaredExpandedSetRef :: IORef (S.HashSet DD.DefiniteDescription)
   }
 
@@ -48,7 +67,7 @@ insert ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   TM.Type ->
-  Maybe InlineHandle.DefKind ->
+  Maybe DefKind ->
   IntSet.IntSet ->
   IO ()
 insert h name impParams expParams defaultParams e typ mDefKind traceSiteIDs =
@@ -61,28 +80,28 @@ makeEntry ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   TM.Type ->
-  Maybe InlineHandle.DefKind ->
+  Maybe DefKind ->
   IntSet.IntSet ->
-  [(DD.DefiniteDescription, InlineHandle.DefInfo)]
+  [(DD.DefiniteDescription, DefInfo)]
 makeEntry name impParams expParams defaultParams e typ mDefKind traceSiteIDs = do
   defKind <- toList mDefKind
   return
     ( name,
-      InlineHandle.DefInfo
-        { InlineHandle.defImpParams = impParams,
-          InlineHandle.defExpParams = expParams,
-          InlineHandle.defDefaultParams = defaultParams,
-          InlineHandle.defBody = e,
-          InlineHandle.codType = typ,
-          InlineHandle.defKind = defKind,
-          InlineHandle.traceSiteIDs = traceSiteIDs
+      DefInfo
+        { defImpParams = impParams,
+          defExpParams = expParams,
+          defDefaultParams = defaultParams,
+          defBody = e,
+          codType = typ,
+          defKind = defKind,
+          traceSiteIDs = traceSiteIDs
         }
     )
 
-insertMany :: Handle -> [(DD.DefiniteDescription, InlineHandle.DefInfo)] -> IO ()
+insertMany :: Handle -> [(DD.DefiniteDescription, DefInfo)] -> IO ()
 insertMany h =
   insertEntries (defMapRef h)
 
-get :: Handle -> IO (Map.HashMap DD.DefiniteDescription InlineHandle.DefInfo)
+get :: Handle -> IO (Map.HashMap DD.DefiniteDescription DefInfo)
 get h =
   readIORef (defMapRef h)

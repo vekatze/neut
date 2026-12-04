@@ -40,6 +40,9 @@ import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module (Module (moduleReductionLimit))
 import Kernel.Common.Source
 import Kernel.Common.Trace qualified as Trace
+import Kernel.Elaborate.Inline qualified as Inline
+import Kernel.Elaborate.Inline.Env qualified as InlineEnv
+import Kernel.Elaborate.Inline.Handle qualified as InlineHandle
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
 import Kernel.Elaborate.Internal.Handle.Def qualified as Definition
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
@@ -56,9 +59,6 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
-import Language.Term.Inline qualified as Inline
-import Language.Term.Inline.Env qualified as InlineEnv
-import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as TmSubst
 import Language.Term.Term qualified as TM

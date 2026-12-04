@@ -1,4 +1,4 @@
-module Language.Term.Inline.Env
+module Kernel.Elaborate.Inline.Env
   ( Env (..),
   )
 where
@@ -11,9 +11,9 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Kernel.Elaborate.Inline.Handle
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.StrictGlobalLocator qualified as SGL
-import Language.Term.Inline.Handle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Trace qualified as TermTrace
 

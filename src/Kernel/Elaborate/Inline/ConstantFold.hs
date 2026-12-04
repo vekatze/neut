@@ -1,4 +1,4 @@
-module Language.Term.Inline.ConstantFold
+module Kernel.Elaborate.Inline.ConstantFold
   ( evaluatePrimOp,
   )
 where

@@ -1,13 +1,11 @@
-module Language.Term.Inline.Handle
+module Kernel.Elaborate.Inline.Handle
   ( DefMap,
     Definitions (..),
     TypeDefMap,
     InstanceTable,
     InstanceKey (..),
     Handle (..),
-    DefInfo (..),
     TemplateDef (..),
-    DefKind (..),
     TropeMap,
     Normal (..),
     Pending (..),
@@ -29,6 +27,7 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Kernel.Elaborate.Internal.Handle.Def (DefInfo, DefKind)
 import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
@@ -58,24 +57,6 @@ data PendingTerm
 
 newtype Instantiation = Instantiation
   { traceRemapping :: Maybe TermTrace.Remapping
-  }
-
-data DefKind
-  = Define
-  | Inline
-  | Template
-  | DefineMeta
-  | DataIntro
-  deriving (Eq, Show)
-
-data DefInfo = DefInfo
-  { defImpParams :: [BinderF TM.Type],
-    defExpParams :: [BinderF TM.Type],
-    defDefaultParams :: [(BinderF TM.Type, TM.Term)],
-    defBody :: TM.Term,
-    codType :: TM.Type,
-    defKind :: DefKind,
-    traceSiteIDs :: IntSet.IntSet
   }
 
 data TemplateDef = TemplateDef

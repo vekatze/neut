@@ -1,4 +1,4 @@
-module Language.Term.Inline.Magic
+module Kernel.Elaborate.Inline.Magic
   ( evaluateInspectType,
     evaluateEqType,
     evaluateShowType,
@@ -31,6 +31,8 @@ import Kernel.Common.Module qualified as Module
 import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Common.TypeTag qualified as TypeTag
 import Kernel.Common.TypeValue qualified as TypeValue
+import Kernel.Elaborate.Inline.Handle
+import Kernel.Elaborate.Internal.Handle.Def (DefKind (..))
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.VarGlobal qualified as AttrVG
@@ -57,7 +59,6 @@ import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
-import Language.Term.Inline.Handle
 import Language.Term.NormalizeNames (normalizeNames)
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Subst qualified as Subst

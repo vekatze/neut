@@ -1,4 +1,4 @@
-module Language.Term.Inline
+module Kernel.Elaborate.Inline
   ( new,
     inline,
     inlineType,
@@ -26,6 +26,11 @@ import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Elaborate.Inline.ConstantFold qualified as ConstantFold
+import Kernel.Elaborate.Inline.Env qualified as Env
+import Kernel.Elaborate.Inline.Handle
+import Kernel.Elaborate.Inline.Magic qualified as Magic
+import Kernel.Elaborate.Internal.Handle.Def (DefInfo (..), DefKind (..))
 import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
@@ -55,10 +60,6 @@ import Language.Term.Children (globalNames)
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
-import Language.Term.Inline.ConstantFold qualified as ConstantFold
-import Language.Term.Inline.Env qualified as Env
-import Language.Term.Inline.Handle
-import Language.Term.Inline.Magic qualified as Magic
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as Subst

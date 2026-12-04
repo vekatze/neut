@@ -13,6 +13,7 @@ import Control.Monad
 import Control.Monad.IO.Class (liftIO)
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Elaborate.Inline qualified as Inline
 import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
@@ -20,7 +21,6 @@ import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Term.Inline qualified as Inline
 import Language.Term.Subst qualified as TmSubst
 import Language.Term.Term qualified as TM
 import Language.WeakTerm.Subst qualified as WeakSubst

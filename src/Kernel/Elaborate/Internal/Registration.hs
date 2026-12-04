@@ -25,14 +25,13 @@ import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Foreign qualified as F
 import Language.LowComp.DeclarationName qualified as DN
-import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Term qualified as TM
 import Language.WeakTerm.WeakTerm qualified as WT
 
 data Registration = Registration
   { typeEntries :: [(DD.DefiniteDescription, WT.WeakType)],
-    definitionEntries :: [(DD.DefiniteDescription, InlineHandle.DefInfo)],
+    definitionEntries :: [(DD.DefiniteDescription, Definition.DefInfo)],
     typeDefEntries :: [(DD.DefiniteDescription, TypeDef.TypeDefInfo)],
     dataInfoEntries :: [(DD.DefiniteDescription, DI.DataInfo (BinderF TM.Type))],
     resourceEntries :: [(DD.DefiniteDescription, Resource.ResourceInfo)],
