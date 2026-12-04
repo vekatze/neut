@@ -167,7 +167,7 @@ isEntryPointCompilationSkippable h target outputKindList = do
     [] ->
       return True
     kind : rest -> do
-      (_, outputPath) <- Path.getOutputPathForEntryPoint h kind target
+      outputPath <- Path.getOutputPathForEntryPoint h kind target
       b <- doesFileExist outputPath
       if b
         then isEntryPointCompilationSkippable h target rest

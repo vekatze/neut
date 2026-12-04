@@ -243,10 +243,10 @@ compile h traceConfig target clangOption outputKindList sourceDependencyMap live
           emit h generateHandle gensymHandle hp startTime target clangOption outputKindList (Right source) virtualCode
       Frontend.finish (globalHandle h) target interpretedList elaborationErrors
       entryPointVirtualCode <- compileEntryPoint h target outputKindList
-      forM_ entryPointVirtualCode $ \(gensymHandle, src, code) ->
+      forM_ entryPointVirtualCode $ \(gensymHandle, targetOrSource, code) ->
         liftIO $
           spawnCodeGeneration codeGenerationListRef $
-            emit h generateHandle gensymHandle hp startTime target clangOption outputKindList src code
+            emit h generateHandle gensymHandle hp startTime target clangOption outputKindList targetOrSource code
       codeGenerationList <- liftIO $ readIORef codeGenerationListRef
       fmap lefts $ mapM wait codeGenerationList
     objectErrors <-
@@ -297,17 +297,17 @@ emit ::
   Either MainTarget Source ->
   LC.LowCode ->
   App ()
-emit h generateHandle gensymHandle progressBar timeStamp target clangOption outputKindList src code = do
+emit h generateHandle gensymHandle progressBar timeStamp target clangOption outputKindList targetOrSource code = do
   emitHandle <- Emit.new gensymHandle (globalHandle h) target
   let clangOptions = map T.unpack $ CL.compileOption clangOption
   llvmIR' <- liftIO $ Emit.emit emitHandle code
-  progressLabel <- liftIO $ getProgressLabel h src
+  progressLabel <- liftIO $ getProgressLabel h targetOrSource
   forM_ outputKindList $ \outputKind -> do
     case outputKind of
       OK.Object -> do
-        Gen.generateObject generateHandle target clangOptions timeStamp progressLabel src llvmIR'
+        Gen.generateObject generateHandle target clangOptions timeStamp progressLabel targetOrSource llvmIR'
       OK.LLVM -> do
-        Gen.generateAsm generateHandle target timeStamp src llvmIR'
+        Gen.generateAsm generateHandle target timeStamp targetOrSource llvmIR'
   liftIO $ Indicator.increment progressBar progressLabel
 
 reportDebug :: Handle -> T.Text -> App ()
@@ -315,8 +315,8 @@ reportDebug h message =
   liftIO $ Logger.report (Global.loggerHandle (globalHandle h)) message
 
 getProgressLabel :: Handle -> Either MainTarget Source -> IO T.Text
-getProgressLabel h src = do
-  case src of
+getProgressLabel h targetOrSource = do
+  case targetOrSource of
     Left _ ->
       return "entrypoint"
     Right source -> do

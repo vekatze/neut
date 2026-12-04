@@ -13,7 +13,6 @@ module Kernel.Common.Handle.Global.Path
     getDefinitionCachePath,
     getCompletionCachePath,
     getLocationCachePath,
-    attachOutputPath,
     getOutputPathForEntryPoint,
   )
 where
@@ -215,30 +214,23 @@ getCachePath h t extension source = do
   (relPathWithoutExtension, _) <- P.splitExtension relPath
   P.addExtension extension (artifactDir </> relPathWithoutExtension)
 
-attachOutputPath :: Handle -> Target.Target -> OK.OutputKind -> Src.Source -> App (OK.OutputKind, Path Abs File)
-attachOutputPath h t outputKind source = do
-  outputPath <- sourceToOutputPath h t outputKind source
-  return (outputKind, outputPath)
-
 getOutputPathForEntryPoint ::
   Handle ->
   OK.OutputKind ->
   Target.MainTarget ->
-  App (OK.OutputKind, Path Abs File)
+  App (Path Abs File)
 getOutputPathForEntryPoint h kind mainTarget = do
   let mainModule = extractModule $ _mainModule h
   case mainTarget of
     Target.Named target _ -> do
       entryDir <- getEntryDir h (Target.Main mainTarget) mainModule
       relPath <- P.parseRelFile $ T.unpack target
-      outputPath <- attachExtension (entryDir </> relPath) kind
-      return (kind, outputPath)
+      attachExtension (entryDir </> relPath) kind
     Target.Zen path _ -> do
       zenEntryDir <- getZenEntryDir h (Target.Main mainTarget) mainModule
       relPath <- getRelPathFromSourceDir mainModule path
       (relPathWithoutExtension, _) <- P.splitExtension relPath
-      outputPath <- attachExtension (zenEntryDir </> relPathWithoutExtension) kind
-      return (kind, outputPath)
+      attachExtension (zenEntryDir </> relPathWithoutExtension) kind
 
 attachExtension :: Path Abs File -> OK.OutputKind -> App (Path Abs File)
 attachExtension file kind =

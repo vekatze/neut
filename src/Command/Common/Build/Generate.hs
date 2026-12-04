@@ -72,16 +72,9 @@ generateObject ::
   Either MainTarget Source ->
   L.ByteString ->
   App ()
-generateObject h target clangOptions timeStamp sourceLabel sourceOrNone llvmCode = do
-  case sourceOrNone of
-    Right source -> do
-      (_, outputPath) <- Path.attachOutputPath (pathHandle h) target OK.Object source
-      ensureDir $ parent outputPath
-      stageObject h sourceLabel clangOptions llvmCode outputPath timeStamp
-    Left mainTarget -> do
-      (_, outputPath) <- Path.getOutputPathForEntryPoint (pathHandle h) OK.Object mainTarget
-      ensureDir $ parent outputPath
-      stageObject h sourceLabel clangOptions llvmCode outputPath timeStamp
+generateObject h target clangOptions timeStamp sourceLabel targetOrSource llvmCode = do
+  outputPath <- prepareOutputPath h target OK.Object targetOrSource
+  stageObject h sourceLabel clangOptions llvmCode outputPath timeStamp
 
 generateAsm ::
   Handle ->
@@ -90,16 +83,19 @@ generateAsm ::
   Either MainTarget Source ->
   L.ByteString ->
   App ()
-generateAsm h target timeStamp sourceOrNone llvmCode = do
-  case sourceOrNone of
-    Right source -> do
-      (_, outputPath) <- Path.attachOutputPath (pathHandle h) target OK.LLVM source
-      ensureDir $ parent outputPath
-      generateAsm' h llvmCode outputPath timeStamp
-    Left mainTarget -> do
-      (_, outputPath) <- Path.getOutputPathForEntryPoint (pathHandle h) OK.LLVM mainTarget
-      ensureDir $ parent outputPath
-      generateAsm' h llvmCode outputPath timeStamp
+generateAsm h target timeStamp targetOrSource llvmCode = do
+  outputPath <- prepareOutputPath h target OK.LLVM targetOrSource
+  generateAsm' h llvmCode outputPath timeStamp
+
+prepareOutputPath :: Handle -> Target -> OK.OutputKind -> Either MainTarget Source -> App (Path Abs File)
+prepareOutputPath h target kind targetOrSource = do
+  outputPath <- case targetOrSource of
+    Right source ->
+      Path.sourceToOutputPath (pathHandle h) target kind source
+    Left mainTarget ->
+      Path.getOutputPathForEntryPoint (pathHandle h) kind mainTarget
+  ensureDir $ parent outputPath
+  return outputPath
 
 generateAsm' :: Handle -> LLVMCode -> Path Abs File -> UTCTime -> App ()
 generateAsm' h llvmCode path timeStamp = do

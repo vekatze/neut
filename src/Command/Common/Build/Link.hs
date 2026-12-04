@@ -81,7 +81,7 @@ isNewerThanAll executablePath objects = do
 
 getObjectList :: Handle -> MainTarget -> [(Module, Foreign)] -> [Source.Source] -> App [Path Abs File]
 getObjectList h target moduleForeignList sourceList = do
-  mainObject <- snd <$> Path.getOutputPathForEntryPoint (pathHandle h) OK.Object target
+  mainObject <- Path.getOutputPathForEntryPoint (pathHandle h) OK.Object target
   objectPathList <- mapM (Path.sourceToOutputPath (pathHandle h) (Main target) OK.Object) sourceList
   foreignObjectList <- concat <$> mapM (getLinkedOutputList h target) moduleForeignList
   allocator <- Env.getAllocatorByTarget (Main target)
