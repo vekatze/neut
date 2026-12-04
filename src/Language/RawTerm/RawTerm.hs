@@ -44,7 +44,6 @@ where
 import Control.Comonad.Cofree
 import Data.Bifunctor
 import Data.Text qualified as T
-import Kernel.Common.GlobalName qualified as GN
 import Language.Common.Annotation qualified as Annot
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
@@ -52,6 +51,7 @@ import Language.Common.CallSite
 import Language.Common.CodeVariant (CodeVariant)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HoleID
 import Language.Common.IsConstLike
 import Language.Common.IsDestinationPassing

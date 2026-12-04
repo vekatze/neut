@@ -68,10 +68,10 @@ import Data.Hashable
 import Data.Set qualified as S
 import Data.Text qualified as T
 import GHC.Generics
-import Kernel.Common.TypeTag qualified as TT
 import Language.Common.Const
 import Language.Common.Ident (Ident)
 import Language.Common.Ident.Reify (toText)
+import Language.Common.TypeTag qualified as TT
 import Logger.Hint qualified as H
 import Prelude hiding (length)
 

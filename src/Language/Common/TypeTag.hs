@@ -1,4 +1,4 @@
-module Kernel.Common.TypeTag
+module Language.Common.TypeTag
   ( TypeTag (..),
     typeTagToInteger,
   )

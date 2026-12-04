@@ -24,7 +24,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as HS
 import Data.IORef
 import Data.Text qualified as T
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderCanonicalDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Local.Tag qualified as Tag
@@ -36,6 +35,7 @@ import Kernel.Common.TopNameMap (LookupResult (..), TopNameInfo, TopNameMap, loo
 import Language.Common.BaseName qualified as BN
 import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName qualified as GN
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Logger.Hint

@@ -45,6 +45,7 @@ module Kernel.Common.Module
     getBaseBuildDir,
     getDependencyDir,
     getAliasDir,
+    ensureNotInDependencyDir,
     getAliasListWithEnabledPresets,
     getDigestMap,
     getDigestFromModulePath,
@@ -59,7 +60,9 @@ module Kernel.Common.Module
   )
 where
 
+import App.App (App)
 import App.Error
+import App.Run (raiseError')
 import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Catch
@@ -301,6 +304,14 @@ getArchiveDir someModule =
 getModuleRootDir :: Module -> Path Abs Dir
 getModuleRootDir someModule =
   parent $ moduleLocation someModule
+
+ensureNotInDependencyDir :: MainModule -> App ()
+ensureNotInDependencyDir mainModule = do
+  case moduleID (extractModule mainModule) of
+    MID.Library _ ->
+      raiseError' "This command cannot be used under a dependency directory"
+    _ ->
+      return ()
 
 getCacheDir :: Module -> Path Abs Dir
 getCacheDir someModule =

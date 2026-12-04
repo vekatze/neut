@@ -20,7 +20,6 @@ import Data.Vector qualified as V
 import Gensym.Gensym qualified as Gensym
 import Kernel.Common.Arch qualified as Arch
 import Kernel.Common.Const
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ParamKey (DefaultKey, ExpKey, showKeyList)
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
@@ -63,6 +62,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Geist qualified as G
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident

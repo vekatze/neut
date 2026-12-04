@@ -120,7 +120,7 @@ new cfg globalHandle = do
 prepareMainModule :: Global.Handle -> App M.MainModule
 prepareMainModule h = do
   let mainModule = Env.getMainModule (Global.envHandle h)
-  Env.ensureNotInDependencyDir (Global.envHandle h)
+  M.ensureNotInDependencyDir mainModule
   Fetch.fetch (Fetch.new h) mainModule
   return mainModule
 

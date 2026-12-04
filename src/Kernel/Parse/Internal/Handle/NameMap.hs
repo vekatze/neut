@@ -25,8 +25,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
-import Kernel.Common.GlobalName (getIsConstLike)
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
@@ -40,6 +38,8 @@ import Language.Common.BaseName qualified as BN
 import Language.Common.Binder (getBinderIdent, getBinderKind)
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName (getIsConstLike)
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsActual (IsActual)

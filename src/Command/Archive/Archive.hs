@@ -37,7 +37,7 @@ new globalHandle = do
 archive :: Handle -> Config -> App ()
 archive h cfg = do
   let mainModule = Env.getMainModule (envHandle h)
-  Env.ensureNotInDependencyDir (envHandle h)
+  ensureNotInDependencyDir (Env.getMainModule (envHandle h))
   archiveVersion <-
     maybe (AV.chooseNewVersion mainModule) (AV.reflect mainModule) (getArchiveName cfg)
   archiveEns <- makeArchiveEns archiveVersion mainModule

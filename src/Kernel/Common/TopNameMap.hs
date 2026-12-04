@@ -7,10 +7,10 @@ module Kernel.Common.TopNameMap
 where
 
 import Data.HashMap.Strict qualified as Map
-import Kernel.Common.GlobalName qualified as GN
 import Language.Common.Availability qualified as AV
 import Language.Common.BaseName qualified as BN
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName qualified as GN
 import Language.Common.NominalTag qualified as NT
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Logger.Hint

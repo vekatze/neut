@@ -18,7 +18,6 @@ import Kernel.Common.Cache (DefinitionCache)
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey (Entry (..))
@@ -36,6 +35,7 @@ import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName qualified as GN
 import Language.Common.Ident.Reify
 import Language.Common.NominalTag qualified as NT
 import Language.Common.StmtKind qualified as SK

@@ -1,4 +1,4 @@
-module Kernel.Common.GlobalName
+module Language.Common.GlobalName
   ( GlobalName (..),
     getIsConstLike,
     isNullary,

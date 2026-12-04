@@ -30,9 +30,8 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Module qualified as Module
 import Kernel.Common.OptimizableData qualified as OD
-import Kernel.Common.TypeTag qualified as TypeTag
-import Kernel.Common.TypeValue qualified as TypeValue
 import Kernel.Elaborate.Inline.Handle
+import Kernel.Elaborate.Inline.TypeValue qualified as TypeValue
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.VarGlobal qualified as AttrVG
@@ -56,6 +55,7 @@ import Language.Common.Rune qualified as Rune
 import Language.Common.SlotSize
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.StrictGlobalLocator qualified as SGL
+import Language.Common.TypeTag qualified as TypeTag
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)

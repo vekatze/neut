@@ -125,7 +125,7 @@ newHandle ::
   IO Handle
 newHandle consoleHandle loggerHandle envHandle platformHandle zenConfig localArchiveMap reuseHandle = do
   let mainModule = Env.getMainModule envHandle
-  Logger.setModuleDir loggerHandle mainModule
+  Logger.setModuleDir loggerHandle $ M.getModuleRootDir $ M.extractModule mainModule
   optDataHandle <- OptimizableData.new
   resourceHandle <- Resource.new
   typeHandle <- Type.new

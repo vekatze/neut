@@ -1,4 +1,4 @@
-module Kernel.Common.TypeValue
+module Kernel.Elaborate.Inline.TypeValue
   ( TypeValue (..),
     FieldType (..),
     Field,
@@ -10,10 +10,10 @@ module Kernel.Common.TypeValue
 where
 
 import Data.Text qualified as T
-import Kernel.Common.TypeTag qualified as TT
 import Language.Common.CellLayout qualified as CL
 import Language.Common.IsConstLike (IsConstLike)
 import Language.Common.PrimNumSize
+import Language.Common.TypeTag qualified as TT
 import Language.Term.Term qualified as TM
 
 type ConstructorName =

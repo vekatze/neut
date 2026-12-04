@@ -20,7 +20,6 @@ import Data.List qualified as List
 import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as S
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.HashMapRef (insertEntries)
@@ -28,6 +27,7 @@ import Kernel.Common.Module qualified as Module
 import Kernel.Common.TopLevelReferences
 import Language.Common.Availability qualified as AV
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName qualified as GN
 import Language.Common.ModuleID qualified as MID
 import Logger.Hint
 import Logger.Log qualified as L

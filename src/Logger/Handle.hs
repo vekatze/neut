@@ -9,8 +9,7 @@ import Console.Handle qualified as Console
 import Data.IORef
 import Data.Text qualified as T
 import Data.Time
-import Kernel.Common.Module (MainModule, extractModule, moduleLocation)
-import Path (parent, toFilePath)
+import Path (Abs, Dir, Path, toFilePath)
 import Text.Printf (printf)
 
 data Handle = InternalHandle
@@ -23,7 +22,6 @@ _formatNominalDiffTime :: NominalDiffTime -> String
 _formatNominalDiffTime t =
   printf "%.6f" (realToFrac t :: Double)
 
-setModuleDir :: Handle -> MainModule -> IO ()
-setModuleDir h mainModule = do
-  let moduleDir = T.pack $ toFilePath $ parent $ moduleLocation $ extractModule mainModule
-  writeIORef (_moduleDirRef h) moduleDir
+setModuleDir :: Handle -> Path Abs Dir -> IO ()
+setModuleDir h moduleDir =
+  writeIORef (_moduleDirRef h) $ T.pack $ toFilePath moduleDir

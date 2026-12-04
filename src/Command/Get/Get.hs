@@ -16,6 +16,7 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.Module qualified as M
 import Kernel.Common.ModuleURL (ModuleURL (ModuleURL))
 import Logger.Handle qualified as Logger
 import Prelude hiding (log)
@@ -47,7 +48,7 @@ new globalHandle = do
 
 get :: Handle -> Config -> App ()
 get h cfg = do
-  Env.ensureNotInDependencyDir (envHandle h)
+  M.ensureNotInDependencyDir (Env.getMainModule (envHandle h))
   Clean.clean (cleanHandle h)
   Fetch.insertDependency (fetchHandle h) (moduleAliasText cfg) (ModuleURL $ moduleURLText cfg)
   h' <- Global.new (consoleHandle h) (loggerHandle h) (localArchiveMap h) (reuseHandle h) Nothing Nothing
