@@ -60,12 +60,12 @@ type ShouldMinimizeImports =
 
 _formatSource :: Handle -> ShouldMinimizeImports -> Path Abs File -> T.Text -> App T.Text
 _formatSource h shouldMinimizeImports filePath fileContent = do
-  let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
   gensymHandle <- liftIO Gensym.createHandle
   let parseCoreHandle = ParseRT.new gensymHandle
-  let getEnabledPresetHandle = GetEnabledPreset.new (globalHandle h)
   if shouldMinimizeImports
     then do
+      let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
+      let getEnabledPresetHandle = GetEnabledPreset.new (globalHandle h)
       unravelHandle <- liftIO $ Unravel.new (globalHandle h)
       let loadHandle = Load.new (globalHandle h)
       dependenceSeq <-
@@ -87,8 +87,7 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
           return $ RawProgram.toText importInfo program
     else do
       program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
-      presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
-      let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators = [], unusedImportAliases = []}
+      let importInfo = RawProgram.ImportInfo {presetNames = [], unusedGlobalLocators = [], unusedImportAliases = []}
       return $ RawProgram.toText importInfo program
 
 _replaceLast :: T.Text -> [(a, Either b T.Text)] -> [(a, Either b T.Text)]

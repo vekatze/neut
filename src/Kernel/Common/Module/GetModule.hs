@@ -2,7 +2,6 @@ module Kernel.Common.Module.GetModule
   ( Handle (..),
     new,
     getModule,
-    getAllDependencies,
   )
 where
 
@@ -14,7 +13,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.Module qualified as Module
 import Kernel.Common.Module
-import Language.Common.ModuleAlias (ModuleAlias)
 import Language.Common.ModuleID qualified as MID
 import Logger.Hint qualified as H
 import Path.IO
@@ -49,12 +47,3 @@ getModule h m moduleID locatorText = do
       nextModule <- Module.readModule (moduleHandle h) nextModuleFilePath
       liftIO $ Module.insertToModuleCacheMap (moduleHandle h) nextModuleFilePath nextModule
       return nextModule
-
-getAllDependencies :: Handle -> Module -> App [(ModuleAlias, Module)]
-getAllDependencies h someModule = do
-  forM (Map.toList $ moduleDependency someModule) $ \(alias, dependency) -> do
-    let moduleID = MID.Library $ dependencyDigest dependency
-    moduleFilePath <- Module.getModuleFilePath (moduleHandle h) Nothing moduleID
-    let m = H.newSourceHint moduleFilePath
-    dep <- getModule h m moduleID (MID.reify moduleID)
-    return (alias, dep)

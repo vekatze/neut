@@ -33,6 +33,7 @@ import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.LocalVarTree qualified as LVT
 import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module
+import Kernel.Common.Module.GetDependency qualified as GetDependency
 import Kernel.Common.Module.GetModule qualified as GetModule
 import Kernel.Common.RawImportSummary
 import Kernel.Common.Source
@@ -63,6 +64,7 @@ data Handle = Handle
     pathHandle :: Path.Handle,
     antecedentHandle :: Antecedent.Handle,
     getModuleHandle :: GetModule.Handle,
+    getDependencyHandle :: GetDependency.Handle,
     sourceReflectHandle :: SourceReflect.Handle,
     gacHandle :: GAC.Handle
   }
@@ -71,6 +73,7 @@ new :: Global.Handle -> IO Handle
 new globalHandle@(Global.Handle {..}) = do
   unravelHandle <- liftIO $ Unravel.new globalHandle
   let getModuleHandle = GetModule.new moduleHandle
+  let getDependencyHandle = GetDependency.new moduleHandle antecedentHandle
   let sourceReflectHandle = SourceReflect.new globalHandle
   let gacHandle = GAC.new globalHandle
   return $ Handle {..}
@@ -584,7 +587,7 @@ positionToLoc Position {_line, _character} =
 
 getAllTopCandidate :: Handle -> Module -> App ([(Source, [TopCandidate])], FastPresetSummary)
 getAllTopCandidate h currentModule = do
-  dependencies <- GetModule.getAllDependencies (getModuleHandle h) currentModule
+  dependencies <- GetDependency.getAllDependencies (getDependencyHandle h) currentModule
   currentCandList <- getModuleTopCandidates h currentModule
   (candListList, aliasPresetInfo) <- unzip <$> forP dependencies (getAllTopCandidate' h)
   let aliasList = getAliasListWithEnabledPresets currentModule

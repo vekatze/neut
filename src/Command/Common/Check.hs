@@ -29,7 +29,7 @@ import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Module (extractModule)
 import Kernel.Common.Module qualified as M
-import Kernel.Common.Module.GetModule qualified as GetModule
+import Kernel.Common.Module.GetDependency qualified as GetDependency
 import Kernel.Common.Source (Source (sourceFilePath))
 import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
@@ -72,10 +72,10 @@ checkModule h mainTarget = do
 checkAll :: Handle -> Maybe MainTarget -> App [Log]
 checkAll h mainTarget = do
   let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
-  let getModuleHandle = GetModule.new $ Global.moduleHandle $ globalHandle h
-  deps <- GetModule.getAllDependencies getModuleHandle mainModule
   unravelHandle <- liftIO $ Unravel.new (globalHandle h)
   Unravel.registerShiftMap unravelHandle
+  let getDependencyHandle = GetDependency.new (Global.moduleHandle (globalHandle h)) (Global.antecedentHandle (globalHandle h))
+  deps <- GetDependency.getAllDependencies getDependencyHandle mainModule
   depLogs <- fmap concat $ forM deps $ \(_, m) -> liftIO $ checkModule h Nothing m
   mainLogs <- liftIO $ checkModule h mainTarget mainModule
   return $ depLogs <> mainLogs
