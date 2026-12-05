@@ -126,14 +126,27 @@ filterUnused importInfo rawImportItem = do
   case rawImportItem of
     RawStaticFileKey {} ->
       return rawImportItem
-    RawConditionalImport {} ->
-      return rawImportItem
+    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) m cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       if isUsedGL (unusedGlobalLocators importInfo) loc
         then do
           let entries' = SE.filter (entryIsUsed importInfo) entries
           return $ RawImportItem m (loc, c) entries'
         else Left $ c ++ SE.comments entries
+
+filterUnusedInBranch :: ImportInfo -> RawImportItem -> Either C RawImportItem
+filterUnusedInBranch importInfo rawImportItem = do
+  case rawImportItem of
+    RawStaticFileKey {} ->
+      return rawImportItem
+    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) m cIf condition thenBranch cElse elseSeries
+    RawImportItem m (loc, c) entries -> do
+      let entries' = SE.filter (entryIsUsed importInfo) entries
+      if null (SE.extract entries')
+        then Left $ c ++ SE.comments entries'
+        else return $ RawImportItem m (loc, c) entries'
 
 entryIsUsed :: ImportInfo -> RawImportEntry -> Bool
 entryIsUsed importInfo entry =
@@ -148,18 +161,30 @@ filterRedundant importInfo item = do
   case item of
     RawStaticFileKey {} ->
       return item
-    RawConditionalImport m cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries -> do
-      let thenSeries' = SE.compressEither $ fmap (filterRedundant importInfo) thenSeries
-      let elseSeries' = SE.compressEither $ fmap (filterRedundant importInfo) elseSeries
-      if areBranchesEmpty thenSeries' elseSeries' && not (areBranchesEmpty thenSeries elseSeries)
-        then Left $ cIf ++ cCapability ++ SE.comments thenSeries' ++ cThen ++ cElse ++ SE.comments elseSeries'
-        else return $ RawConditionalImport m cIf condition (thenSeries', cThen) cElse elseSeries'
+    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterRedundant importInfo) m cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       let entries' = SE.filter (not . isRedundantEntry importInfo) entries
       let isLocatorRedundant = loc `elem` presetLocators importInfo
       if null (SE.extract entries') && (isLocatorRedundant || not (null (SE.extract entries)))
         then Left $ c ++ SE.comments entries'
         else return $ RawImportItem m (loc, c) entries'
+
+filterBranches ::
+  (RawImportItem -> Either C RawImportItem) ->
+  Hint ->
+  C ->
+  (Hint, T.Text, C) ->
+  (SE.Series RawImportItem, C) ->
+  C ->
+  SE.Series RawImportItem ->
+  Either C RawImportItem
+filterBranches filterItem m cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries = do
+  let thenSeries' = SE.compressEither $ fmap filterItem thenSeries
+  let elseSeries' = SE.compressEither $ fmap filterItem elseSeries
+  if areBranchesEmpty thenSeries' elseSeries' && not (areBranchesEmpty thenSeries elseSeries)
+    then Left $ cIf ++ cCapability ++ SE.comments thenSeries' ++ cThen ++ cElse ++ SE.comments elseSeries'
+    else return $ RawConditionalImport m cIf condition (thenSeries', cThen) cElse elseSeries'
 
 areBranchesEmpty :: SE.Series RawImportItem -> SE.Series RawImportItem -> Bool
 areBranchesEmpty thenSeries elseSeries =
