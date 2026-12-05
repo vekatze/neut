@@ -8,6 +8,7 @@ where
 import App.App (App)
 import Control.Monad
 import Control.Monad.IO.Class
+import Data.Bifunctor (first)
 import Data.HashSet qualified as HS
 import Gensym.Handle qualified as Gensym
 import Kernel.Common.Cache qualified as Cache
@@ -123,7 +124,8 @@ interpret' h currentSource (PostRawProgram m importList _ stmtList) = do
   logs3 <- liftIO $ registerUnusedImportAliasRemarks h
   logs4 <- liftIO $ registerUnusedStaticFileRemarks h
   logs5 <- liftIO $ registerUnusedForeignRemarks h
-  return ((stmtList'', topLevelReferences), logs1 ++ logs2 ++ logs3 ++ logs4 ++ logs5)
+  logs6 <- liftIO $ registerRedundantImportRemarks h
+  return ((stmtList'', topLevelReferences), logs1 ++ logs2 ++ logs3 ++ logs4 ++ logs5 ++ logs6)
 
 activateImport :: Handle -> Hint -> Source.Source -> [ImportItem] -> App ()
 activateImport h m currentSource sourceInfoList = do
@@ -184,6 +186,15 @@ registerUnusedImportAliasRemarks h = do
   return $ flip map unusedImportAliases $ \(importAlias, m) ->
     L.newLog m L.Warning $
       "Imported but not used: `" <> BN.reify importAlias <> "`"
+
+registerRedundantImportRemarks :: Handle -> IO [L.Log]
+registerRedundantImportRemarks h = do
+  redundantGlobalLocators <- Unused.getRedundantGlobalLocators (unusedHandle h)
+  redundantImportAliases <- Unused.getRedundantImportAliases (unusedHandle h)
+  let redundantNames = redundantGlobalLocators ++ map (first BN.reify) redundantImportAliases
+  return $ flip map redundantNames $ \(name, m) ->
+    L.newLog m L.Warning $
+      "Already imported by a preset: `" <> name <> "`"
 
 registerUnusedStaticFileRemarks :: Handle -> IO [L.Log]
 registerUnusedStaticFileRemarks h = do

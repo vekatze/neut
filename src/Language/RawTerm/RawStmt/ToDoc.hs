@@ -30,7 +30,8 @@ import SyntaxTree.Series qualified as SE
 import SyntaxTree.Series.ToDoc qualified as SE
 
 data ImportInfo = ImportInfo
-  { presetNames :: [(T.Text, [BN.BaseName])], -- "prelude"
+  { presetLocators :: [T.Text],
+    redundantImportAliases :: [BN.BaseName],
     unusedImportAliases :: UnusedImportAliases,
     unusedGlobalLocators :: UnusedGlobalLocators
   }
@@ -118,7 +119,7 @@ topDocFromImport importInfo importStmt = do
 
 filterImport :: ImportInfo -> RawImportItem -> Either C RawImportItem
 filterImport importInfo = do
-  filterUnused importInfo >=> filterPreset importInfo
+  filterUnused importInfo >=> filterRedundant importInfo
 
 filterUnused :: ImportInfo -> RawImportItem -> Either C RawImportItem
 filterUnused importInfo rawImportItem = do
@@ -142,39 +143,35 @@ entryIsUsed importInfo entry =
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
       isUsedImportAlias (unusedImportAliases importInfo) importAlias
 
-importEntryAlias :: BP.BodyPath -> Maybe RawAsClause -> BN.BaseName
-importEntryAlias bp asClauseOrNone =
-  case asClauseOrNone of
-    Nothing ->
-      BP.baseName bp
-    Just (RawAsClause _ _ _ importAlias) ->
-      importAlias
-
-filterPreset :: ImportInfo -> RawImportItem -> Either C RawImportItem
-filterPreset importInfo item = do
+filterRedundant :: ImportInfo -> RawImportItem -> Either C RawImportItem
+filterRedundant importInfo item = do
   case item of
     RawStaticFileKey {} ->
       return item
-    RawConditionalImport {} ->
-      return item
+    RawConditionalImport m cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries -> do
+      let thenSeries' = SE.compressEither $ fmap (filterRedundant importInfo) thenSeries
+      let elseSeries' = SE.compressEither $ fmap (filterRedundant importInfo) elseSeries
+      if areBranchesEmpty thenSeries' elseSeries' && not (areBranchesEmpty thenSeries elseSeries)
+        then Left $ cIf ++ cCapability ++ SE.comments thenSeries' ++ cThen ++ cElse ++ SE.comments elseSeries'
+        else return $ RawConditionalImport m cIf condition (thenSeries', cThen) cElse elseSeries'
     RawImportItem m (loc, c) entries -> do
-      case lookup loc (presetNames importInfo) of
-        Nothing ->
-          return item
-        Just names -> do
-          let entries' = SE.catMaybes $ fmap (filterPresetEntry names) entries
-          if null (SE.extract entries')
-            then Left $ c ++ SE.comments entries'
-            else return $ RawImportItem m (loc, c) entries'
+      let entries' = SE.filter (not . isRedundantEntry importInfo) entries
+      let isLocatorRedundant = loc `elem` presetLocators importInfo
+      if null (SE.extract entries') && (isLocatorRedundant || not (null (SE.extract entries)))
+        then Left $ c ++ SE.comments entries'
+        else return $ RawImportItem m (loc, c) entries'
 
-filterPresetEntry :: [BN.BaseName] -> RawImportEntry -> Maybe RawImportEntry
-filterPresetEntry names entry =
+areBranchesEmpty :: SE.Series RawImportItem -> SE.Series RawImportItem -> Bool
+areBranchesEmpty thenSeries elseSeries =
+  null (SE.extract thenSeries) && null (SE.extract elseSeries)
+
+isRedundantEntry :: ImportInfo -> RawImportEntry -> Bool
+isRedundantEntry importInfo entry =
   case entry of
-    RawImportName _ bp Nothing
-      | BP.baseName bp `elem` names ->
-          Nothing
-    _ ->
-      Just entry
+    RawImportName _ bp asClauseOrNone ->
+      importEntryAlias bp asClauseOrNone `elem` redundantImportAliases importInfo
+    RawImportWildcard {} ->
+      False
 
 sortImport :: SE.Series RawImportItem -> SE.Series RawImportItem
 sortImport series = do

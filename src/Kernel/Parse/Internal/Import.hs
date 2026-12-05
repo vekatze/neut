@@ -12,6 +12,7 @@ import Control.Monad
 import Control.Monad.Except (liftEither)
 import Control.Monad.IO.Class
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as HS
 import Data.IORef (IORef, atomicModifyIORef', readIORef)
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as S
@@ -57,6 +58,15 @@ import SyntaxTree.Series qualified as SE
 type LocatorText =
   T.Text
 
+type PresetBindingSet =
+  HS.HashSet (BN.BaseName, DD.DefiniteDescription)
+
+type RedundantAliasSet =
+  HS.HashSet BN.BaseName
+
+type PresetLocatorSet =
+  HS.HashSet SGL.StrictGlobalLocator
+
 data Handle = Handle
   { unusedHandle :: Unused.Handle,
     getEnabledPresetHandle :: GetEnabledPreset.Handle,
@@ -100,15 +110,79 @@ interpretImport h m currentSource importList = do
       liftIO $ RawImportSummary.set (rawImportSummaryHandle h) importList'
       let items = SE.extract importItemList
       mapM_ (ensureConditionalImportConsistency False) items
-      importItemList' <- concat <$> mapM (interpretRawImportItem h currentSource I.everywhere) items
+      let presetBindings = getPresetBindings presetImportList
+      let presetLocators = getPresetLocators presetImportList
+      importItemList' <- fmap concat $ forM items $ \item -> do
+        redundantAliases <- getRedundantAliases h presetBindings item
+        interpretRawImportItem h presetLocators redundantAliases currentSource I.everywhere item
       return $ presetImportList ++ importItemList'
 
-interpretRawImportItem :: Handle -> Source.Source -> Liveness -> RawImportItem -> App [ImportItem]
-interpretRawImportItem h currentSource liveness rawImportItem = do
+getPresetBindings :: [ImportItem] -> PresetBindingSet
+getPresetBindings presetImportList =
+  HS.fromList $ concatMap getImportItemBindings presetImportList
+
+getPresetLocators :: [ImportItem] -> PresetLocatorSet
+getPresetLocators presetImportList =
+  HS.fromList $ flip concatMap presetImportList $ \item ->
+    case item of
+      ImportItem _ _ importUseList ->
+        map (\(I.ImportUse _ sgl _) -> sgl) importUseList
+      StaticFileKey {} ->
+        []
+
+getImportItemBindings :: ImportItem -> [(BN.BaseName, DD.DefiniteDescription)]
+getImportItemBindings item =
+  case item of
+    ImportItem _ _ importUseList ->
+      flip concatMap importUseList $ \(I.ImportUse _ sgl entries) ->
+        flip mapMaybe entries $ \entry ->
+          case entry of
+            I.ImportedName _ bp explicitAliasOrNone -> do
+              let importAlias = maybe (BP.baseName bp) snd explicitAliasOrNone
+              Just (importAlias, DD.new sgl bp)
+            I.NamespaceView {} ->
+              Nothing
+    StaticFileKey {} ->
+      []
+
+getRedundantAliases :: Handle -> PresetBindingSet -> RawImportItem -> App RedundantAliasSet
+getRedundantAliases h presetBindings rawImportItem = do
+  case rawImportItem of
+    RawImportItem mItem (locatorText, _) entrySeries -> do
+      sgl <- resolveLocator h mItem locatorText
+      return $ HS.fromList $ flip mapMaybe (SE.extract entrySeries) $ \entry ->
+        case entry of
+          RawImportName _ bp asClauseOrNone -> do
+            let importAlias = importEntryAlias bp asClauseOrNone
+            if HS.member (importAlias, DD.new sgl bp) presetBindings
+              then Just importAlias
+              else Nothing
+          RawImportWildcard {} ->
+            Nothing
+    RawStaticFileKey {} ->
+      return HS.empty
+    RawConditionalImport _ _ _ (thenSeries, _) _ elseSeries -> do
+      thenAliases <- HS.unions <$> mapM (getRedundantAliases h presetBindings) (SE.extract thenSeries)
+      elseAliases <- HS.unions <$> mapM (getRedundantAliases h presetBindings) (SE.extract elseSeries)
+      return $ HS.intersection thenAliases elseAliases
+
+interpretRawImportItem ::
+  Handle ->
+  PresetLocatorSet ->
+  RedundantAliasSet ->
+  Source.Source ->
+  Liveness ->
+  RawImportItem ->
+  App [ImportItem]
+interpretRawImportItem h presetLocators redundantAliases currentSource liveness rawImportItem = do
   case rawImportItem of
     RawImportItem mItem (locatorText, _) entrySeries -> do
       let entries = map interpretRawEntry $ SE.extract entrySeries
-      interpretImportItem h liveness (isLive h liveness) mItem locatorText entries
+      let mustUpdateTag = isLive h liveness
+      sgl <- resolveLocator h mItem locatorText
+      when mustUpdateTag $ do
+        insertImportUsage h presetLocators redundantAliases mItem locatorText sgl entries
+      interpretImportItem h liveness mustUpdateTag mItem sgl locatorText entries
     RawStaticFileKey _ _ keys -> do
       interpretImportItemStaticFile h (Source.sourceModule currentSource) $ SE.extract keys
     RawConditionalImport _ _ (mCapability, capabilityText, _) (thenSeries, _) _ elseSeries -> do
@@ -116,8 +190,8 @@ interpretRawImportItem h currentSource liveness rawImportItem = do
       recordBranchAgreement h mCapability (SE.extract thenSeries) (SE.extract elseSeries)
       let thenLiveness = I.whereProvided capability liveness
       let elseLiveness = I.whereNotProvided capability liveness
-      thenItems <- concat <$> mapM (interpretRawImportItem h currentSource thenLiveness) (SE.extract thenSeries)
-      elseItems <- concat <$> mapM (interpretRawImportItem h currentSource elseLiveness) (SE.extract elseSeries)
+      thenItems <- concat <$> mapM (interpretRawImportItem h presetLocators redundantAliases currentSource thenLiveness) (SE.extract thenSeries)
+      elseItems <- concat <$> mapM (interpretRawImportItem h presetLocators redundantAliases currentSource elseLiveness) (SE.extract elseSeries)
       return $ thenItems ++ elseItems
 
 recordBranchAgreement :: Handle -> Hint -> [RawImportItem] -> [RawImportItem] -> App ()
@@ -142,8 +216,7 @@ branchNameMap h itemList = do
   fmap (Map.fromList . concat) $ forM itemList $ \item ->
     case item of
       RawImportItem mItem (locatorText, _) entrySeries -> do
-        gl <- liftEither $ GL.reflect mItem locatorText
-        sgl <- Alias.resolveAlias (aliasHandle h) mItem gl
+        sgl <- resolveLocator h mItem locatorText
         return $ flip mapMaybe (SE.extract entrySeries) $ \entry ->
           case entry of
             RawImportName _ bp asClauseOrNone -> do
@@ -240,17 +313,48 @@ interpretRawEntry entry =
     RawImportWildcard _ (RawAsClause _ _ mAs importAlias) ->
       I.NamespaceView mAs importAlias
 
+resolveLocator :: Handle -> Hint -> LocatorText -> App SGL.StrictGlobalLocator
+resolveLocator h m locatorText = do
+  gl <- liftEither $ GL.reflect m locatorText
+  Alias.resolveAlias (aliasHandle h) m gl
+
+insertImportUsage ::
+  Handle ->
+  PresetLocatorSet ->
+  RedundantAliasSet ->
+  Hint ->
+  LocatorText ->
+  SGL.StrictGlobalLocator ->
+  [I.ImportedEntry] ->
+  App ()
+insertImportUsage h presetLocators redundantAliases m locatorText sgl entries = do
+  if HS.member sgl presetLocators
+    then do
+      liftIO $ Unused.insertPresetLocator (unusedHandle h) locatorText
+      when (null entries) $ do
+        liftIO $ Unused.insertRedundantGlobalLocator (unusedHandle h) locatorText m
+    else do
+      liftIO $ Unused.insertGlobalLocator (unusedHandle h) (SGL.reify sgl) m locatorText
+  forM_ entries $ \entry ->
+    case entry of
+      I.ImportedName mImportedName bp explicitAliasOrNone -> do
+        let (mImportAlias, importAlias) = maybe (mImportedName, BP.baseName bp) id explicitAliasOrNone
+        if HS.member importAlias redundantAliases
+          then liftIO $ Unused.insertRedundantImportAlias (unusedHandle h) importAlias mImportAlias
+          else liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
+      I.NamespaceView mImportAlias importAlias ->
+        liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
+
 interpretImportItem ::
   Handle ->
   Liveness ->
   I.MustUpdateTag ->
   Hint ->
+  SGL.StrictGlobalLocator ->
   LocatorText ->
   [I.ImportedEntry] ->
   App [ImportItem]
-interpretImportItem h liveness mustUpdateTag m locatorText entries = do
-  gl <- liftEither $ GL.reflect m locatorText
-  sgl <- Alias.resolveAlias (aliasHandle h) m gl
+interpretImportItem h liveness mustUpdateTag m sgl locatorText entries = do
   forM_ entries ensureImportAliasConsistency
   unless (isLive h liveness) $ do
     forM_ entries $ \entry ->
@@ -259,15 +363,6 @@ interpretImportItem h liveness mustUpdateTag m locatorText entries = do
           liftIO $ UnusedTopLevelName.recordReference (topLevelReferenceLog h) Nothing (DD.new sgl bp)
         I.NamespaceView {} ->
           return ()
-  when mustUpdateTag $ do
-    liftIO $ Unused.insertGlobalLocator (unusedHandle h) (SGL.reify sgl) m locatorText
-    forM_ entries $ \entry ->
-      case entry of
-        I.ImportedName mImportedName bp explicitAliasOrNone -> do
-          let (mImportAlias, importAlias) = maybe (mImportedName, BP.baseName bp) id explicitAliasOrNone
-          liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
-        I.NamespaceView mImportAlias importAlias ->
-          liftIO $ Unused.insertImportAlias (unusedHandle h) importAlias mImportAlias
   source <- getSource h mustUpdateTag m sgl locatorText
   return [ImportItem liveness source [I.ImportUse mustUpdateTag sgl entries]]
 
@@ -353,6 +448,7 @@ interpretPreset h m currentModule = do
       presetInfo <- GetEnabledPreset.getEnabledPreset (getEnabledPresetHandle h) currentModule
       items <- fmap concat $ forM presetInfo $ \(locatorText, presetNameList) -> do
         let entries = map (\name -> I.ImportedName m (BP.new name) Nothing) presetNameList
-        interpretImportItem h I.everywhere False m locatorText entries
+        sgl <- resolveLocator h m locatorText
+        interpretImportItem h I.everywhere False m sgl locatorText entries
       liftIO $ atomicModifyIORef' (presetCacheRef h) $ \m' -> (Map.insert (moduleID currentModule) items m', ())
       return items

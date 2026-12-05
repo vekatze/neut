@@ -22,7 +22,6 @@ import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Module (extractModule)
-import Kernel.Common.Module.GetEnabledPreset qualified as GetEnabledPreset
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Load.Load qualified as Load
@@ -31,7 +30,7 @@ import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
-import Language.RawTerm.RawStmt.ToDoc (ImportInfo (unusedGlobalLocators, unusedImportAliases))
+import Language.RawTerm.RawStmt.ToDoc (ImportInfo (presetLocators, redundantImportAliases, unusedGlobalLocators, unusedImportAliases))
 import Language.RawTerm.RawStmt.ToDoc qualified as RawProgram
 import Path
 import Prelude hiding (log)
@@ -65,7 +64,6 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
   if shouldMinimizeImports
     then do
       let mainModule = extractModule $ Env.getMainModule (Global.envHandle (globalHandle h))
-      let getEnabledPresetHandle = GetEnabledPreset.new (globalHandle h)
       unravelHandle <- liftIO $ Unravel.new (globalHandle h)
       let loadHandle = Load.new (globalHandle h)
       dependenceSeq <-
@@ -82,12 +80,13 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
           let unusedHandle = Local.unusedHandle rootLocalHandle
           (unusedGlobalLocators, unusedImportAliases) <- liftIO $ Unused.getUnusedImports unusedHandle
           program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
-          presetNames <- GetEnabledPreset.getEnabledPreset getEnabledPresetHandle mainModule
-          let importInfo = RawProgram.ImportInfo {presetNames, unusedGlobalLocators, unusedImportAliases}
+          presetLocators <- liftIO $ Unused.getPresetLocators unusedHandle
+          redundantImportAliases <- map fst <$> liftIO (Unused.getRedundantImportAliases unusedHandle)
+          let importInfo = RawProgram.ImportInfo {presetLocators, redundantImportAliases, unusedGlobalLocators, unusedImportAliases}
           return $ RawProgram.toText importInfo program
     else do
       program <- runParser filePath fileContent True (Parse.parseProgram parseCoreHandle)
-      let importInfo = RawProgram.ImportInfo {presetNames = [], unusedGlobalLocators = [], unusedImportAliases = []}
+      let importInfo = RawProgram.ImportInfo {presetLocators = [], redundantImportAliases = [], unusedGlobalLocators = [], unusedImportAliases = []}
       return $ RawProgram.toText importInfo program
 
 _replaceLast :: T.Text -> [(a, Either b T.Text)] -> [(a, Either b T.Text)]

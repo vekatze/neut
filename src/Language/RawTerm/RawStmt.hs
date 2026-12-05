@@ -17,6 +17,7 @@ module Language.RawTerm.RawStmt
     boundNameList,
     RawImportEntry (..),
     RawAsClause (..),
+    importEntryAlias,
     isImportEmpty,
     mergeImportList,
     mergeRequireList,
@@ -195,6 +196,14 @@ data RawImportEntry
 
 data RawAsClause
   = RawAsClause C C Hint BN.BaseName
+
+importEntryAlias :: BP.BodyPath -> Maybe RawAsClause -> BN.BaseName
+importEntryAlias bp asClauseOrNone =
+  case asClauseOrNone of
+    Nothing ->
+      BP.baseName bp
+    Just (RawAsClause _ _ _ importAlias) ->
+      importAlias
 
 data RawForeignSignatureF a
   = RawForeignFunction (SE.Series a) C C (F.ForeignCodType a)

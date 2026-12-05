@@ -3,6 +3,9 @@ module Kernel.Common.Handle.Local.Unused
     new,
     insertGlobalLocator,
     insertImportAlias,
+    insertRedundantImportAlias,
+    insertRedundantGlobalLocator,
+    insertPresetLocator,
     insertStaticFile,
     insertVariable,
     insertForeign,
@@ -13,6 +16,9 @@ module Kernel.Common.Handle.Local.Unused
     deleteForeign,
     getGlobalLocator,
     getImportAliases,
+    getRedundantImportAliases,
+    getRedundantGlobalLocators,
+    getPresetLocators,
     getStaticFile,
     getVariable,
     getForeign,
@@ -22,6 +28,7 @@ where
 
 import Control.Monad
 import Data.HashMap.Strict qualified as Map
+import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.Text qualified as T
@@ -38,6 +45,9 @@ import Prelude hiding (lookup, read)
 data Handle = Handle
   { unusedGlobalLocatorMapRef :: IORef (Map.HashMap T.Text [(Hint, T.Text)]), -- (SGL ~> [(hint, locatorText)])
     unusedImportAliasMapRef :: IORef (Map.HashMap BN.BaseName Hint),
+    redundantImportAliasMapRef :: IORef (Map.HashMap BN.BaseName Hint),
+    redundantGlobalLocatorListRef :: IORef [(T.Text, Hint)],
+    presetLocatorSetRef :: IORef (HS.HashSet T.Text),
     unusedStaticFileMapRef :: IORef (Map.HashMap T.Text Hint),
     unusedVariableMapRef :: IORef (IntMap.IntMap (Hint, Ident, VarDefKind)),
     unusedForeignMapRef :: IORef (Map.HashMap EN.ExternalName Hint)
@@ -47,6 +57,9 @@ new :: IO Handle
 new = do
   unusedGlobalLocatorMapRef <- newIORef Map.empty
   unusedImportAliasMapRef <- newIORef Map.empty
+  redundantImportAliasMapRef <- newIORef Map.empty
+  redundantGlobalLocatorListRef <- newIORef []
+  presetLocatorSetRef <- newIORef HS.empty
   unusedStaticFileMapRef <- newIORef Map.empty
   unusedVariableMapRef <- newIORef IntMap.empty
   unusedForeignMapRef <- newIORef Map.empty
@@ -59,6 +72,18 @@ insertGlobalLocator h sglText m locatorText =
 insertImportAlias :: Handle -> BN.BaseName -> Hint -> IO ()
 insertImportAlias h importAlias m =
   modifyIORef' (unusedImportAliasMapRef h) $ Map.insert importAlias m
+
+insertRedundantImportAlias :: Handle -> BN.BaseName -> Hint -> IO ()
+insertRedundantImportAlias h importAlias m =
+  modifyIORef' (redundantImportAliasMapRef h) $ Map.insert importAlias m
+
+insertRedundantGlobalLocator :: Handle -> T.Text -> Hint -> IO ()
+insertRedundantGlobalLocator h locatorText m =
+  modifyIORef' (redundantGlobalLocatorListRef h) ((locatorText, m) :)
+
+insertPresetLocator :: Handle -> T.Text -> IO ()
+insertPresetLocator h locatorText =
+  modifyIORef' (presetLocatorSetRef h) $ HS.insert locatorText
 
 insertStaticFile :: Handle -> T.Text -> Hint -> IO ()
 insertStaticFile h key m =
@@ -101,6 +126,19 @@ getImportAliases :: Handle -> IO UnusedImportAliases
 getImportAliases h = do
   uenv <- readIORef (unusedImportAliasMapRef h)
   return $ Map.toList uenv
+
+getRedundantImportAliases :: Handle -> IO [(BN.BaseName, Hint)]
+getRedundantImportAliases h = do
+  uenv <- readIORef (redundantImportAliasMapRef h)
+  return $ Map.toList uenv
+
+getRedundantGlobalLocators :: Handle -> IO [(T.Text, Hint)]
+getRedundantGlobalLocators h =
+  reverse <$> readIORef (redundantGlobalLocatorListRef h)
+
+getPresetLocators :: Handle -> IO [T.Text]
+getPresetLocators h =
+  HS.toList <$> readIORef (presetLocatorSetRef h)
 
 getStaticFile :: Handle -> IO [(T.Text, Hint)]
 getStaticFile h = do
