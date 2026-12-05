@@ -170,8 +170,8 @@ simplify h susList constraintList =
                 length impParams1 == length impParams2,
                 sameDefaultParams defaultParams1 defaultParams2,
                 length expParams1 == length expParams2 -> do
-                  let types1 = map (\(_, _, _, t) -> t) (expParams1 ++ defaultParams1) ++ [cod1]
-                  let types2 = map (\(_, _, _, t) -> t) (expParams2 ++ defaultParams2) ++ [cod2]
+                  let types1 = map getBinderType (expParams1 ++ defaultParams1) ++ [cod1]
+                  let types2 = map getBinderType (expParams2 ++ defaultParams2) ++ [cod2]
                   cs' <- liftIO $ simplifyBinder h orig (impParams1, types1) (impParams2, types2)
                   simplify h susList $ cs' ++ cs
             (_ :< WT.Data _ name1 es1, _ :< WT.Data _ name2 es2)

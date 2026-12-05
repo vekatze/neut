@@ -626,7 +626,7 @@ expandPiElimExact h m e = do
               _ ->
                 False
       let attr = AttrL.Attr {lamKind = LK.Normal Nothing isDestinationPassing codType', identity = lamID}
-      let sourceArgs = map (\(_, k, _, _) -> VK.isSource k) expParams'
+      let sourceArgs = map (VK.isSource . getBinderKind) expParams'
       let spec = CCS.AsMarked isDestinationPassing sourceArgs
       let body = m :< WT.PiElim spec e' (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
       return $ m :< WT.PiIntro attr [] expParams' [] body
@@ -978,7 +978,7 @@ inferPiElim h m expected (e, t) impArgs defaultArgsSpec expArgs sourceArgs isDes
       subType <- inferArgsTypes h m impArgsTyped impParams
       let impArgs' = map fst impArgsTyped
       requireAttrsForInstantiation h m impParams impArgs'
-      let hasSourcePassingParam = any (\(_, k, _, _) -> VK.isSource k) expParams
+      let hasSourcePassingParam = any (VK.isSource . getBinderKind) expParams
       when (hasSourcePassingParam || or sourceArgs) $
         forM_ (zip3 expParams sourceArgs expArgs) $ \(param, isSourceArg, arg) ->
           ensureSourceMarkAgreement param isSourceArg (argumentTerm arg)
@@ -1051,7 +1051,7 @@ resolveDefaultOverrides ::
   DefaultArgs.DefaultArgs a ->
   App [Maybe a]
 resolveDefaultOverrides function defaultParams defaultArgs = do
-  let defaultKeys = map (\(_, _, x, _) -> Ident.toText x) defaultParams
+  let defaultKeys = map (Ident.toText . getBinderIdent) defaultParams
   let (m :< _) = function
   case defaultArgs of
     DefaultArgs.ByKey kvs -> do

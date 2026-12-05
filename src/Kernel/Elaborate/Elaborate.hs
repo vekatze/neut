@@ -1322,7 +1322,7 @@ getExposedSignature h m dd = do
         raiseError m "An exposed function cannot have implicit parameters"
       unless (null defaultParams) $
         raiseError m "An exposed function cannot have default parameters"
-      when (any (\(_, k, _, _) -> VK.isSource k) expParams) $
+      when (any (VK.isSource . getBinderKind) expParams) $
         raiseError m "An exposed function cannot have source-passing parameters"
       case piKind of
         PK.DestinationPassing _ ->

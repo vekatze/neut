@@ -34,11 +34,13 @@ import Kernel.Parse.Internal.Program qualified as Parse
 import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
+import Language.Common.Binder (getBinderIdent)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.GlobalName qualified as GN
 import Language.Common.Ident.Reify
 import Language.Common.NominalTag qualified as NT
 import Language.Common.StmtKind qualified as SK
+import Language.RawTerm.RawBinder (getRawBinderName)
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
 import Language.Term.Stmt
@@ -252,7 +254,7 @@ rawParamKeyEntries stmt = do
       let m = RT.hint geist
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
-          let expKeys = map (\(_, _, x, _, _, _) -> x) expConsParams
+          let expKeys = map getRawBinderName expConsParams
           [ ParamKey.Entry
               { entryHint = m,
                 entryName = name,
@@ -315,7 +317,7 @@ cachedParamKeyEntries stmt = do
     StmtDefineTerm isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
         SK.DataIntro _ _ _ expConsParams _ -> do
-          let expKeys = map (\(_, _, x, _) -> toText x) expConsParams
+          let expKeys = map (toText . getBinderIdent) expConsParams
           [ ParamKey.Entry
               { entryHint = m,
                 entryName = name,
@@ -327,9 +329,9 @@ cachedParamKeyEntries stmt = do
               }
             ]
         _ -> do
-          let impKeys = map (\(_, _, x, _) -> toText x) impParams
-          let defaultKeys = map ((\(_, _, x, _) -> toText x) . fst) defaultParams
-          let expKeys = map (\(_, _, x, _) -> toText x) expParams
+          let impKeys = map (toText . getBinderIdent) impParams
+          let defaultKeys = map (toText . getBinderIdent . fst) defaultParams
+          let expKeys = map (toText . getBinderIdent) expParams
           [ ParamKey.Entry
               { entryHint = m,
                 entryName = name,

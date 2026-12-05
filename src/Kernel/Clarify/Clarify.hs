@@ -457,7 +457,7 @@ clarifyStmt h stmt =
 
 getSourceFlags :: [BinderF TM.Type] -> [Bool]
 getSourceFlags =
-  map $ \(_, k, _, _) -> VK.isSource k
+  map $ VK.isSource . getBinderKind
 
 defineWithSourceEntries ::
   Handle ->

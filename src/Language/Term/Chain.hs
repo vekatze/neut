@@ -176,7 +176,7 @@ chainOfCaseWithoutCont tenv decisionCase = do
 
 nubFreeVariables :: [BinderF TM.Type] -> [BinderF TM.Type]
 nubFreeVariables =
-  ListUtils.nubOrdOn (\(_, _, x, _) -> x)
+  ListUtils.nubOrdOn getBinderIdent
 
 chainOfVar :: TM.TypeEnv -> Hint -> Ident -> [BinderF TM.Type]
 chainOfVar tenv m x = do

@@ -396,8 +396,8 @@ substTerm h env term =
       decisionTree' <- substTree h env' decisionTree
       let change = release env $ changes es' <> changes binders' <> changeOf decisionTree'
       let binders'' = values binders binders'
-      let os' = map (\(_, _, o, _) -> o) binders''
-      let ts' = map (\(_, _, _, t) -> t) binders''
+      let os' = map getBinderIdent binders''
+      let ts' = map getBinderType binders''
       let oets' = zip3 os' (values es es') ts'
       return $ buildTraced h m change $ TM.DataElim traceID isNoetic oets' (valueOr decisionTree decisionTree')
     m :< TM.BoxIntro traceID letSeq e -> do
