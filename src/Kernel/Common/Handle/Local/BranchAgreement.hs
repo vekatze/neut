@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.BranchAgreement
+module Kernel.Common.Handle.Local.BranchAgreement
   ( Handle,
     Obligation (..),
     new,

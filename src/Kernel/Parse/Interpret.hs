@@ -13,27 +13,27 @@ import Gensym.Handle qualified as Gensym
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
+import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.Path qualified as Path
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.RawImportSummary qualified as RawImportSummary
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Import
 import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
+import Kernel.Common.VarDefKind
 import Kernel.Parse.Internal.Discern qualified as Discern
 import Kernel.Parse.Internal.Discern.Handle qualified as Discern
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
-import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Parse.Internal.Import qualified as Import
-import Kernel.Parse.VarDefKind
 import Language.Common.BaseName qualified as BN
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident.Reify

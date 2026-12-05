@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.UnusedTopLevelName
+module Kernel.Common.Handle.Global.UnusedTopLevelName
   ( Handle,
     ReferenceLog,
     new,

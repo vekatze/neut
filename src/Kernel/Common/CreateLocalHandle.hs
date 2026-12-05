@@ -8,19 +8,19 @@ import App.App (App)
 import Control.Monad.IO.Class
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
+import Kernel.Common.Handle.Local.Alias qualified as Alias
+import Kernel.Common.Handle.Local.BranchAgreement qualified as BranchAgreement
 import Kernel.Common.Handle.Local.Locator qualified as Locator
+import Kernel.Common.Handle.Local.PreDecl qualified as PreDecl
 import Kernel.Common.Handle.Local.RawImportSummary qualified as RawImportSummary
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Handle.Local.WeakDecl qualified as WeakDecl
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
-import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement
-import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 
 data Handle = Handle
   { unusedHandle :: Unused.Handle,

@@ -21,11 +21,16 @@ import Kernel.Common.Capability qualified as Capability
 import Kernel.Common.Const
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
+import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.Module qualified as Module
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
+import Kernel.Common.Handle.Local.Alias qualified as Alias
+import Kernel.Common.Handle.Local.BranchAgreement qualified as BranchAgreement
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.RawImportSummary qualified as RawImportSummary
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Import (ImportItem (..), Liveness)
 import Kernel.Common.Import qualified as I
 import Kernel.Common.Module
@@ -33,11 +38,6 @@ import Kernel.Common.Module.GetEnabledPreset qualified as GetEnabledPreset
 import Kernel.Common.Module.GetModule qualified as GetModule
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
-import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement
-import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.BaseName qualified as BN
 import Language.Common.BodyPath qualified as BP
 import Language.Common.Const (doubleColon)

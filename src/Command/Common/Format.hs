@@ -20,12 +20,12 @@ import Gensym.CreateHandle qualified as Gensym
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Env qualified as Env
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Module (extractModule)
 import Kernel.Common.Module.GetEnabledPreset qualified as GetEnabledPreset
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Load.Load qualified as Load
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Internal.Program qualified as Parse
 import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Kernel.Parse.Interpret qualified as Interpret

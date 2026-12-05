@@ -31,10 +31,10 @@ import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.TopNameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
 import Language.Common.Binder (getBinderIdent, getBinderKind)

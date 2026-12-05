@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.PreDecl
+module Kernel.Common.Handle.Local.PreDecl
   ( Handle,
     new,
     insert,

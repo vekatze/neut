@@ -24,27 +24,27 @@ import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ParamKey (DefaultKey, ExpKey, showKeyList)
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
+import Kernel.Common.Handle.Local.PreDecl qualified as PreDecl
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.OS qualified as OS
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.TopCandidate
+import Kernel.Common.VarDefKind qualified as VDK
 import Kernel.Parse.Internal.Discern.Handle qualified as H
 import Kernel.Parse.Internal.Discern.Name
 import Kernel.Parse.Internal.Discern.Noema
 import Kernel.Parse.Internal.Discern.PatternMatrix
 import Kernel.Parse.Internal.Discern.Struct
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
 import Kernel.Parse.NameEnv
 import Kernel.Parse.Pattern qualified as PAT
 import Kernel.Parse.Stage
-import Kernel.Parse.VarDefKind qualified as VDK
 import Language.Common.Annotation qualified as AN
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.Lam qualified as AttrL

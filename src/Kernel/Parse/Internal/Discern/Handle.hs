@@ -25,19 +25,19 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
+import Kernel.Common.Handle.Local.PreDecl qualified as PreDecl
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Module qualified as Module
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
+import Kernel.Common.VarDefKind
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
 import Kernel.Parse.NameEnv
 import Kernel.Parse.Stage
-import Kernel.Parse.VarDefKind
 import Language.Common.BaseName qualified as BN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident

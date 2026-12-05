@@ -19,18 +19,18 @@ import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.GlobalName qualified as GN
+import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey (Entry (..))
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Common.Source (Source)
 import Kernel.Common.Source qualified as Source
 import Kernel.Parse.Internal.Discern.Data (defineData)
 import Kernel.Parse.Internal.Discern.Rule (defineRule)
-import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Parse.Internal.Program qualified as Parse
 import Kernel.Parse.Internal.RawTerm qualified as ParseRT
 import Language.Common.Arity qualified as Arity

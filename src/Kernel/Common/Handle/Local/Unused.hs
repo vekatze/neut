@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.Unused
+module Kernel.Common.Handle.Local.Unused
   ( Handle,
     new,
     insertGlobalLocator,
@@ -25,7 +25,7 @@ import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.Text qualified as T
-import Kernel.Parse.VarDefKind
+import Kernel.Common.VarDefKind
 import Language.Common.BaseName qualified as BN
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident

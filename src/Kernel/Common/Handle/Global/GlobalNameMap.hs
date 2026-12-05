@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.GlobalNameMap
+module Kernel.Common.Handle.Global.GlobalNameMap
   ( Handle,
     new,
     insert,

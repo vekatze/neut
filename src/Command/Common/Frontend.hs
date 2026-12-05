@@ -18,6 +18,7 @@ import Data.Text qualified as T
 import Kernel.Common.Cache (DefinitionCache)
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Source (Source)
 import Kernel.Common.Source qualified as Source
@@ -26,7 +27,6 @@ import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Load.Load qualified as Load
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel

@@ -1,4 +1,4 @@
-module Kernel.Parse.Internal.Handle.Alias
+module Kernel.Common.Handle.Local.Alias
   ( Handle,
     new,
     resolveAlias,

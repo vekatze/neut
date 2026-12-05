@@ -39,6 +39,7 @@ import Kernel.Common.Handle.Global.Trope qualified as Trope
 import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Common.Handle.Local.BranchAgreement qualified as BranchAgreement
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.WeakDecl qualified as WeakDecl
@@ -54,7 +55,6 @@ import Kernel.Elaborate.Internal.Handle.LocalLogs qualified as LocalLogs
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.WeakTerm.Fill qualified as Fill
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
-import Kernel.Parse.Internal.Handle.BranchAgreement qualified as BranchAgreement
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.StrictGlobalLocator qualified as SGL

@@ -28,6 +28,7 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Antecedent qualified as Antecedent
 import Kernel.Common.Handle.Global.Path qualified as Path
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.LocalVarTree qualified as LVT
 import Kernel.Common.ManageCache qualified as Cache
@@ -38,7 +39,6 @@ import Kernel.Common.Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
 import Kernel.Common.Target
 import Kernel.Common.TopCandidate
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.Common.Availability qualified as AV
 import Language.Common.BaseName qualified as BN

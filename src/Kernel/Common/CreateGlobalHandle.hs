@@ -19,6 +19,7 @@ import Kernel.Common.Handle.Global.Artifact qualified as Artifact
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def qualified as Definition
 import Kernel.Common.Handle.Global.Env qualified as Env
+import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Handle.Global.ImportedTypeDefCache qualified as ImportedTypeDefCache
 import Kernel.Common.Handle.Global.Module qualified as Module
@@ -32,6 +33,7 @@ import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.Handle.Global.Trope qualified as Trope
 import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Common.Import
 import Kernel.Common.LocalArchive qualified as LocalArchive
@@ -40,8 +42,6 @@ import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule (PlatformRule (..))
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig (TargetConfig)
-import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.ModuleID qualified as MID
 import Language.Term.Trace qualified as TermTrace
 import Logger.Handle qualified as Logger

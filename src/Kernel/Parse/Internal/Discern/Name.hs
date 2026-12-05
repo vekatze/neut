@@ -24,13 +24,13 @@ import Data.Text qualified as T
 import Kernel.Common.Const qualified as C
 import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.TopNameMap (LookupResult (..))
 import Kernel.Parse.Internal.Discern.Handle qualified as H
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.NameEnv (NameEnv)
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.VarGlobal qualified as AttrVG
