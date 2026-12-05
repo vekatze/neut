@@ -107,7 +107,7 @@ getCoreModuleDigest = do
   mCoreModuleDigest <- liftIO $ lookupEnv envVarCoreModuleDigest
   case mCoreModuleDigest of
     Just coreModuleDigest ->
-      return $ ModuleDigest $ T.pack coreModuleDigest
+      either raiseError' return $ MD.fromText $ T.pack coreModuleDigest
     Nothing ->
       raiseError' $ "The digest of the core module is not specified; set it via " <> T.pack envVarCoreModuleDigest
 

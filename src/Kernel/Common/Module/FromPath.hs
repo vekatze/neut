@@ -219,9 +219,9 @@ interpretDependencyDict (m, dep) = do
     k' <- interpretModuleAlias m k
     (_, urlEnsSeries) <- liftEither $ E.access keyMirror ens >>= E.toList
     mirrorList <- mapM interpretModuleURL $ SE.extract urlEnsSeries
-    (_, digest) <- liftEither $ E.access keyDigest ens >>= E.toString
+    (mDigest, digest) <- liftEither $ E.access keyDigest ens >>= E.toString
     (_, enablePreset) <- liftEither $ E.access' keyEnablePreset (E.Bool False) ens >>= E.toBool
-    let digest' = ModuleDigest digest
+    digest' <- either (raiseError mDigest) return $ fromText digest
     return
       ( k',
         Dependency
@@ -326,8 +326,8 @@ containsOutput path output =
 
 interpretAntecedent :: E.Ens -> App ModuleDigest
 interpretAntecedent ens = do
-  (_, digestText) <- liftEither $ E.toString ens
-  return $ ModuleDigest digestText
+  (m, digestText) <- liftEither $ E.toString ens
+  either (raiseError m) return $ fromText digestText
 
 interpretDirPath :: E.Ens -> App (Path Rel Dir)
 interpretDirPath ens = do
