@@ -12,11 +12,11 @@ define test-syntax() -> unit {
   let _ = pack-type {(thread(type), thread(type)) -> (thread(type)) -> thread(type)};
   let _ = pack-type {thread(thread(type))};
   let _ =
-    spawn(() => {
+    spawn(sync () => {
       Unit
     });
   let _ =
-    spawn(() => {
+    spawn(sync () => {
       let _ = Unit;
       let _ = Unit;
       Unit
@@ -24,7 +24,7 @@ define test-syntax() -> unit {
   let _ =
     () => {
       let fl =
-        spawn(() => {
+        spawn(sync () => {
           let _ = Unit;
           Unit
         });
@@ -51,8 +51,8 @@ define some-list(len: int, acc: list(int)) -> list(int) {
 }
 
 define spawn-send(x: int, ch: &channel(int)) -> thread(unit) {
-  spawn(() => {
-    send(ch, lift {x})
+  spawn(sync () => {
+    send(ch, x)
   })
 }
 
@@ -104,7 +104,7 @@ define test-behavior() -> unit {
   let ch = make-channel();
   let _ on ch = {
     let fl1 = {
-      spawn(() => {
+      spawn(sync () => {
         let xs = some-list(1000, List::[]);
         let fs = send-all(xs, ch, List::[]);
         receive-one-by-one(fs, ch);
@@ -112,7 +112,7 @@ define test-behavior() -> unit {
       })
     };
     let fl2 = {
-      spawn(() => {
+      spawn(sync () => {
         let xs = some-list(1000, List::[]);
         let fs = send-all(xs, ch, List::[]);
         receive-all-at-once(fs, ch);
@@ -126,21 +126,21 @@ define test-behavior() -> unit {
   let ch = make-channel();
   let !ch: channel(int) = ch;
   let _ = ch;
-  let _ on ch = send(ch, lift {1});
+  let _ on ch = send(ch, 1);
   let ch = ch;
   let ch-clone = ch;
-  let _ on ch-clone = send(ch-clone, lift {1});
+  let _ on ch-clone = send(ch-clone, 1);
   let tmp on ch-clone = {
     let f = {
-      spawn(() => {
+      spawn(sync () => {
         let _ = sleep@(1.0);
-        send(ch-clone, lift {3})
+        send(ch-clone, 3)
       })
     };
     let g = {
-      spawn(() => {
+      spawn(sync () => {
         let _ = sleep@(1.0);
-        send(ch-clone, lift {4})
+        send(ch-clone, 4)
       })
     };
     let _ = receive(ch-clone);

@@ -12,7 +12,7 @@ define _sum-between(from: int, to: int) -> int {
 
 define sum-to(n: int) -> int {
   let half = div-int(n, 2);
-  let lower = spawn(() => {_sum-between(1, half)});
-  let upper = spawn(() => {_sum-between(add-int(half, 1), n)});
+  let lower = spawn(sync () => {_sum-between(1, half)});
+  let upper = spawn(sync () => {_sum-between(add-int(half, 1), n)});
   add-int(join(lower), join(upper))
 }

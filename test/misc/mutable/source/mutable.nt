@@ -1,6 +1,5 @@
 import {
   core::int.io {print-int-line},
-  core::layer {axiom-T},
   core::list {length},
   core::sync.cell {borrow, cell, make-cell, mutate},
 }
@@ -15,18 +14,18 @@ define bar(xs-cell: &cell(list(int))) -> unit {
 
 define main() -> unit {
   let xs: list(int) = Cons(1, Cons(2, Nil));
-  let xs-cell = make-cell(lift {xs});
+  let xs-cell = make-cell(xs);
   let _ on xs-cell = {
     let _ = bar(xs-cell);
     mutate(xs-cell, (xs) => {
-      lift {Cons(4, axiom-T(xs))}
+      Cons(4, xs)
     });
     let _ = bar(xs-cell);
     mutate(xs-cell, (_) => {
-      lift {Nil}
+      Nil
     });
     mutate(xs-cell, (xs) => {
-      lift {Cons(4, axiom-T(xs))}
+      Cons(4, xs)
     });
     bar(xs-cell)
   };
