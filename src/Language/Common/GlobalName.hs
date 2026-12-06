@@ -20,7 +20,7 @@ import Language.Common.RuleKind (RuleKind)
 data GlobalName
   = TopLevelFuncTerm Arity IsConstLike IsDestinationPassing
   | TopLevelMetaTerm Arity
-  | TopLevelFuncType Arity IsConstLike Bool
+  | TopLevelFuncType Arity IsConstLike
   | PrimType PT.PrimType
   | PrimOp PrimOp
   | Data Arity [(DD.DefiniteDescription, GlobalName)] IsConstLike
@@ -34,7 +34,7 @@ getIsConstLike gn =
   case gn of
     TopLevelFuncTerm _ isConstLike _ ->
       isConstLike
-    TopLevelFuncType _ isConstLike _ ->
+    TopLevelFuncType _ isConstLike ->
       isConstLike
     Data _ _ isConstLike ->
       isConstLike
@@ -52,7 +52,7 @@ isNullary gn =
       arity == fromInt 0
     TopLevelMetaTerm arity ->
       arity == fromInt 0
-    TopLevelFuncType arity _ _ ->
+    TopLevelFuncType arity _ ->
       arity == fromInt 0
     Data arity _ _ ->
       arity == fromInt 0
@@ -74,8 +74,8 @@ disableConstLikeFlag gn =
   case gn of
     TopLevelFuncTerm arity _ isDestinationPassing ->
       TopLevelFuncTerm arity False isDestinationPassing
-    TopLevelFuncType arity _ isMacro ->
-      TopLevelFuncType arity False isMacro
+    TopLevelFuncType arity _ ->
+      TopLevelFuncType arity False
     Data arity consInfo _ ->
       Data arity consInfo False
     DataIntro dataArity consImpParamNames consSourceFlags discriminant False ->

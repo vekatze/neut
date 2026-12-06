@@ -110,7 +110,7 @@ registerGeist h tag RT.RawGeist {..} = do
   liftIO $ insertToNameMap h name' hint (Just tag) $ do
     if isTermTag tag
       then tagToGlobalName tag arity isConstLike isDestinationPassing
-      else GN.TopLevelFuncType arity isConstLike False
+      else GN.TopLevelFuncType arity isConstLike
 
 lookup ::
   Handle ->
@@ -245,7 +245,7 @@ _getGlobalNames stmt = do
     PostRawStmtNominal {} -> do
       []
     PostRawStmtDefineResource _ m isActual (name, _) _ _ _ _ -> do
-      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True False))]
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
     PostRawStmtTrope _ m (name, _) _ _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
@@ -290,7 +290,7 @@ getGlobalNamesFromDefType stmtKind geist = do
   let mTag = stmtKindTypeToNominalTag stmtKind
   case stmtKind of
     SK.Alias ->
-      [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
+      [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
     SK.Data dataName dataParams consInfoList _ -> do
       let dataArity = Arity.fromInt $ length dataParams
       let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataArity) consInfoList
@@ -318,14 +318,14 @@ _getGlobalNames' stmt = do
       let mTag = stmtKindTypeToNominalTag stmtKind
       case stmtKind of
         SK.Alias ->
-          [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
+          [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
         SK.Data dataName dataParams consInfoList _ -> do
           let dataArity = Arity.fromInt $ length dataParams
           let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
     StmtDefineResource (SavedHint m) isActual name _ _ _ _ _ -> do
-      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True False))]
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     StmtRule kind (SavedHint m) name -> do

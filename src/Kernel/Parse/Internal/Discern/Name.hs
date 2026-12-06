@@ -469,7 +469,7 @@ interpretGlobalTypeName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a term name and cannot appear in type position"
     GN.TopLevelMetaTerm {} -> do
       raiseError m $ "`" <> dd' <> "` is a term name and cannot appear in type position"
-    GN.TopLevelFuncType arity isConstLike _ -> do
+    GN.TopLevelFuncType arity isConstLike -> do
       return $ interpretTopLevelFuncType m dd arity isConstLike
     GN.Data arity _ isConstLike ->
       return $ interpretTopLevelFuncType m dd arity isConstLike
