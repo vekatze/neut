@@ -68,7 +68,7 @@ collectHoistableSlotMap dataSize lowComp =
           collectHoistableSlotMap dataSize cont
     LC.Perform _ cont ->
       collectHoistableSlotMap dataSize cont
-    LC.Switch _ _ defaultBranch ces _ cont -> do
+    LC.Switch _ defaultBranch ces _ cont -> do
       let branchMap = IntMap.unions $ map (collectHoistableSlotMap dataSize) (defaultBranch : map snd ces)
       branchMap <> collectHoistableSlotMap dataSize cont
     LC.TailCall {} ->
@@ -99,7 +99,7 @@ analyzeConflicts slotMap active lowComp =
       let (active', graph1) = stepConflict slotMap active op
       let (outActive, graph2) = analyzeConflicts slotMap active' cont
       (outActive, mergeConflictGraph graph1 graph2)
-    LC.Switch _ _ defaultBranch ces _ cont -> do
+    LC.Switch _ defaultBranch ces _ cont -> do
       let branches = defaultBranch : map snd ces
       let branchResults = map (analyzeConflicts slotMap active) branches
       let branchGraph = foldl' mergeConflictGraph IntMap.empty (map snd branchResults)
@@ -232,12 +232,12 @@ rewriteComp slotAssignment physicalSlotIdentMap lowComp =
               LC.Perform (LC.StackLifetimeEnd physicalSlotID') cont'
         _ ->
           LC.Perform op cont'
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces phiTargets cont -> do
       let defaultBranch' = rewriteComp slotAssignment physicalSlotIdentMap defaultBranch
       let (cs, es) = unzip ces
       let es' = map (rewriteComp slotAssignment physicalSlotIdentMap) es
       let cont' = rewriteComp slotAssignment physicalSlotIdentMap cont
-      LC.Switch d t defaultBranch' (zip cs es') phiTargets cont'
+      LC.Switch d defaultBranch' (zip cs es') phiTargets cont'
     LC.TailCall {} ->
       lowComp
     LC.Unreachable ->

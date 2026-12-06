@@ -197,8 +197,8 @@ makeExposedEntry h dd (domList, cod) = do
   (params, paramValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") domList
   (slots, slotValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "slot") domList
   (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
-  let trailingArgs = replicate LC.internalTrailingArgCount (LT.slotLowType, LC.Int 0)
-  let callArgs = map (\v -> (LT.slotLowType, v)) slotValues ++ trailingArgs
+  let trailingArgs = replicate LC.internalTrailingArgCount (LC.Int 0)
+  let callArgs = slotValues ++ trailingArgs
   returnResult <-
     case cod of
       FCT.Void ->
@@ -208,7 +208,7 @@ makeExposedEntry h dd (domList, cod) = do
         cast h castVar resultValue codType (LC.Return castValue)
   body <-
     uncastValues h (zip slots (zip paramValues domTypes)) $
-      LC.Let resultVar (LC.Call False LT.slotLowType (LC.VarGlobal dd) callArgs) returnResult
+      LC.Let resultVar (LC.Call False (LC.VarGlobal dd) callArgs) returnResult
   return $ LC.DefContent codType (zip params domTypes) body
 
 uncastValues :: Handle -> [(Ident, (LC.Value, LT.LowType))] -> LC.Comp -> App LC.Comp
@@ -268,9 +268,9 @@ mainEntryArity :: Arity.Arity
 mainEntryArity =
   Arity.fromInt 2
 
-mainEntryArgs :: [(LT.LowType, LC.Value)]
+mainEntryArgs :: [LC.Value]
 mainEntryArgs =
-  [(LT.slotLowType, LC.Int 0), (LT.slotLowType, LC.Int 0)]
+  [LC.Int 0, LC.Int 0]
 
 constructMainTerm :: Handle -> DD.DefiniteDescription -> IO LC.DefContent
 constructMainTerm h mainName = do
@@ -284,7 +284,7 @@ constructMainTerm h mainName = do
         LC.Let argcSlot widenArgc $
           LC.Perform (LC.Store LT.slotLowType (LC.VarLocal argcSlot) argcGlobal) $
             LC.Perform (LC.Store LT.Pointer (LC.VarLocal argv) argvGlobal) $
-              LC.Perform (LC.Call False LT.slotLowType (LC.VarGlobal mainName) mainEntryArgs) $
+              LC.Perform (LC.Call False (LC.VarGlobal mainName) mainEntryArgs) $
                 LC.Return (LC.Int 0)
   return $ LC.DefContent cIntLowType [(argc, cIntLowType), (argv, LT.Pointer)] mainTerm
 
@@ -315,22 +315,20 @@ lowerComp h term k =
       (funcVar, func) <- liftIO $ newValueLocal h "func"
       (castFuncVar, castFunc) <- liftIO $ newValueLocal h "func"
       (argVars, argValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") ds
-      let args = zip (replicate (length ds) LT.slotLowType) argValues
-      let codType = LT.slotLowType
       if inTailPosition k
         then
           lowerValue h funcVar v
             =<< lowerValues h (zip argVars ds)
             =<< cast h castFuncVar func LT.Pointer
-            =<< return (LC.TailCall (hasMatchingSignature h v (length ds)) codType castFunc args)
+            =<< return (LC.TailCall (hasMatchingSignature h v (length ds)) castFunc argValues)
         else do
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           let isPure = isSizeQuery forceInline ds
-          rest <- sendResult k codType resultValue
+          rest <- sendResult k LT.slotLowType resultValue
           lowerValue h funcVar v
             =<< lowerValues h (zip argVars ds)
             =<< cast h castFuncVar func LT.Pointer
-            =<< return (LC.Let resultVar (LC.Call isPure codType castFunc args) rest)
+            =<< return (LC.Let resultVar (LC.Call isPure castFunc argValues) rest)
     C.SigmaElim shouldDeallocate slotIndex layout xs v e -> do
       (sigmaVar, sigma) <- liftIO $ newValueLocal h "sigma"
       (elemVars, elems) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "elem") xs
@@ -373,7 +371,7 @@ lowerComp h term k =
       rest <- sendResult k LT.slotLowType phiValue
       (castVar, castValue) <- liftIO $ newValueLocal h "cast"
       lowerValueLetCast h castVar v LT.slotLowType
-        =<< return (LC.Switch castValue LT.slotLowType defaultCase caseList [(phiName, LT.slotLowType)] rest)
+        =<< return (LC.Switch castValue defaultCase caseList [(phiName, LT.slotLowType)] rest)
     C.DestinationReturn dest sizeComp result ->
       liftIO (lowerDestinationReturn h dest sizeComp result)
         >>= liftIO . Reduce.reduce (reduceHandle h)
@@ -644,14 +642,14 @@ lowerCompPrimitive h codeOp k =
           (arg2Var, arg2Value) <- liftIO $ newValueLocal h "arg2"
           (arg3Var, arg3Value) <- liftIO $ newValueLocal h "arg3"
           let isPure = isSizeQuery True [arg1, arg2, arg3]
-          let callArgs = [(LT.slotLowType, arg1Value), (LT.slotLowType, arg2Value), (LT.slotLowType, arg3Value)]
+          let callArgs = [arg1Value, arg2Value, arg3Value]
           rest <- sendResult k LT.slotLowType resultValue
           lowerValue h funcVar func
             =<< lowerValue h arg1Var arg1
             =<< lowerValue h arg2Var arg2
             =<< lowerValue h arg3Var arg3
             =<< cast h castFuncVar funcValue LT.Pointer
-            =<< return . LC.Let resultVar (LC.Call isPure LT.slotLowType castFuncValue callArgs)
+            =<< return . LC.Let resultVar (LC.Call isPure castFuncValue callArgs)
             =<< return rest
 
 lowerCompPrimOp :: Handle -> PrimOp -> [C.Value] -> Cont -> App LC.Comp

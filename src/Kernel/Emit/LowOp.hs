@@ -38,10 +38,10 @@ emitLowOp :: Handle -> LC.Op -> Builder
 emitLowOp ax lowOp = do
   let emitValue' = emitValue (dataSize ax)
   case lowOp of
-    LC.Call isPure codType d ds -> do
-      let renderedArgs = showInternalArgs (dataSize ax) ds
+    LC.Call isPure d ds -> do
+      let renderedArgs = showInternalArgs (dataSize ax) $ map (LT.slotLowType,) ds
       let attributes = if isPure then ["nounwind willreturn memory(read)"] else []
-      unwordsL $ ["call fastcc", emitInternalReturnType codType, emitValue' d <> renderedArgs] <> attributes
+      unwordsL $ ["call fastcc", emitInternalReturnType LT.slotLowType, emitValue' d <> renderedArgs] <> attributes
     LC.MagicCall funcType d ds ->
       unwordsL ["call", emitLowType funcType, emitValue' d <> showArgs (dataSize ax) ds]
     LC.GetElementPtr (basePtr, n) is ->

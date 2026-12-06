@@ -72,7 +72,7 @@ emitLowComp h lowComp =
           error $ "compiler bug: no goal label is found for the block `" <> show (currentLabel h) <> "`"
         Just joinLabel ->
           return $ emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar joinLabel]
-    LC.TailCall mustTail codType f args -> do
+    LC.TailCall mustTail f args -> do
       let tailMarker = if mustTail then "musttail call fastcc" else "tail call fastcc"
       tmp <- Gensym.newIdentFromText (gensymHandle h) "tmp"
       let op =
@@ -81,12 +81,12 @@ emitLowComp h lowComp =
                 [ emitValue (dataSize h) (LC.VarLocal tmp),
                   "=",
                   tailMarker,
-                  emitInternalReturnType codType,
-                  emitValue (dataSize h) f <> showInternalArgs (dataSize h) args
+                  emitInternalReturnType LT.slotLowType,
+                  emitValue (dataSize h) f <> showInternalArgs (dataSize h) (map (LT.slotLowType,) args)
                 ]
       ret <- emitLowComp (h {goalLabel = Nothing}) $ LC.Return (LC.VarLocal tmp)
       return $ op <> ret
-    LC.Switch d lowType defaultBranch branchList phiTargets cont -> do
+    LC.Switch d defaultBranch branchList phiTargets cont -> do
       switchID <- Gensym.newIdentFromText (gensymHandle h) "switch"
       labelList <- mapM (newSwitchCaseLabel (gensymHandle h) switchID) [0 .. length branchList - 1]
       defaultLabel <- newSwitchSpecialLabel (gensymHandle h) switchID "d"
@@ -94,11 +94,11 @@ emitLowComp h lowComp =
             emitOp $
               unwordsL
                 [ "switch",
-                  emitLowType lowType,
+                  emitLowType LT.slotLowType,
                   emitValue (dataSize h) d <> ",",
                   "label",
                   emitIdentAsLabelVar defaultLabel,
-                  showBranchList lowType $ zip (map fst branchList) labelList
+                  showBranchList $ zip (map fst branchList) labelList
                 ]
       let labelBranchList = zip labelList (map snd branchList) ++ [(defaultLabel, defaultBranch)]
       goalLabel <- newSwitchSpecialLabel (gensymHandle h) switchID "g"
@@ -200,13 +200,13 @@ emitLabel :: Builder -> Builder
 emitLabel s =
   s <> ":"
 
-showBranchList :: LT.LowType -> [(Integer, Ident)] -> Builder
-showBranchList lowType xs =
-  "[" <> unwordsL (map (uncurry (showBranch lowType)) xs) <> "]"
+showBranchList :: [(Integer, Ident)] -> Builder
+showBranchList xs =
+  "[" <> unwordsL (map (uncurry showBranch) xs) <> "]"
 
-showBranch :: LT.LowType -> Integer -> Ident -> Builder
-showBranch lowType i label =
-  emitLowType lowType
+showBranch :: Integer -> Ident -> Builder
+showBranch i label =
+  emitLowType LT.slotLowType
     <> " "
     <> integerDec i
     <> ", label "

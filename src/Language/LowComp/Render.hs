@@ -33,15 +33,15 @@ renderComp level comp =
       line level ("let " <> toText' x <> " = " <> renderOp op) <> renderComp level cont
     LC.Perform op cont ->
       line level (renderOp op) <> renderComp level cont
-    LC.Switch value lowType defaultBranch caseList _ cont ->
-      line level ("switch " <> renderValue value <> ": " <> renderLowType lowType <> " {")
+    LC.Switch value defaultBranch caseList _ cont ->
+      line level ("switch " <> renderValue value <> " {")
         <> T.concat (map (renderCase level) caseList)
         <> line level "| default =>"
         <> renderComp (level + 1) defaultBranch
         <> line level "}"
         <> renderComp level cont
-    LC.TailCall _ lowType value args ->
-      line level ("tail-call " <> renderLowType lowType <> " " <> renderValue value <> renderArgs args)
+    LC.TailCall _ value args ->
+      line level ("tail-call " <> renderValue value <> renderValues args)
     LC.Unreachable ->
       line level "⊥"
     LC.Phi values ->
@@ -54,9 +54,9 @@ renderCase level (key, branch) =
 renderOp :: LC.Op -> Text
 renderOp op =
   case op of
-    LC.Call isPure codType value args -> do
+    LC.Call isPure value args -> do
       let prefix = if isPure then "pure-call " else "call "
-      prefix <> renderLowType codType <> " " <> renderValue value <> renderArgs args
+      prefix <> renderValue value <> renderValues args
     LC.MagicCall codType value args ->
       "magic-call " <> renderLowType codType <> " " <> renderValue value <> renderArgs args
     LC.GetElementPtr (base, baseType) indices ->
@@ -89,6 +89,10 @@ renderOp op =
       "free " <> renderValue value <> " (#" <> tshow ident <> ")"
     LC.PrimOp primitive values ->
       "prim-op " <> tshow primitive <> " " <> T.intercalate ", " (map renderValue values)
+
+renderValues :: [LC.Value] -> Text
+renderValues values =
+  "(" <> T.intercalate ", " (map renderValue values) <> ")"
 
 renderArgs :: [(LowType, LC.Value)] -> Text
 renderArgs args =

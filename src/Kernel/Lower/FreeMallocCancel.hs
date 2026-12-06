@@ -34,7 +34,6 @@ data Item
 
 data Switch = Switch
   { switchValue :: LC.Value,
-    switchType :: LT.LowType,
     switchDefault :: Segment,
     switchCases :: [(Integer, Segment)],
     switchPhiTargets :: IORef [(Ident, LT.LowType)]
@@ -43,7 +42,7 @@ data Switch = Switch
 data Terminal
   = TerminalReturn LC.Value
   | TerminalReturnVoid
-  | TerminalTailCall Bool LT.LowType LC.Value [(LT.LowType, LC.Value)]
+  | TerminalTailCall Bool LC.Value [LC.Value]
   | TerminalUnreachable
   | TerminalPhi (IORef [LC.Value])
 
@@ -107,7 +106,7 @@ collectItems pos acc lowComp =
           collectItems (pos + 1) ((pos, FreeItem ptr size op droppedRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainCont op) : acc) cont
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces phiTargets cont -> do
       defaultSegment <- toSegment defaultBranch
       caseSegments <- forM ces $ \(c, e) -> do
         e' <- toSegment e
@@ -116,14 +115,13 @@ collectItems pos acc lowComp =
       let switch =
             Switch
               { switchValue = d,
-                switchType = t,
                 switchDefault = defaultSegment,
                 switchCases = caseSegments,
                 switchPhiTargets = phiTargetsRef
               }
       collectItems (pos + 1) ((pos, SwitchItem switch) : acc) cont
-    LC.TailCall mustTail t f args ->
-      return (reverse acc, TerminalTailCall mustTail t f args)
+    LC.TailCall mustTail f args ->
+      return (reverse acc, TerminalTailCall mustTail f args)
     LC.Unreachable ->
       return (reverse acc, TerminalUnreachable)
     LC.Phi values -> do
@@ -137,8 +135,8 @@ fromSegment segment = do
       return $ LC.Return v
     TerminalReturnVoid ->
       return LC.ReturnVoid
-    TerminalTailCall mustTail t f args ->
-      return $ LC.TailCall mustTail t f args
+    TerminalTailCall mustTail f args ->
+      return $ LC.TailCall mustTail f args
     TerminalUnreachable ->
       return LC.Unreachable
     TerminalPhi valuesRef ->
@@ -174,7 +172,7 @@ prependItem cont item =
         e' <- fromSegment e
         return (c, e')
       phiTargets <- readIORef (switchPhiTargets switch)
-      return $ LC.Switch (switchValue switch) (switchType switch) defaultBranch ces phiTargets cont
+      return $ LC.Switch (switchValue switch) defaultBranch ces phiTargets cont
 
 process :: MatchMode -> Leftover -> GensymHandle.Handle -> Segment -> IO ()
 process matchMode leftover gensymHandle segment =

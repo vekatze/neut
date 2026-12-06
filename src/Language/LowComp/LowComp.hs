@@ -84,8 +84,8 @@ data Comp
   -- `Perform` is `Let` that discards the result of Op. This `Perform` is required separately
   -- since LLVM doesn't allow us to write something like `%foo = store i32 3, i32* %ptr`.
   | Perform Op Comp
-  | Switch Value LowType Comp [(Integer, Comp)] [(Ident, LowType)] Comp
-  | TailCall MustTail LowType Value [(LowType, Value)]
+  | Switch Value Comp [(Integer, Comp)] [(Ident, LowType)] Comp
+  | TailCall MustTail Value [Value]
   | Unreachable -- for empty case analysis
   | Phi [Value]
   deriving (Show)
@@ -110,7 +110,7 @@ data StackAllocInfo = StackAllocInfo
   deriving (Show)
 
 data Op
-  = Call IsPure LowType Value [(LowType, Value)]
+  = Call IsPure Value [Value]
   | MagicCall LowType Value [(LowType, Value)] -- non-tail call (external)
   | GetElementPtr
       (Value, LowType) -- (base pointer, the type of base pointer)
@@ -138,10 +138,10 @@ data Op
 traverseOpValues :: (Applicative f) => (Value -> f Value) -> Op -> f Op
 traverseOpValues f op =
   case op of
-    Call isPure codType value args -> do
+    Call isPure value args -> do
       value' <- f value
-      args' <- traverse (traverse f) args
-      pure $ Call isPure codType value' args'
+      args' <- traverse f args
+      pure $ Call isPure value' args'
     MagicCall codType value args -> do
       value' <- f value
       args' <- traverse (traverse f) args
@@ -264,7 +264,7 @@ getPhiList comp =
       getPhiList cont
     Perform _ cont ->
       getPhiList cont
-    Switch _ _ defaultBranch caseList _ cont -> do
+    Switch _ defaultBranch caseList _ cont -> do
       let branchList = defaultBranch : map snd caseList
       if any reachesJoin branchList
         then getPhiList cont

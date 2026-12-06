@@ -59,7 +59,7 @@ collectRoots roots lowComp =
           collectRoots roots cont
     LC.Perform _ cont ->
       collectRoots roots cont
-    LC.Switch _ _ defaultBranch ces _ cont ->
+    LC.Switch _ defaultBranch ces _ cont ->
       collectRoots (foldl' collectRoots roots (defaultBranch : map snd ces)) cont
     LC.TailCall {} ->
       roots
@@ -117,7 +117,7 @@ analyze roots lowComp =
           (axis, state {freeByRoot = freeByRoot'})
         _ ->
           (axis, state)
-    LC.Switch _ _ defaultBranch ces phiTargets cont -> do
+    LC.Switch _ defaultBranch ces phiTargets cont -> do
       let (contAxis, contState) = analyze roots cont
       let (branchAxes, branchStates) = unzip $ map (analyze roots) (defaultBranch : map snd ces)
       let joinAxis = analyzeSwitchJoin (defaultBranch : map snd ces) (map fst phiTargets) contState
@@ -208,7 +208,7 @@ collectBranchResultOrigin env lowComp =
       collectBranchResultOrigin env' cont
     LC.Perform _ cont ->
       collectBranchResultOrigin env cont
-    LC.Switch _ _ defaultBranch ces phiTargets cont -> do
+    LC.Switch _ defaultBranch ces phiTargets cont -> do
       resultOrigins <- collectMergedBranchResultOrigins env (length phiTargets) (defaultBranch : map snd ces)
       let env' =
             foldl'
@@ -302,12 +302,12 @@ cancelMallocFree dataSize axis lowComp =
               foldr (LC.Perform . LC.StackLifetimeEnd) cont' (IntSet.toAscList stackSlotIDs)
         _ ->
           LC.Perform op cont'
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces phiTargets cont -> do
       let defaultBranch' = cancelMallocFree dataSize axis defaultBranch
       let (cs, es) = unzip ces
       let es' = map (cancelMallocFree dataSize axis) es
       let cont' = cancelMallocFree dataSize axis cont
-      LC.Switch d t defaultBranch' (zip cs es') phiTargets cont'
+      LC.Switch d defaultBranch' (zip cs es') phiTargets cont'
     LC.TailCall {} ->
       lowComp
     LC.Unreachable ->

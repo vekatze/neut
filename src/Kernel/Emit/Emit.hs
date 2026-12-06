@@ -457,7 +457,7 @@ hasMustTailCall :: LC.Comp -> Bool
 hasMustTailCall =
   anyComp $ \comp ->
     case comp of
-      LC.TailCall mustTail _ _ _ ->
+      LC.TailCall mustTail _ _ ->
         mustTail
       _ ->
         False
@@ -466,9 +466,9 @@ hasNonTailSelfCall :: DD.DefiniteDescription -> LC.Comp -> Bool
 hasNonTailSelfCall self =
   anyComp $ \comp ->
     case comp of
-      LC.Let _ (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
+      LC.Let _ (LC.Call _ (LC.VarGlobal callee) _) _ ->
         callee == self
-      LC.Perform (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
+      LC.Perform (LC.Call _ (LC.VarGlobal callee) _) _ ->
         callee == self
       _ ->
         False
@@ -484,7 +484,7 @@ subComps comp =
       [cont]
     LC.Perform _ cont ->
       [cont]
-    LC.Switch _ _ defaultBranch branchList _ cont ->
+    LC.Switch _ defaultBranch branchList _ cont ->
       defaultBranch : map snd branchList ++ [cont]
     _ ->
       []
