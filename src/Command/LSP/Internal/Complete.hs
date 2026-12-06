@@ -473,9 +473,9 @@ isInPresetImport :: FastPresetSummary -> Cand -> Bool
 isInPresetImport presetSummary cand =
   case cand of
     Qualified qualifier _ ->
-      S.member (qualifierText qualifier) (aliasSet presetSummary)
+      Map.member (qualifierText qualifier) (presetMap presetSummary)
     LocallyShadowed qualifier _ ->
-      S.member (qualifierText qualifier) (aliasSet presetSummary)
+      Map.member (qualifierText qualifier) (presetMap presetSummary)
     Bare locator ll ->
       case Map.lookup locator (presetMap presetSummary) of
         Nothing ->
@@ -603,15 +603,13 @@ getAllTopCandidate h currentModule = do
   return (currentCandList ++ concat candListList, fromPresetSummary presetSummary)
 
 data FastPresetSummary = FastPresetSummary
-  { presetMap :: Map.HashMap T.Text (S.Set T.Text),
-    aliasSet :: S.Set T.Text
+  { presetMap :: Map.HashMap T.Text (S.Set T.Text)
   }
 
 fromPresetSummary :: PresetSummary -> FastPresetSummary
 fromPresetSummary summary =
   FastPresetSummary
-    { presetMap = Map.fromList $ map (second $ S.fromList . map BN.reify) summary,
-      aliasSet = S.fromList $ map fst summary
+    { presetMap = Map.fromList $ map (second $ S.fromList . map BN.reify) summary
     }
 
 constructAliasPresetMap :: [(T.Text, Module)] -> AliasPresetMap
