@@ -72,9 +72,9 @@ globalPointer name arity =
 
 makeImmediateMux :: Handle -> IO C.CompStmt
 makeImmediateMux h = do
-  selector <- Gensym.createVar (gensymHandle h) "selector"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra <- Gensym.createVar (gensymHandle h) "extra"
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
   let discard = C.UpIntro C.null
   let copy = C.UpIntro argVar
   Utility.makeMuxStmt (utilityHandle h) O.Transparent DD.imm $
@@ -115,9 +115,9 @@ closureMux =
 
 makeMuxSpecWithLayout :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> IO MuxSpec
 makeMuxSpecWithLayout h layout xts = do
-  selector <- Gensym.createVar (gensymHandle h) "selector"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra@(_, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  (extra, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
   discard <- sigmaDiscard h layout xts argVar extraVar
   copy <- sigmaCopy h layout xts argVar extraVar
   let size = Utility.returnIntComp (toInteger $ CL.cellByteSize layout)
@@ -266,9 +266,9 @@ returnSigmaDataMux ::
   [DataConstructorInfo] ->
   IO C.Comp
 returnSigmaDataMux h dataName opacity shape dataInfo = do
-  selector <- Gensym.createVar (gensymHandle h) "selector"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra@(_, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  (extra, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
   discard <- sigmaDataDiscard h shape dataInfo argVar extraVar
   copy <- sigmaDataCopy h shape dataInfo argVar extraVar
   let dataName' = DD.getFormDD dataName
@@ -283,9 +283,9 @@ returnSigmaEnumMux ::
   O.Opacity ->
   IO C.Comp
 returnSigmaEnumMux h dataName opacity = do
-  selector <- Gensym.createVar (gensymHandle h) "selector"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra <- Gensym.createVar (gensymHandle h) "extra"
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
   let discard = C.UpIntro C.null
   let copy = C.UpIntro argVar
   let dataName' = DD.getFormDD dataName

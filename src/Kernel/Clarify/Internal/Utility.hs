@@ -101,14 +101,11 @@ makeMux ::
   MuxSpec ->
   IO ([Ident], C.Comp)
 makeMux h muxSpec = do
-  let MuxSpec {discard, copy, size, defaultValues} = muxSpec
-  let (argVarName, _) = arg muxSpec
-  let (extraVarName, _) = extra muxSpec
-  let (selectorVarName, selectorVar) = selector muxSpec
+  let MuxSpec {selector, arg, extra, discard, copy, size, defaultValues} = muxSpec
   let defaultCases = zipWith (\i v -> (EC.Int (Selector.defaultLabelSelector i), C.UpIntro v)) [0 ..] defaultValues
   let branchList = (EC.Int Selector.copySelector, copy) : (EC.Int Selector.sizeSelector, size) : defaultCases
-  enumElim <- getEnumElim h [argVarName, extraVarName] selectorVar discard branchList
-  return ([selectorVarName, argVarName, extraVarName], enumElim)
+  enumElim <- getEnumElim h [arg, extra] (C.VarLocal selector) discard branchList
+  return ([selector, arg, extra], enumElim)
 
 makeMuxStmt ::
   Handle ->
@@ -121,9 +118,9 @@ makeMuxStmt h opacity name muxSpec = do
   return $ C.Def name opacity params e
 
 data MuxSpec = MuxSpec
-  { selector :: (Ident, C.Value),
-    arg :: (Ident, C.Value),
-    extra :: (Ident, C.Value),
+  { selector :: Ident,
+    arg :: Ident,
+    extra :: Ident,
     discard :: C.Comp,
     copy :: C.Comp,
     size :: C.Comp,

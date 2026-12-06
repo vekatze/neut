@@ -426,11 +426,11 @@ clarifyStmt h stmt =
     StmtDefineResource (SavedHint m) _ dd resourceID _ discarder copier resourceSize -> do
       let liftedName = DD.makeResourceName dd resourceID
       let context = newContext liftedName
-      selector <- liftIO $ Gensym.createVar (gensymHandle h) "selector"
-      arg@(argVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
-      extra@(extraVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
+      selector <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "selector"
+      arg <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "arg"
+      extra <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "extra"
       size <- clarifyResourceSize resourceSize
-      let resourceArgs = [m :< TM.Var argVarName, m :< TM.Var extraVarName]
+      let resourceArgs = [m :< TM.Var arg, m :< TM.Var extra]
       discard <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal discarder [] resourceArgs [])
       copy <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal copier [] resourceArgs [])
       let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
@@ -557,9 +557,9 @@ registerDefaultEnvType h name defaultValues = do
     let envTypeName = defaultEnvTypeName name
     isAlreadyRegistered <- AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) envTypeName
     unless isAlreadyRegistered $ do
-      selector <- Gensym.createVar (gensymHandle h) "selector"
-      arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-      extra <- Gensym.createVar (gensymHandle h) "extra"
+      selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+      (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+      extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
       let discard = C.UpIntro C.null
       let copy = C.UpIntro argVar
       let size = Utility.returnIntComp Selector.directSize
