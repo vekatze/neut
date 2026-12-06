@@ -218,7 +218,7 @@ parseExposeItem = do
 
 parseTermDef ::
   Bool ->
-  RawStmtKindTerm BN.BaseName ->
+  RawStmtKindTerm ->
   Parser (RT.RawDef BN.BaseName, C) ->
   Parser (RawStmt, C)
 parseTermDef isInNamespace kind defParser = do
@@ -227,7 +227,7 @@ parseTermDef isInNamespace kind defParser = do
   kind' <- lift $ getTermDefKind isInNamespace kind def
   return (RawStmtDefineTerm c1 kind' def, c)
 
-getTermDefKind :: Bool -> RawStmtKindTerm BN.BaseName -> RT.RawDef BN.BaseName -> App (RawStmtKindTerm BN.BaseName)
+getTermDefKind :: Bool -> RawStmtKindTerm -> RT.RawDef BN.BaseName -> App (RawStmtKindTerm)
 getTermDefKind isInNamespace kind def = do
   let defName = RT.getDefName def
   if isInNamespace || notElem defName [BN.mainName, BN.zenName]

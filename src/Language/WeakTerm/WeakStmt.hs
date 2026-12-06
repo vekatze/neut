@@ -20,7 +20,7 @@ import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Hint
 
 type WeakStmtKindTerm =
-  SK.StmtKindTermF DD.DefiniteDescription (BinderF WT.WeakType) WT.WeakType
+  SK.StmtKindTerm WT.WeakType
 
 type WeakStmtKindType =
   SK.StmtKindTypeF (BinderF WT.WeakType)

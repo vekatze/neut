@@ -65,8 +65,8 @@ type RawTropeTarget =
 type RawTropeEntry =
   RT.RawTropeEntryDef RawTropeTarget
 
-type RawStmtKindTerm a =
-  SK.StmtKindTermF a (RawBinder RT.RawType) ()
+type RawStmtKindTerm =
+  SK.StmtKindTerm ()
 
 type RawStmtKindType =
   SK.StmtKindTypeF (RawBinder RT.RawType)
@@ -74,7 +74,7 @@ type RawStmtKindType =
 data RawStmtF name
   = RawStmtDefineTerm
       C
-      (RawStmtKindTerm name)
+      RawStmtKindTerm
       (RT.RawDef name)
   | RawStmtDefineAlias
       C
@@ -128,7 +128,7 @@ data PostRawProgram
 
 data PostRawStmt
   = PostRawStmtDefineTerm
-      (RawStmtKindTerm DD.DefiniteDescription)
+      RawStmtKindTerm
       (RT.RawDef DD.DefiniteDescription)
   | PostRawStmtDefineType
       RawStmtKindType

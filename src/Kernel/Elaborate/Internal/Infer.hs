@@ -211,11 +211,8 @@ inferStmtKindTerm h stmtKind =
     SK.Main t -> do
       t' <- inferType h t
       return $ SK.Main t'
-    SK.DataIntro consName dataParams consImpParams expConsParams discriminant -> do
-      dataParams' <- inferBinder' h dataParams
-      (consImpParams', h') <- inferImpBinder h consImpParams
-      expConsParams' <- inferBinder' h' expConsParams
-      return $ SK.DataIntro consName dataParams' consImpParams' expConsParams' discriminant
+    SK.DataIntro keys ->
+      return $ SK.DataIntro keys
 
 inferStmtKindType :: Handle -> SK.StmtKindType WT.WeakType -> App (SK.StmtKindType WT.WeakType)
 inferStmtKindType h stmtKind =

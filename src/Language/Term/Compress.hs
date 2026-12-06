@@ -182,8 +182,8 @@ compressStmtKindTerm stmtKind =
       DefineMeta
     Main t ->
       Main (compressType t)
-    DataIntro name dataParams consImpParams consParams disc ->
-      DataIntro name (map compressBinder dataParams) (map compressBinder consImpParams) (map compressBinder consParams) disc
+    DataIntro keys ->
+      DataIntro keys
 
 compressStmtKindType :: StmtKindType TM.Type -> StmtKindType (Cofree TM.TypeF ())
 compressStmtKindType stmtKind =

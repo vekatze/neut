@@ -326,11 +326,8 @@ weakenStmtKindTerm stmtKind =
       DefineMeta
     Main t ->
       Main (weakenType t)
-    DataIntro dataName dataParams consImpParams expConsParams discriminant -> do
-      let dataParams' = map weakenTypeBinder dataParams
-      let consImpParams' = map weakenTypeBinder consImpParams
-      let expConsParams' = map weakenTypeBinder expConsParams
-      DataIntro dataName dataParams' consImpParams' expConsParams' discriminant
+    DataIntro keys ->
+      DataIntro keys
 
 weakenStmtKindType :: StmtKindType TM.Type -> StmtKindType WT.WeakType
 weakenStmtKindType stmtKind =

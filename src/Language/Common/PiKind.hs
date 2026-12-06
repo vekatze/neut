@@ -21,7 +21,7 @@ normal :: PiKind
 normal =
   Normal False
 
-fromStmtKind :: SK.StmtKindTermF name binder t -> IsConstLike -> IsDestinationPassing -> PiKind
+fromStmtKind :: SK.StmtKindTerm t -> IsConstLike -> IsDestinationPassing -> PiKind
 fromStmtKind stmtKind isConstLike isDestinationPassing =
   case stmtKind of
     SK.DataIntro {} ->

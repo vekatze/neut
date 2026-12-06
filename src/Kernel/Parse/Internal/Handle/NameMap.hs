@@ -256,7 +256,7 @@ _getGlobalNames stmt = do
       (name, (m, Nothing, GN.Namespace)) : concatMap _getGlobalNames children
 
 getGlobalNamesFromDefTerm ::
-  RawStmtKindTerm DD.DefiniteDescription ->
+  RawStmtKindTerm ->
   RT.RawGeist DD.DefiniteDescription ->
   [NameEntry]
 getGlobalNamesFromDefTerm stmtKind geist = do

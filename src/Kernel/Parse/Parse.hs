@@ -40,7 +40,6 @@ import Language.Common.GlobalName qualified as GN
 import Language.Common.Ident.Reify
 import Language.Common.NominalTag qualified as NT
 import Language.Common.StmtKind qualified as SK
-import Language.RawTerm.RawBinder (getRawBinderName)
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
 import Language.Term.Stmt
@@ -126,8 +125,7 @@ postprocess' h nsPath stmt = do
   case stmt of
     RawStmtDefineTerm _ stmtKind rawDef@(RT.RawDef {geist}) -> do
       let geist' = liftGeist h nsPath geist
-      let stmtKind' = liftStmtKindTerm h nsPath stmtKind
-      [PostRawStmtDefineTerm stmtKind' (rawDef {RT.geist = geist'})]
+      [PostRawStmtDefineTerm stmtKind (rawDef {RT.geist = geist'})]
     RawStmtDefineAlias _ rawDef@(RT.RawTypeDef {typeGeist}) -> do
       let geist' = liftGeist h nsPath typeGeist
       [PostRawStmtDefineType SK.Alias (rawDef {RT.typeGeist = geist'})]
@@ -159,25 +157,6 @@ postprocess' h nsPath stmt = do
 liftGeist :: Locator.Handle -> [BN.BaseName] -> RT.RawGeistF v BN.BaseName -> RT.RawGeistF v DD.DefiniteDescription
 liftGeist h nsPath geist = do
   fmap (Locator.attachCurrentLocatorWithin h nsPath) geist
-
-liftStmtKindTerm :: Locator.Handle -> [BN.BaseName] -> RawStmtKindTerm BN.BaseName -> RawStmtKindTerm DD.DefiniteDescription
-liftStmtKindTerm _h nsPath stmtKind = do
-  case stmtKind of
-    SK.Define ->
-      SK.Define
-    SK.Inline ->
-      SK.Inline
-    SK.Constant ->
-      SK.Constant
-    SK.Template ->
-      SK.Template
-    SK.DefineMeta ->
-      SK.DefineMeta
-    SK.Main t ->
-      SK.Main t
-    SK.DataIntro name dataParams consImpParams expConsParams discriminant -> do
-      let name' = Locator.attachCurrentLocatorWithin _h nsPath name
-      SK.DataIntro name' dataParams consImpParams expConsParams discriminant
 
 liftRawCons :: Locator.Handle -> [BN.BaseName] -> RawConsInfo BN.BaseName -> RawConsInfo DD.DefiniteDescription
 liftRawCons h nsPath (RawConsInfo {hint, name, impParams, expParams, endLoc}) = do
@@ -230,8 +209,7 @@ rawParamKeyEntries stmt = do
       let isConstLike = RT.isConstLike geist
       let m = RT.hint geist
       case stmtKind of
-        SK.DataIntro _ _ _ expConsParams _ -> do
-          let expKeys = map getRawBinderName expConsParams
+        SK.DataIntro expKeys -> do
           [ ParamKey.Entry
               { entryHint = m,
                 entryName = name,
@@ -293,8 +271,7 @@ cachedParamKeyEntries stmt = do
   case stmt of
     StmtDefineTerm isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
-        SK.DataIntro _ _ _ expConsParams _ -> do
-          let expKeys = map (toText . getBinderIdent) expConsParams
+        SK.DataIntro expKeys -> do
           [ ParamKey.Entry
               { entryHint = m,
                 entryName = name,

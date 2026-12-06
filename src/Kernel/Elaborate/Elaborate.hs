@@ -736,11 +736,8 @@ elaborateStmtKindTerm h stmtKind =
     SK.Main t -> do
       t' <- elaborateType h t
       return $ SK.Main t'
-    SK.DataIntro dataName dataParams consImpParams expConsParams discriminant -> do
-      dataParams' <- mapM (elaborateWeakBinder h) dataParams
-      consImpParams' <- mapM (elaborateWeakBinder h) consImpParams
-      expConsParams' <- mapM (elaborateWeakBinder h) expConsParams
-      return $ SK.DataIntro dataName dataParams' consImpParams' expConsParams' discriminant
+    SK.DataIntro keys ->
+      return $ SK.DataIntro keys
 
 elaborateStmtKindType :: Handle -> SK.StmtKindType WT.WeakType -> App (SK.StmtKindType TM.Type)
 elaborateStmtKindType h stmtKind =

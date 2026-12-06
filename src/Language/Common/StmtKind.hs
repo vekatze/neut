@@ -1,7 +1,6 @@
 module Language.Common.StmtKind
-  ( StmtKindTermF (..),
+  ( StmtKindTerm (..),
     StmtKindTypeF (..),
-    StmtKindTerm,
     StmtKindType,
     toOpacityTerm,
     toLowOpacityTerm,
@@ -19,30 +18,27 @@ import Data.Text qualified as T
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.Discriminant qualified as D
+import Language.Common.Key
 import Language.Common.NominalTag qualified as NT
 import Language.Common.Opacity qualified as O
 
-data StmtKindTermF name binder t
+data StmtKindTerm t
   = Define
   | Inline
   | Constant
   | Template
   | DefineMeta
   | Main t
-  | DataIntro name [binder] [binder] [binder] D.Discriminant
+  | DataIntro [Key]
 
 data StmtKindTypeF binder
   = Alias
   | Data DD.DefiniteDescription [binder] [DI.StmtConsInfo binder]
 
-type StmtKindTerm a =
-  StmtKindTermF DD.DefiniteDescription (BinderF a) a
-
 type StmtKindType a =
   StmtKindTypeF (BinderF a)
 
-toOpacityTerm :: StmtKindTermF name x t -> O.Opacity
+toOpacityTerm :: StmtKindTerm t -> O.Opacity
 toOpacityTerm stmtKind =
   case stmtKind of
     Define ->
@@ -60,7 +56,7 @@ toOpacityTerm stmtKind =
     DataIntro {} ->
       O.Transparent
 
-toLowOpacityTerm :: StmtKindTermF name x t -> O.Opacity
+toLowOpacityTerm :: StmtKindTerm t -> O.Opacity
 toLowOpacityTerm stmtKind =
   case stmtKind of
     Define ->
@@ -86,7 +82,7 @@ toLowOpacityType stmtKind =
     Data {} ->
       O.Opaque
 
-isDeferredStmtKind :: StmtKindTermF name binder t -> Bool
+isDeferredStmtKind :: StmtKindTerm t -> Bool
 isDeferredStmtKind stmtKind =
   case stmtKind of
     Template ->
@@ -96,7 +92,7 @@ isDeferredStmtKind stmtKind =
     _ ->
       False
 
-isEmittedStmtKind :: StmtKindTermF name binder t -> Bool
+isEmittedStmtKind :: StmtKindTerm t -> Bool
 isEmittedStmtKind stmtKind =
   case stmtKind of
     Define ->
@@ -114,7 +110,7 @@ isEmittedStmtKind stmtKind =
     DataIntro {} ->
       True
 
-isMetaStmtKind :: StmtKindTermF name binder t -> Bool
+isMetaStmtKind :: StmtKindTerm t -> Bool
 isMetaStmtKind stmtKind =
   case stmtKind of
     DefineMeta ->
@@ -122,7 +118,7 @@ isMetaStmtKind stmtKind =
     _ ->
       False
 
-toNominalTag :: StmtKindTermF name binder t -> Maybe NT.NominalTag
+toNominalTag :: StmtKindTerm t -> Maybe NT.NominalTag
 toNominalTag stmtKind =
   case stmtKind of
     Define ->
@@ -140,8 +136,8 @@ toNominalTag stmtKind =
     DataIntro {} ->
       Nothing
 
-toText :: StmtKindTermF name binder t -> T.Text
+toText :: StmtKindTerm t -> T.Text
 toText =
   maybe "define" NT.toText . toNominalTag
 
-deriveBinary [''StmtKindTermF, ''StmtKindTypeF]
+deriveBinary [''StmtKindTerm, ''StmtKindTypeF]

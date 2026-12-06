@@ -116,7 +116,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
                   m :< RT.DataIntro attr (name consInfo) dataArgs'' consImpArgs' (map fst expConsArgs')
       let introRule =
             PostRawStmtDefineTerm
-              (SK.DataIntro (name consInfo) dataParams' consImpParams expConsParams discriminant)
+              (SK.DataIntro (map getRawBinderName expConsParams))
               ( RT.RawDef
                   { geist =
                       RT.RawGeist

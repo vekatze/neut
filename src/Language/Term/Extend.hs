@@ -50,8 +50,8 @@ extendStmtKindTerm stmtKind =
       DefineMeta
     Main t ->
       Main (extendType t)
-    DataIntro name dataParams consImpParams consParams disc ->
-      DataIntro name (map extendBinder dataParams) (map extendBinder consImpParams) (map extendBinder consParams) disc
+    DataIntro keys ->
+      DataIntro keys
 
 extendStmtKindType :: StmtKindType (Cofree TM.TypeF ()) -> StmtKindType TM.Type
 extendStmtKindType stmtKind =

@@ -312,7 +312,7 @@ ensureNotReservedByImport h m dd = do
     _ ->
       return ()
 
-discernStmtKindTerm :: H.Handle -> RawStmtKindTerm DD.DefiniteDescription -> Hint -> App (SK.StmtKindTerm WT.WeakType)
+discernStmtKindTerm :: H.Handle -> RawStmtKindTerm -> Hint -> App (SK.StmtKindTerm WT.WeakType)
 discernStmtKindTerm h stmtKind m =
   case stmtKind of
     SK.Define ->
@@ -328,13 +328,8 @@ discernStmtKindTerm h stmtKind m =
     SK.Main _ -> do
       unitType <- getUnitType h m
       return $ SK.Main unitType
-    SK.DataIntro dataName dataParams consImpParams expConsParams discriminant -> do
-      (dataParams', h') <- discernParams TypeBinder h dataParams Nothing
-      (consImpParams', h'') <- discernParams TypeBinder h' consImpParams Nothing
-      (expConsParams', h''') <- discernParams TermBinder h'' expConsParams Nothing
-      forM_ (dataParams' ++ consImpParams' ++ expConsParams') $ \(_, _, x, _) -> do
-        liftIO $ Unused.deleteVariable (H.unusedHandle h''') x
-      return $ SK.DataIntro dataName dataParams' consImpParams' expConsParams' discriminant
+    SK.DataIntro keys ->
+      return $ SK.DataIntro keys
 
 discernStmtKindType :: H.Handle -> RawStmtKindType -> App (SK.StmtKindType WT.WeakType)
 discernStmtKindType h stmtKind =
