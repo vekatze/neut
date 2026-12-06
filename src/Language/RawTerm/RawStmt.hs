@@ -95,7 +95,7 @@ data RawStmtF name
       (C, RT.RawTerm) -- copier
       (C, RT.RawTerm) -- resourceSize
       C
-  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry) Loc
+  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry)
   | RawStmtRule
       RuleKind
       C
@@ -106,10 +106,10 @@ data RawStmtF name
       (C, RT.RawTerm, RT.RawType)
       C
       Loc
-  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
+  | RawStmtNominal C (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
   | RawStmtForeign C (SE.Series RawForeignItem)
   | RawStmtExpose C (SE.Series RawExposeItem)
-  | RawStmtNamespace C Hint (name, C) C [(RawStmtF name, C)] Loc
+  | RawStmtNamespace C Hint (name, C) C [(RawStmtF name, C)]
 
 type RawStmt =
   RawStmtF BN.BaseName
@@ -149,12 +149,11 @@ data PostRawStmt
       Hint
       (DD.DefiniteDescription, C)
       (SE.Series RawTropeEntry)
-      Loc
   | PostRawStmtRule
       RuleKind
       Hint
       DD.DefiniteDescription
-  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
+  | PostRawStmtNominal C (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
   | PostRawStmtForeign C (SE.Series RawForeignItem)
   | PostRawStmtExpose C [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]

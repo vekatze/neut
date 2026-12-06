@@ -125,11 +125,11 @@ inferStmt h stmt =
       return $ WeakStmtTrope m name tropeEntryList'
     WeakStmtRule kind m dd -> do
       return $ WeakStmtRule kind m dd
-    WeakStmtNominal m geistList -> do
+    WeakStmtNominal geistList -> do
       geistList' <- forM geistList $ \(tag, geist) -> do
         geist' <- inferGeist h geist
         return (tag, geist')
-      return $ WeakStmtNominal m geistList'
+      return $ WeakStmtNominal geistList'
     WeakStmtForeign foreignList ->
       return $ WeakStmtForeign foreignList
     WeakStmtExpose exportList ->

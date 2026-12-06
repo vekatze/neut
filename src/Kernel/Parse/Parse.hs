@@ -126,7 +126,7 @@ postprocess h (RawProgram m importList requireList stmtList) = do
 collectNominalDecls :: PostRawStmt -> [DD.DefiniteDescription]
 collectNominalDecls stmt =
   case stmt of
-    PostRawStmtNominal _ _ geistList ->
+    PostRawStmtNominal _ geistList ->
       flip map (SE.extract geistList) $ \(_, geist, _) -> fst $ RT.name geist
     PostRawStmtNamespace _ _ children ->
       concatMap collectNominalDecls children
@@ -161,20 +161,20 @@ postprocess' h nsPath stmt = do
     RawStmtDefineResource c m isActual (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       [PostRawStmtDefineResource c m isActual (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
-    RawStmtTrope c m (name, c1) tropeEntryList loc -> do
+    RawStmtTrope c m (name, c1) tropeEntryList -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtTrope c m (name', c1) tropeEntryList loc]
+      [PostRawStmtTrope c m (name', c1) tropeEntryList]
     RawStmtRule kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       defineRule kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc
-    RawStmtNominal c m geistList -> do
+    RawStmtNominal c geistList -> do
       let geistList' = fmap (\(tag, geist, endLoc) -> (tag, liftGeist h nsPath geist, endLoc)) geistList
-      [PostRawStmtNominal c m geistList']
+      [PostRawStmtNominal c geistList']
     RawStmtForeign m foreignList -> do
       [PostRawStmtForeign m foreignList]
     RawStmtExpose c exportList -> do
       [PostRawStmtExpose c (SE.extract exportList)]
-    RawStmtNamespace _ m (name, _) _ children _ -> do
+    RawStmtNamespace _ m (name, _) _ children -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let children' = concatMap (postprocess' h (nsPath ++ [name]) . fst) children
       [PostRawStmtNamespace m name' children']
@@ -279,7 +279,7 @@ rawParamKeyEntries stmt = do
             ]
     PostRawStmtDefineType {} ->
       []
-    PostRawStmtNominal _ _ geistList ->
+    PostRawStmtNominal _ geistList ->
       flip concatMap (SE.extract geistList) $ \(tag, geist, _) ->
         if NT.isTermTag tag
           then do

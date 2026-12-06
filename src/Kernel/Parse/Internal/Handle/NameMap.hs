@@ -246,7 +246,7 @@ _getGlobalNames stmt = do
       []
     PostRawStmtDefineResource _ m isActual (name, _) _ _ _ _ -> do
       [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
-    PostRawStmtTrope _ m (name, _) _ _ -> do
+    PostRawStmtTrope _ m (name, _) _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
       []

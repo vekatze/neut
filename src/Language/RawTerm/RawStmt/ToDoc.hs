@@ -371,7 +371,7 @@ docFromStmt stmt =
             PI.horizontal $ D.text $ BN.reify name,
             PI.inject $ SE.toDoc $ fmap RT.toDoc series
           ]
-    RawStmtTrope c1 _ (name, c2) tropeEntryList _ -> do
+    RawStmtTrope c1 _ (name, c2) tropeEntryList -> do
       attachStmtComment (c1 ++ c2) $
         PI.arrange
           [ PI.horizontal $ D.text "trope",
@@ -395,7 +395,7 @@ docFromStmt stmt =
             PI.horizontal $ D.text (BN.reify name),
             PI.inject $ SE.toDoc $ fmap RT.toDoc series
           ]
-    RawStmtNominal c _ geistList -> do
+    RawStmtNominal c geistList -> do
       attachStmtComment c $
         D.join
           [ D.text "nominal ",
@@ -415,7 +415,7 @@ docFromStmt stmt =
           [ D.text "expose ",
             exposeList'
           ]
-    RawStmtNamespace c1 _ (name, c2) c3 stmtList _ -> do
+    RawStmtNamespace c1 _ (name, c2) c3 stmtList -> do
       attachStmtComment (c1 ++ c2) $
         D.join
           [ D.text "namespace ",

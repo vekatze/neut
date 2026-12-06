@@ -118,9 +118,8 @@ parseNamespace h = do
   (name, c2) <- baseName
   c3 <- delimiter "{"
   stmtList <- many $ parseStmt True h
-  loc <- getCurrentLoc
   c <- delimiter "}"
-  return (RawStmtNamespace c1 m (name, c2) c3 stmtList loc, c)
+  return (RawStmtNamespace c1 m (name, c2) c3 stmtList, c)
 
 parseImportEntryList :: Parser (SE.Series RawImportEntry, C)
 parseImportEntryList = do
@@ -270,14 +269,13 @@ parseTrope h = do
   c1 <- keyword "trope"
   m <- getCurrentHint
   name <- baseName
-  (tropeEntryList, loc, c) <- parseTropeEntryBlock h
-  return (RawStmtTrope c1 m name tropeEntryList loc, c)
+  (tropeEntryList, c) <- parseTropeEntryBlock h
+  return (RawStmtTrope c1 m name tropeEntryList, c)
 
-parseTropeEntryBlock :: Handle -> Parser (SE.Series RawTropeEntry, Loc, C)
+parseTropeEntryBlock :: Handle -> Parser (SE.Series RawTropeEntry, C)
 parseTropeEntryBlock h = do
   c1 <- delimiter "{"
   entries <- many $ parseTropeEntry h
-  loc <- getCurrentLoc
   c2 <- delimiter "}"
   let tropeEntrySeries =
         case entries of
@@ -287,7 +285,7 @@ parseTropeEntryBlock h = do
               }
           entry : rest ->
             SE.fromListWithComment (Just SE.Brace) SE.Comma $ (c1, entry) : map ([],) rest
-  return (tropeEntrySeries, loc, c2)
+  return (tropeEntrySeries, c2)
 
 parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
 parseTropeEntry h = do
@@ -306,9 +304,8 @@ parseTropeTarget h = do
 parseNominal :: Handle -> Parser (RawStmt, C)
 parseNominal h = do
   c1 <- keyword "nominal"
-  m <- getCurrentHint
   (geists, c) <- seriesBrace $ parseNominalEntry h
-  return (RawStmtNominal c1 m geists, c)
+  return (RawStmtNominal c1 geists, c)
 
 parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalEntry h =

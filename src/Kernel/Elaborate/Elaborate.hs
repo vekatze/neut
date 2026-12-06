@@ -158,7 +158,7 @@ saveLocationTree h t = do
 analyzeStmtList :: Handle -> [WeakStmt] -> App [WeakStmt]
 analyzeStmtList h stmtList = do
   requireBranchAgreement h
-  let nominalNames = S.fromList [G.name geist | WeakStmtNominal _ geistList <- stmtList, (_, geist) <- geistList]
+  let nominalNames = S.fromList [G.name geist | WeakStmtNominal geistList <- stmtList, (_, geist) <- geistList]
   forM stmtList $ \stmt -> do
     liftIO $ reportTrace h Report.PreTermPhase "preterm" stmt
     stmt' <- Infer.inferStmt h stmt
@@ -399,7 +399,7 @@ elaborateStmt' h stmt = do
       return ([tropeStmt], concat remarks)
     WeakStmtRule kind m dd -> do
       return ([StmtRule kind (SavedHint m) dd], [])
-    WeakStmtNominal _ geistList -> do
+    WeakStmtNominal geistList -> do
       forM_ geistList $ \(tag, geist) ->
         when (isExpandedTag tag) $
           liftIO $

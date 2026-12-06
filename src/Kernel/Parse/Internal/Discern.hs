@@ -188,7 +188,7 @@ discernStmt h stmt = do
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
-    PostRawStmtTrope _ m (dd, _) tropeEntryList _ -> do
+    PostRawStmtTrope _ m (dd, _) tropeEntryList -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
@@ -205,12 +205,12 @@ discernStmt h stmt = do
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtRule kind m dd]
-    PostRawStmtNominal _ m geistList -> do
+    PostRawStmtNominal _ geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
         NameMap.registerGeist (H.nameMapHandle h) tag geist
         geist' <- discernGeist h endLoc geist
         return (tag, geist')
-      return [WeakStmtNominal m geistList']
+      return [WeakStmtNominal geistList']
     PostRawStmtForeign _ foreignList -> do
       let foreignList' = SE.extract foreignList
       ensureNoDuplicateForeignName h S.empty foreignList'
