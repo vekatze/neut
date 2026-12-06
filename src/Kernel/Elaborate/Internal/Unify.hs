@@ -10,6 +10,7 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.HashMap.Strict qualified as Map
 import Data.List (partition)
 import Data.Set qualified as S
@@ -38,6 +39,7 @@ import Language.WeakTerm.Holes
 import Language.WeakTerm.Subst qualified as Subst
 import Language.WeakTerm.ToText (makeMessageNaming, toTextTypeNamed)
 import Language.WeakTerm.WeakTerm qualified as WT
+import Logger.Hint
 import Logger.Log qualified as L
 import Logger.LogLevel qualified as L
 
@@ -68,7 +70,12 @@ throwTypeErrors :: Handle -> [SuspendedConstraint] -> App a
 throwTypeErrors h susList = do
   sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
   errorList <- mapM (\(C.SuspendedConstraint (_, (_, c))) -> constraintToRemark h sub c) susList
-  throwError $ E.MakeError errorList
+  throwError $ E.MakeError $ nubOrdOn getPositionAndContent errorList
+
+getPositionAndContent :: L.Log -> (Maybe (FilePath, Loc), T.Text)
+getPositionAndContent l = do
+  let position = fmap (\(SavedHint m) -> (hintFilePath m, hintLocation m)) (L.position l)
+  (position, L.content l)
 
 constraintToRemark :: Handle -> THS.TypeHoleSubst -> C.Constraint -> App L.Log
 constraintToRemark h sub c = do
