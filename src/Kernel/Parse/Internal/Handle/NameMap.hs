@@ -291,7 +291,7 @@ getGlobalNamesFromDefType stmtKind geist = do
   case stmtKind of
     SK.Alias ->
       [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
-    SK.Data dataName dataParams consInfoList _ -> do
+    SK.Data dataName dataParams consInfoList -> do
       let dataArity = Arity.fromInt $ length dataParams
       let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataArity) consInfoList
       (dataName, (m, mTag, GN.Data dataArity (map stripTag consNameArrowList) isConstLike)) : consNameArrowList
@@ -319,7 +319,7 @@ _getGlobalNames' stmt = do
       case stmtKind of
         SK.Alias ->
           [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
-        SK.Data dataName dataParams consInfoList _ -> do
+        SK.Data dataName dataParams consInfoList -> do
           let dataArity = Arity.fromInt $ length dataParams
           let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike

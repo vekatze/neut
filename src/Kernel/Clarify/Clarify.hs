@@ -412,7 +412,7 @@ clarifyStmt h stmt =
       liftIO $ registerDefaultEnvType h f defaultValues
       let xts = impParams ++ expParams ++ map fst defaultParams
       case stmtKind of
-        SK.Data name dataParams consInfoList _ -> do
+        SK.Data name dataParams consInfoList -> do
           let consInfoList' = map snd consInfoList
           clarifyDataTypeDef h name dataParams consInfoList'
         _ -> do

@@ -341,7 +341,7 @@ discernStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.Data dataName dataParams consInfoList isNominal -> do
+    SK.Data dataName dataParams consInfoList -> do
       (dataParams', h') <- discernParams TypeBinder h dataParams Nothing
       let discernConsInfo (savedHint, consInfo) = do
             (consImpParams', h'') <- discernParams TypeBinder h' (DI.consImpParams consInfo) Nothing
@@ -353,7 +353,7 @@ discernStmtKindType h stmtKind =
         liftIO $ Unused.deleteVariable (H.unusedHandle h') x
       forM_ dataParams' $ \(_, _, x, _) -> do
         liftIO $ Unused.deleteVariable (H.unusedHandle h') x
-      return $ SK.Data dataName dataParams' consInfoList' isNominal
+      return $ SK.Data dataName dataParams' consInfoList'
 
 getUnitType :: H.Handle -> Hint -> App WT.WeakType
 getUnitType h m = do

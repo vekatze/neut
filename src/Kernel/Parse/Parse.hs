@@ -119,30 +119,7 @@ parseSource h source cacheOrContent = do
 postprocess :: Locator.Handle -> RawProgram -> PostRawProgram
 postprocess h (RawProgram m importList _ stmtList) = do
   let stmtList' = concatMap (postprocess' h [] . fst) stmtList
-  let nominalNameList = concatMap collectNominalDecls stmtList'
-  let stmtList'' = map (markNominalData nominalNameList) stmtList'
-  PostRawProgram m importList stmtList''
-
-collectNominalDecls :: PostRawStmt -> [DD.DefiniteDescription]
-collectNominalDecls stmt =
-  case stmt of
-    PostRawStmtNominal geistList ->
-      flip map (SE.extract geistList) $ \(_, geist, _) -> fst $ RT.name geist
-    PostRawStmtNamespace _ _ children ->
-      concatMap collectNominalDecls children
-    _ ->
-      []
-
-markNominalData :: [DD.DefiniteDescription] -> PostRawStmt -> PostRawStmt
-markNominalData nominalNameList stmt =
-  case stmt of
-    PostRawStmtDefineType (SK.Data dataName dataParams consInfoList _) def
-      | dataName `elem` nominalNameList ->
-          PostRawStmtDefineType (SK.Data dataName dataParams consInfoList True) def
-    PostRawStmtNamespace m name children ->
-      PostRawStmtNamespace m name (map (markNominalData nominalNameList) children)
-    _ ->
-      stmt
+  PostRawProgram m importList stmtList'
 
 postprocess' :: Locator.Handle -> [BN.BaseName] -> RawStmt -> [PostRawStmt]
 postprocess' h nsPath stmt = do

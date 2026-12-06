@@ -190,8 +190,8 @@ compressStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    Data name params consInfoList isNominal ->
-      Data name (map compressBinder params) (map (second compressConsInfo) consInfoList) isNominal
+    Data name params consInfoList ->
+      Data name (map compressBinder params) (map (second compressConsInfo) consInfoList)
 
 compressConsInfo ::
   DI.ConsInfo (BinderF TM.Type) ->

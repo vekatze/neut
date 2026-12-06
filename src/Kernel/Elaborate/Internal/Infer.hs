@@ -222,13 +222,13 @@ inferStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.Data dataName dataParams consInfoList isNominal -> do
+    SK.Data dataName dataParams consInfoList -> do
       dataParams' <- inferBinder' h dataParams
       consInfoList' <- forM consInfoList $ \(savedHint, consInfo) -> do
         (consImpParams', h') <- inferImpBinder h (DI.consImpParams consInfo)
         consParams' <- inferBinder' h' (DI.consParams consInfo)
         return (savedHint, consInfo {DI.consImpParams = consImpParams', DI.consParams = consParams'})
-      return $ SK.Data dataName dataParams' consInfoList' isNominal
+      return $ SK.Data dataName dataParams' consInfoList'
 
 makeWeakCoreType ::
   Hint ->

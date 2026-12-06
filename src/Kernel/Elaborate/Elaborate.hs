@@ -709,7 +709,7 @@ makeDataInfoEntries ::
   [(DD.DefiniteDescription, DI.DataInfo (BinderF t))]
 makeDataInfoEntries dataName stmtKind =
   case stmtKind of
-    SK.Data _ dataParams consInfoList _ ->
+    SK.Data _ dataParams consInfoList ->
       [ ( dataName,
           DI.DataInfo
             { DI.dataParams = dataParams,
@@ -747,7 +747,7 @@ elaborateStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.Data dataName dataParams consInfoList isNominal -> do
+    SK.Data dataName dataParams consInfoList -> do
       dataParams' <- mapM (elaborateWeakBinder h) dataParams
       dataParams'' <- mapM (inlineBinder h) dataParams'
       consInfoList' <- forM consInfoList $ \(savedHint, consInfo) -> do
@@ -759,7 +759,7 @@ elaborateStmtKindType h stmtKind =
         let consInfo' =
               consInfo {DI.consImpParams = consImpParams'', DI.consParams = consParams'', DI.consParamLayouts = layouts}
         return (savedHint, consInfo')
-      return $ SK.Data dataName dataParams'' consInfoList' isNominal
+      return $ SK.Data dataName dataParams'' consInfoList'
 
 resolveFieldLayout :: Handle -> BinderF TM.Type -> App CL.FieldStorage
 resolveFieldLayout h (m, k, _, t) =

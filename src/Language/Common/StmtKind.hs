@@ -20,7 +20,6 @@ import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
-import Language.Common.IsNominal (IsNominal)
 import Language.Common.NominalTag qualified as NT
 import Language.Common.Opacity qualified as O
 
@@ -35,7 +34,7 @@ data StmtKindTermF name binder t
 
 data StmtKindTypeF binder
   = Alias
-  | Data DD.DefiniteDescription [binder] [DI.StmtConsInfo binder] IsNominal
+  | Data DD.DefiniteDescription [binder] [DI.StmtConsInfo binder]
 
 type StmtKindTerm a =
   StmtKindTermF DD.DefiniteDescription (BinderF a) a

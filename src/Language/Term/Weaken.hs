@@ -337,7 +337,7 @@ weakenStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    Data dataName dataParams consInfoList isNominal -> do
+    Data dataName dataParams consInfoList -> do
       let dataParams' = map weakenTypeBinder dataParams
       let weakenConsInfo consInfo =
             consInfo
@@ -345,7 +345,7 @@ weakenStmtKindType stmtKind =
                 DI.consParams = map weakenTypeBinder (DI.consParams consInfo)
               }
       let consInfoList' = map (second weakenConsInfo) consInfoList
-      Data dataName dataParams' consInfoList' isNominal
+      Data dataName dataParams' consInfoList'
 
 weakenForeign :: F.Foreign -> WT.WeakForeign
 weakenForeign foreignItem@(F.Foreign m _ _) =
