@@ -12,7 +12,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Geist qualified as G
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.NominalTag
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind qualified as SK
@@ -20,15 +20,15 @@ import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Hint
 
 type WeakStmtKindTerm =
-  SK.BaseStmtKindTerm DD.DefiniteDescription (BinderF WT.WeakType) WT.WeakType
+  SK.StmtKindTerm WT.WeakType
 
 type WeakStmtKindType =
-  SK.BaseStmtKindType (BinderF WT.WeakType)
+  SK.StmtKindTypeF (BinderF WT.WeakType)
 
 data WeakStmt
   = WeakStmtDefineTerm
       IsConstLike
-      IsDestPassing
+      IsDestinationPassing
       WeakStmtKindTerm
       Hint
       DD.DefiniteDescription
@@ -60,20 +60,20 @@ data WeakStmt
       Hint
       DD.DefiniteDescription
       [WeakTropeEntry]
-  | WeakStmtVariadic RuleKind Hint DD.DefiniteDescription
-  | WeakStmtNominal Hint [(NominalTag, G.Geist WT.WeakType)]
+  | WeakStmtRule RuleKind Hint DD.DefiniteDescription
+  | WeakStmtNominal [(NominalTag, G.Geist WT.WeakType)]
   | WeakStmtForeign [WT.WeakForeign]
   | WeakStmtExpose [(Hint, DD.DefiniteDescription, EN.ExternalName)]
   | WeakStmtNamespace Hint DD.DefiniteDescription
 
 data WeakTropeEntry = WeakTropeEntry
-  { weakTropeEntryLoc :: Hint,
-    weakTropeEntryTarget :: DD.DefiniteDescription,
+  { weakTropeEntryHint :: Hint,
+    weakTropeEntryTargetName :: DD.DefiniteDescription,
     weakTropeEntryTargetArgs :: [WT.WeakType],
     weakTropeEntryExpParams :: [BinderF WT.WeakType],
     weakTropeEntryDefaultParams :: [BinderF WT.WeakType],
-    weakTropeEntryIsDestPassing :: IsDestPassing,
-    weakTropeEntryCod :: WT.WeakType,
+    weakTropeEntryIsDestinationPassing :: IsDestinationPassing,
+    weakTropeEntryCodType :: WT.WeakType,
     weakTropeEntryBody :: WT.WeakTerm,
     weakTropeEntryHelperName :: DD.DefiniteDescription
   }

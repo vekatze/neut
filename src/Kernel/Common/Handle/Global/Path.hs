@@ -1,8 +1,6 @@
 module Kernel.Common.Handle.Global.Path
   ( Handle (..),
     new,
-    ensureNotInDependencyDir,
-    getBaseName,
     getExecutableOutputPath,
     getForeignDir,
     getForeignInputRecordPath,
@@ -11,34 +9,23 @@ module Kernel.Common.Handle.Global.Path
     getBuildDir,
     getExpandedClangOptionPath,
     getLinkResponseFilePath,
-    getInstallDir,
     sourceToOutputPath,
-    getSourceCachePath,
-    getSourceCompletionCachePath,
-    getSourceLocationCachePath,
-    attachOutputPath,
+    getDefinitionCachePath,
+    getCompletionCachePath,
+    getLocationCachePath,
     getOutputPathForEntryPoint,
-    getLastModifiedSup,
-    getLastModifiedInf,
-    unrollPath,
-    ensureNotFile,
   )
 where
 
 import App.App (App)
-import App.Run (raiseError')
 import Control.Comonad.Cofree
-import Control.Exception (IOException, try)
-import Control.Monad (unless, when)
 import Control.Monad.IO.Class
 import Data.ByteString.UTF8 qualified as B
 import Data.IORef
-import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as T
-import Data.Time
 import Ens.Ens qualified as E
 import Ens.ToDoc qualified as E
-import Kernel.Common.Allocator (showAllocator)
+import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.ClangOption qualified as CL
 import Kernel.Common.Const
 import Kernel.Common.Handle.Global.Platform qualified as Platform
@@ -50,40 +37,21 @@ import Kernel.Common.Source qualified as Src
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig qualified as TC
 import Language.Common.Digest
-import Language.Common.ModuleID qualified as MID
-import Logger.Handle qualified as Logger
 import Path (Abs, Dir, File, Path, (</>))
 import Path qualified as P
 import Path.IO qualified as P
 import Path.Read (readTextFromPath)
-import System.Directory qualified as Dir
-import System.FilePath qualified as FP
 
 data Handle = Handle
   { _mainModule :: MainModule,
-    _cacheRef :: IORef (Maybe String),
-    _loggerHandle :: Logger.Handle,
+    _buildSignatureRef :: IORef (Maybe String),
     _platformHandle :: Platform.Handle
   }
 
-new :: MainModule -> Platform.Handle -> Logger.Handle -> IO Handle
-new _mainModule _platformHandle _loggerHandle = do
-  _cacheRef <- newIORef Nothing
+new :: MainModule -> Platform.Handle -> IO Handle
+new _mainModule _platformHandle = do
+  _buildSignatureRef <- newIORef Nothing
   return $ Handle {..}
-
-getBaseName :: Path Abs File -> App T.Text
-getBaseName path = do
-  let dirPath = P.parent path
-  filename <- P.stripProperPrefix dirPath path
-  return $ T.replace packageFileExtension "" $ T.pack $ P.toFilePath filename
-
-ensureNotInDependencyDir :: MainModule -> App ()
-ensureNotInDependencyDir mainModule = do
-  case moduleID (extractModule mainModule) of
-    MID.Library _ ->
-      raiseError' "This command cannot be used under a dependency directory"
-    _ ->
-      return ()
 
 getExecutableOutputPath :: Handle -> Target.MainTarget -> App (Path Abs File)
 getExecutableOutputPath h targetOrZen = do
@@ -100,130 +68,124 @@ getExecutableOutputPath h targetOrZen = do
       return $ zenExecutableDir </> zenPath
 
 getBuildDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getBuildDir h t baseModule = do
-  baseBuildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) baseModule
+getBuildDir h t someModule = do
+  baseBuildDir <- M.getBaseBuildDir (Platform.getTargetPlatform (_platformHandle h)) someModule
   buildSignature <- getBuildSignature h t
   buildPrefix <- P.parseRelDir $ "build-" ++ buildSignature
   return $ baseBuildDir </> buildPrefix
 
 getBuildSignature :: Handle -> Target.Target -> App String
 getBuildSignature h t = do
-  sigCache <- liftIO $ readIORef (_cacheRef h)
+  sigCache <- liftIO $ readIORef (_buildSignatureRef h)
   case sigCache of
     Just sig -> do
       return sig
     Nothing -> do
       let toolchainDigest = Platform.getToolchainDigest (_platformHandle h)
-      let platformText = PF.reifyPlatform (Platform.getPlatform (_platformHandle h))
-      let MainModule m = _mainModule h
-      TC.TargetConfig {allocator, clangOption} <- getTargetConfig t m
-      moduleEns' <- readTextFromPath (moduleLocation m)
+      let pairText = PF.reifyPair (Platform.getPlatformPair (_platformHandle h))
+      let mainModule = extractModule $ _mainModule h
+      let TC.TargetConfig {allocator, clangOption} = getTargetConfig t
+      moduleEns' <- readTextFromPath (moduleLocation mainModule)
       let ens =
             E.dictFromList
               _m
-              [ ("platform", _m :< E.String platformText),
+              [ ("platform", _m :< E.String pairText),
                 ("target-triple", _m :< E.String (T.pack $ Platform.getClangTargetTriple (_platformHandle h))),
                 ("toolchain-digest", _m :< E.String toolchainDigest),
-                ("allocator", _m :< E.String (showAllocator allocator)),
+                ("allocator", _m :< E.String (Allocator.toText allocator)),
                 ("compile-option", _m :< E.String (T.unwords $ CL.compileOption clangOption)),
                 ("link-option", _m :< E.String (T.unwords $ CL.linkOption clangOption)),
                 ("module-configuration", _m :< E.String moduleEns')
               ]
-      let sig = B.toString $ hashAndEncode $ B.fromString $ T.unpack $ E.pp $ E.inject ens
-      liftIO $ writeIORef (_cacheRef h) $ Just sig
+      let sig = B.toString $ hashAndEncode $ B.fromString $ T.unpack $ E.toText $ E.inject ens
+      liftIO $ writeIORef (_buildSignatureRef h) $ Just sig
       return sig
 
-getTargetConfig :: Target.Target -> Module -> App TC.TargetConfig
-getTargetConfig t baseModule =
+getTargetConfig :: Target.Target -> TC.TargetConfig
+getTargetConfig t =
   case t of
-    Target.Main (Target.Named name _) ->
-      case findTargetConfig baseModule name of
-        Just targetConfig ->
-          return targetConfig
-        Nothing ->
-          raiseError' $ "No such target is defined: `" <> name <> "`"
-    Target.Main mainTarget@(Target.Zen {}) ->
-      return $ Target.getTargetConfig mainTarget
-    Target.Peripheral ->
-      return TC.emptyTargetConfig
-    Target.PeripheralSingle _ ->
-      return TC.emptyTargetConfig
+    Target.Main mainTarget ->
+      Target.getTargetConfig mainTarget
+    Target.WholeModule ->
+      TC.emptyTargetConfig
+    Target.SingleSource _ ->
+      TC.emptyTargetConfig
 
 getArtifactDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getArtifactDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getArtifactDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> artifactRelDir
 
 getForeignInputRecordPath :: Handle -> Target.Target -> Module -> App (Path Abs File)
-getForeignInputRecordPath h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getForeignInputRecordPath h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> foreignInputRelFile
 
 getForeignDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getForeignDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getForeignDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> foreignRelDir
 
 getAllocatorDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getAllocatorDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getAllocatorDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let allocatorDir = buildDir </> allocatorRelDir
   P.ensureDir allocatorDir
   return allocatorDir
 
 getExpandedClangOptionPath :: Handle -> Target.Target -> Module -> App (Path Abs File)
-getExpandedClangOptionPath h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getExpandedClangOptionPath h t someModule = do
+  buildDir <- getBuildDir h t someModule
   P.resolveFile buildDir "clang-option.ens"
 
 getLtoCacheDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getLtoCacheDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getLtoCacheDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let ltoCacheDir = buildDir </> ltoRelDir
   P.ensureDir ltoCacheDir
   return ltoCacheDir
 
 getLinkResponseFilePath :: Handle -> Target.MainTarget -> App (Path Abs File)
 getLinkResponseFilePath h mainTarget = do
-  let baseModule = extractModule $ _mainModule h
+  let mainModule = extractModule $ _mainModule h
   relativeResponseFilePath <-
     case mainTarget of
       Target.Named target _ ->
         P.parseRelFile $ T.unpack target
       Target.Zen path _ -> do
-        relPath <- getRelPathFromSourceDir baseModule path
+        relPath <- getRelPathFromSourceDir mainModule path
         (relPathWithoutExtension, _) <- P.splitExtension relPath
         return relPathWithoutExtension
-  linkDir <- getLinkDir h (Target.Main mainTarget) baseModule
+  linkDir <- getLinkDir h (Target.Main mainTarget) mainModule
   responseFilePath <- P.addExtension ".rsp" $ linkDir </> relativeResponseFilePath
   P.ensureDir $ P.parent responseFilePath
   return responseFilePath
 
 getLinkDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getLinkDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getLinkDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   let linkDir = buildDir </> linkRelDir
   P.ensureDir linkDir
   return linkDir
 
 getEntryDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getEntryDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getEntryDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> entryRelDir
 
 getExecutableDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getExecutableDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getExecutableDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> executableRelDir
 
 getZenExecutableDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getZenExecutableDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getZenExecutableDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> zenRelDir </> executableRelDir
 
 getZenEntryDir :: Handle -> Target.Target -> Module -> App (Path Abs Dir)
-getZenEntryDir h t baseModule = do
-  buildDir <- getBuildDir h t baseModule
+getZenEntryDir h t someModule = do
+  buildDir <- getBuildDir h t someModule
   return $ buildDir </> zenRelDir </> entryRelDir
 
 sourceToOutputPath :: Handle -> Target.Target -> OK.OutputKind -> Src.Source -> App (Path Abs File)
@@ -233,16 +195,16 @@ sourceToOutputPath h t kind source = do
   (relPathWithoutExtension, _) <- P.splitExtension relPath
   attachExtension (artifactDir </> relPathWithoutExtension) kind
 
-getSourceCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceCachePath h t =
+getDefinitionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getDefinitionCachePath h t =
   getCachePath h t ".def"
 
-getSourceCompletionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceCompletionCachePath h t =
+getCompletionCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getCompletionCachePath h t =
   getCachePath h t ".cmp"
 
-getSourceLocationCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
-getSourceLocationCachePath h t =
+getLocationCachePath :: Handle -> Target.Target -> Src.Source -> App (Path Abs File)
+getLocationCachePath h t =
   getCachePath h t ".loc"
 
 getCachePath :: Handle -> Target.Target -> String -> Src.Source -> App (Path Abs File)
@@ -252,79 +214,23 @@ getCachePath h t extension source = do
   (relPathWithoutExtension, _) <- P.splitExtension relPath
   P.addExtension extension (artifactDir </> relPathWithoutExtension)
 
-attachOutputPath :: Handle -> Target.Target -> OK.OutputKind -> Src.Source -> App (OK.OutputKind, Path Abs File)
-attachOutputPath h t outputKind source = do
-  outputPath <- sourceToOutputPath h t outputKind source
-  return (outputKind, outputPath)
-
 getOutputPathForEntryPoint ::
   Handle ->
   OK.OutputKind ->
   Target.MainTarget ->
-  App (OK.OutputKind, Path Abs File)
+  App (Path Abs File)
 getOutputPathForEntryPoint h kind mainTarget = do
-  let baseModule = extractModule $ _mainModule h
+  let mainModule = extractModule $ _mainModule h
   case mainTarget of
     Target.Named target _ -> do
-      entryDir <- getEntryDir h (Target.Main mainTarget) baseModule
+      entryDir <- getEntryDir h (Target.Main mainTarget) mainModule
       relPath <- P.parseRelFile $ T.unpack target
-      outputPath <- attachExtension (entryDir </> relPath) kind
-      return (kind, outputPath)
+      attachExtension (entryDir </> relPath) kind
     Target.Zen path _ -> do
-      zenEntryDir <- getZenEntryDir h (Target.Main mainTarget) baseModule
-      relPath <- getRelPathFromSourceDir baseModule path
+      zenEntryDir <- getZenEntryDir h (Target.Main mainTarget) mainModule
+      relPath <- getRelPathFromSourceDir mainModule path
       (relPathWithoutExtension, _) <- P.splitExtension relPath
-      outputPath <- attachExtension (zenEntryDir </> relPathWithoutExtension) kind
-      return (kind, outputPath)
-
-getInstallDir :: FilePath -> App (Path Abs Dir)
-getInstallDir filePath = do
-  path <- P.resolveDir' filePath
-  ensureNotFile "The install destination" path
-  P.ensureDir path
-  return path
-
-ensureNotFile :: T.Text -> Path Abs Dir -> App ()
-ensureNotFile description path = do
-  isDir <- P.doesDirExist path
-  unless isDir $ do
-    let pathString = FP.dropTrailingPathSeparator $ P.toFilePath path
-    exists <- liftIO $ Dir.doesPathExist pathString
-    when exists $ do
-      raiseError' $ description <> " is not a directory: " <> T.pack pathString
-
-getLastModifiedSup :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getLastModifiedSup =
-  aggregateModificationTime maximum
-
-getLastModifiedInf :: [M.SomePath Abs] -> App (Maybe UTCTime)
-getLastModifiedInf =
-  aggregateModificationTime minimum
-
-aggregateModificationTime :: (NE.NonEmpty UTCTime -> UTCTime) -> [M.SomePath Abs] -> App (Maybe UTCTime)
-aggregateModificationTime aggregate pathList = do
-  timeListOrNone <- fmap sequence $ mapM getModificationTimeOrNone pathList
-  return $ aggregate <$> (timeListOrNone >>= NE.nonEmpty)
-
-getModificationTimeOrNone :: M.SomePath Abs -> App (Maybe UTCTime)
-getModificationTimeOrNone path = do
-  exists <- either P.doesDirExist P.doesFileExist path
-  if exists
-    then Just <$> either P.getModificationTime P.getModificationTime path
-    else return Nothing
-
-unrollPath :: M.SomePath Abs -> IO [M.SomePath Abs]
-unrollPath path = do
-  case path of
-    Left dirPath -> do
-      contentOrError <- try $ P.listDirRecur dirPath
-      case contentOrError of
-        Left (_ :: IOException) ->
-          return [path]
-        Right (dirList, fileList) ->
-          return $ path : map Left dirList ++ map Right fileList
-    Right _ ->
-      return [path]
+      attachExtension (zenEntryDir </> relPathWithoutExtension) kind
 
 attachExtension :: Path Abs File -> OK.OutputKind -> App (Path Abs File)
 attachExtension file kind =

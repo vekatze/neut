@@ -1,8 +1,6 @@
 module Language.Term.Trace
   ( Handle,
-    FrameID (..),
     FrameKind (..),
-    TraceEntry (..),
     Frame (..),
     TracePath (..),
     Snapshot,
@@ -31,7 +29,7 @@ newtype FrameID = FrameID Int
   deriving (Eq, Ord, Show)
 
 data FrameKind
-  = NoInlineFrame
+  = DefineFrame
   | InlineFrame
   | TemplateFrame
   | DefineMetaFrame
@@ -125,7 +123,7 @@ registerExpansion (Handle ref) callee callHint currentCallSite frameKind innerID
 
 registerHintInState :: Hint -> TraceID -> TraceState -> (TraceID, TraceState)
 registerHintInState m currentTraceID state = do
-  if currentTraceID /= noTrace || null (metaFileName m)
+  if currentTraceID /= noTrace || null (hintFilePath m)
     then (currentTraceID, state)
     else do
       let rawID = nextTraceID state
@@ -157,14 +155,14 @@ snapshot (Handle ref) roots siteGroups = do
   let frameDense = IntMap.fromDistinctAscList $ zip frameKeys [1 ..]
   let rawEntries = map (traceEntries state IntMap.!) entryKeys
   let rawFrames = map (traceFrames state IntMap.!) frameKeys
-  let (paths, pathIndex) = internTable [metaFileName m | SourceSite (SavedHint m) <- rawEntries]
+  let (paths, pathIndex) = internTable [hintFilePath m | SourceSite (SavedHint m) <- rawEntries]
   let (callees, calleeIndex) = internTable (map callee rawFrames)
   let denseOfTrace traceID = IntMap.findWithDefault 0 (traceIDKey traceID) entryDense
   let compactEntry entry =
         case entry of
           SourceSite (SavedHint m) -> do
-            let (line, column) = metaLocation m
-            CompactSource (pathIndex Map.! metaFileName m) line column (metaShouldSaveLocation m)
+            let (line, column) = hintLocation m
+            CompactSource (pathIndex Map.! hintFilePath m) line column (hintShouldSaveLocation m)
           UnderFrame frameID inner ->
             CompactUnder (IntMap.findWithDefault 0 (frameIDKey frameID) frameDense) (denseOfTrace inner)
   let compactFrame frame =
@@ -207,9 +205,9 @@ restore (Handle ref) (Snapshot paths callees entryKeys entries frameList siteGro
             CompactSource pathIndex line column shouldSaveLocation -> do
               let m =
                     Hint
-                      { metaFileName = pathTable IntMap.! pathIndex,
-                        metaLocation = (line, column),
-                        metaShouldSaveLocation = shouldSaveLocation
+                      { hintFilePath = pathTable IntMap.! pathIndex,
+                        hintLocation = (line, column),
+                        hintShouldSaveLocation = shouldSaveLocation
                       }
               SourceSite (SavedHint m)
             CompactUnder frameIndex inner ->

@@ -25,7 +25,6 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident
-import Language.Common.IsConstLike
 import Logger.Hint
 import Path (Abs, File, Path, toFilePath)
 import Prelude hiding (lookup, read)
@@ -47,19 +46,19 @@ get h =
 
 insertLocalVar :: Handle -> Hint -> Ident -> Hint -> IO ()
 insertLocalVar h mUse ident@(I (var, varID)) mDef = do
-  unless (isHole ident) $ do
+  unless (isAnonymous ident) $ do
     let nameLength = T.length var
-    let symbolName = LT.Local varID nameLength (metaFileName mDef) (metaLocation mDef)
+    let symbolName = LT.Local varID nameLength (hintFilePath mDef) (hintLocation mDef)
     insert h mUse symbolName nameLength mDef
 
 insertBinder :: Handle -> BinderF a -> IO ()
 insertBinder h (m, _, ident, _) =
   insertLocalVar h m ident m
 
-insertGlobalVar :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Hint -> IO ()
-insertGlobalVar h mUse dd isConstLike mDef = do
+insertGlobalVar :: Handle -> Hint -> DD.DefiniteDescription -> Hint -> IO ()
+insertGlobalVar h mUse dd mDef = do
   let nameLength = T.length (DD.baseNameText dd)
-  insert h mUse (LT.Global dd isConstLike) nameLength mDef
+  insert h mUse (LT.Global dd) nameLength mDef
 
 insert :: Handle -> Hint -> LT.SymbolName -> Int -> Hint -> IO ()
 insert h =
@@ -71,21 +70,21 @@ insertSuspended h =
 
 insertInto :: IORef LT.LocationTree -> Hint -> LT.SymbolName -> Int -> Hint -> IO ()
 insertInto ref mUse symbolName nameLength mDef = do
-  when (metaShouldSaveLocation mUse) $ do
-    let (l, c) = metaLocation mUse
+  when (hintShouldSaveLocation mUse) $ do
+    let (l, c) = hintLocation mUse
     modifyIORef' ref $ LT.insert symbolName (l, (c, c + nameLength)) mDef
 
-insertLocator :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Int -> Hint -> IO ()
-insertLocator h mUse dd isConstLike nameLength mDef = do
-  insert h mUse (LT.Global dd isConstLike) nameLength mDef
+insertLocator :: Handle -> Hint -> DD.DefiniteDescription -> Int -> Hint -> IO ()
+insertLocator h mUse dd nameLength mDef = do
+  insert h mUse (LT.Global dd) nameLength mDef
 
-insertLocatorSuspended :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Int -> Hint -> IO ()
-insertLocatorSuspended h mUse dd isConstLike nameLength mDef = do
-  insertSuspended h mUse (LT.Global dd isConstLike) nameLength mDef
+insertLocatorSuspended :: Handle -> Hint -> DD.DefiniteDescription -> Int -> Hint -> IO ()
+insertLocatorSuspended h mUse dd nameLength mDef = do
+  insertSuspended h mUse (LT.Global dd) nameLength mDef
 
 insertNamespaceView :: Handle -> Hint -> T.Text -> Hint -> Hint -> IO ()
 insertNamespaceView h mUse importAliasText mImportAlias mDef = do
-  let symbolName = LT.NamespaceView (metaFileName mImportAlias) (metaLocation mImportAlias)
+  let symbolName = LT.NamespaceView (hintFilePath mImportAlias) (hintLocation mImportAlias)
   insert h mUse symbolName (T.length importAliasText) mDef
 
 insertModuleFile :: Handle -> Hint -> T.Text -> Path Abs File -> IO ()
@@ -109,8 +108,8 @@ insertResolvedSourceFile h mUse sourceText resolvedLocator mDef = do
 
 retarget :: Handle -> Hint -> Hint -> IO ()
 retarget h mUse mDef = do
-  when (metaShouldSaveLocation mUse) $ do
-    let (l, c) = metaLocation mUse
+  when (hintShouldSaveLocation mUse) $ do
+    let (l, c) = hintLocation mUse
     suspended <- readIORef (_suspendedRef h)
     modifyIORef' (_tagMapRef h) $ LT.resolve (l, c) mDef suspended
 

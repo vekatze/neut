@@ -36,10 +36,10 @@ data CoercionStep
   | StepIntConv ConvOp.ConvOp PT.PrimType PT.PrimType
 
 coercionCancel :: DS.DataSize -> LC.Comp -> LC.Comp
-coercionCancel baseSize =
+coercionCancel dataSize =
   rewriteComp
     Env
-      { pointerFillsSlot = DS.reify baseSize == slotBitSize,
+      { pointerFillsSlot = DS.reify dataSize == slotBitSize,
         historyMap = IntMap.empty
       }
 
@@ -54,19 +54,19 @@ rewriteComp env lowComp =
       let op' = rewriteOp env op
       let cont' = rewriteComp (insertCoercionStep env x op') cont
       LC.Let x op' cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let op' = rewriteOp env op
       let cont' = rewriteComp env cont
-      LC.Cont op' cont'
-    LC.Switch value lowType defaultBranch branchList phiTargets cont -> do
+      LC.Perform op' cont'
+    LC.Switch value defaultBranch branchList phiTargets cont -> do
       let value' = rewriteValue env value
       let defaultBranch' = rewriteComp env defaultBranch
       let (caseTags, caseBranches) = unzip branchList
       let caseBranches' = map (rewriteComp env) caseBranches
       let cont' = rewriteComp env cont
-      LC.Switch value' lowType defaultBranch' (zip caseTags caseBranches') phiTargets cont'
-    LC.TailCall mustTail codType value valueList ->
-      LC.TailCall mustTail codType (rewriteValue env value) (map (rewriteTypedValue env) valueList)
+      LC.Switch value' defaultBranch' (zip caseTags caseBranches') phiTargets cont'
+    LC.TailCall mustTail value valueList ->
+      LC.TailCall mustTail (rewriteValue env value) (map (rewriteValue env) valueList)
     LC.Unreachable ->
       LC.Unreachable
     LC.Phi valueList -> do
@@ -88,10 +88,6 @@ rewriteValue env value =
           LC.VarLocal x
     _ ->
       value
-
-rewriteTypedValue :: Env -> (LT.LowType, LC.Value) -> (LT.LowType, LC.Value)
-rewriteTypedValue env (lowType, value) =
-  (lowType, rewriteValue env value)
 
 insertCoercionStep :: Env -> Ident -> LC.Op -> Env
 insertCoercionStep env x op = do

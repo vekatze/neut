@@ -8,7 +8,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.IntMap qualified as IntMap
 import Data.Set qualified as S
 import Data.Text qualified as T
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as ElaborateHandle
+import Kernel.Elaborate.Handle qualified as ElaborateHandle
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Trace qualified as ElaborateTrace
 import Language.Common.Binder
@@ -114,10 +114,10 @@ stuckTypeOf h m visited ty0 = do
       return Nothing
     _ :< TM.Resource {} ->
       return Nothing
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return Nothing
     _ :< TM.Pi _ impParams expParams defaultParams cod -> do
-      let binderTypes = map (\(_, _, _, t) -> t) $ impParams ++ expParams ++ defaultParams
+      let binderTypes = map getBinderType $ impParams ++ expParams ++ defaultParams
       stuckTypeOfList h m visited $ binderTypes ++ [cod]
     _ :< TM.Box t ->
       stuckTypeOf h m visited t
@@ -136,7 +136,7 @@ stuckTypeOf h m visited ty0 = do
           | S.member dataName visited ->
               return Nothing
           | otherwise -> do
-              consInfoList <- TypeUtil.getConsParamTypes h m dataName dataArgs
+              consInfoList <- TypeUtil.instantiateConsInfoList h m dataName dataArgs
               consParamTypes <- liftIO $ concat <$> mapM (fieldTypesOfValue h) consInfoList
               stuckTypeOfList h m (S.insert dataName visited) consParamTypes
     _ ->

@@ -71,8 +71,8 @@ sortByPosition =
 logPositionKey :: Log -> (Int, FilePath, Line, Column)
 logPositionKey logItem = do
   case position logItem of
-    Just (SavedHint Hint {metaFileName, metaLocation = (line, column)}) ->
-      (1, metaFileName, line, column)
+    Just (SavedHint Hint {hintFilePath, hintLocation = (line, column)}) ->
+      (1, hintFilePath, line, column)
     Nothing ->
       (0, "", 0, 0)
 

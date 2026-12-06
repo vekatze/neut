@@ -6,10 +6,10 @@ module Command.Archive.Archive
 where
 
 import App.App (App)
+import Command.Archive.ArchiveVersion.ChooseNewVersion qualified as AV
+import Command.Archive.ArchiveVersion.Reflect qualified as AV
 import Command.Archive.Internal qualified as Archive
 import Command.Archive.Module.MakeArchiveEns
-import Command.Archive.PackageVersion.ChooseNewVersion qualified as PV
-import Command.Archive.PackageVersion.Reflect qualified as PV
 import Command.Common.SaveModule qualified as SaveModule
 import CommandParser.Config.Archive
 import Control.Monad (forM_)
@@ -17,10 +17,10 @@ import Data.Containers.ListUtils (nubOrdOn)
 import Data.HashMap.Strict qualified as Map
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Module
 import Kernel.Common.Module.EnsureDeclaredPathExistence (ensureDeclaredPathExistence)
 import Path
+import Path.SomePath (SomePath)
 
 data Handle = Handle
   { envHandle :: Env.Handle,
@@ -37,20 +37,20 @@ new globalHandle = do
 archive :: Handle -> Config -> App ()
 archive h cfg = do
   let mainModule = Env.getMainModule (envHandle h)
-  Path.ensureNotInDependencyDir mainModule
-  packageVersion <-
-    maybe (PV.chooseNewVersion mainModule) (PV.reflect mainModule) (getArchiveName cfg)
-  archiveEns <- makeArchiveEns packageVersion mainModule
-  (moduleRootDir, contents) <- collectModuleFiles mainModule
-  Archive.archive (archiveHandle h) packageVersion archiveEns moduleRootDir contents
+  ensureNotInDependencyDir (Env.getMainModule (envHandle h))
+  archiveVersion <-
+    maybe (AV.chooseNewVersion mainModule) (AV.reflect mainModule) (getArchiveName cfg)
+  archiveEns <- makeArchiveEns archiveVersion mainModule
+  (moduleRootDir, contents) <- collectModuleFiles (extractModule mainModule)
+  Archive.archive (archiveHandle h) archiveVersion archiveEns moduleRootDir contents
 
-collectModuleFiles :: MainModule -> App (Path Abs Dir, [SomePath Rel])
-collectModuleFiles (MainModule baseModule) = do
-  let moduleRootDir = parent $ moduleLocation baseModule
-  let relModuleSourceDir = Left $ moduleSourceDir baseModule
-  let foreignContents = nubOrdOn snd $ concatMap input $ getForeignList baseModule
-  let extraContents = moduleExtraContents baseModule
-  let staticContents = map (\(m, path) -> (m, Right path)) $ Map.elems $ moduleStaticFiles baseModule
+collectModuleFiles :: Module -> App (Path Abs Dir, [SomePath Rel])
+collectModuleFiles someModule = do
+  let moduleRootDir = parent $ moduleLocation someModule
+  let relModuleSourceDir = Left $ moduleSourceDir someModule
+  let foreignContents = nubOrdOn snd $ concatMap input $ getForeignList someModule
+  let extraContents = moduleExtraContents someModule
+  let staticContents = map (\(m, path) -> (m, Right path)) $ Map.elems $ moduleStaticFiles someModule
   let declaredContents = foreignContents ++ staticContents ++ extraContents
   forM_ declaredContents $ ensureDeclaredPathExistence moduleRootDir
   return (moduleRootDir, relModuleSourceDir : map snd declaredContents)

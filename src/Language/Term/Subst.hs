@@ -37,7 +37,7 @@ import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.VarKind qualified as VK
 import Language.Term.Term qualified as TM
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites
 import Logger.Hint (Hint)
 
@@ -75,7 +75,7 @@ makeTypeSubst xs ts =
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
     shouldRefreshBinders :: Bool,
-    traceMapper :: Maybe Trace.Remapping
+    traceMapper :: Maybe TermTrace.Remapping
   }
 
 new :: Gensym.Handle -> Handle
@@ -192,7 +192,7 @@ buildTraced h m change node =
     Nothing ->
       build change (m :< node)
     Just remapping -> do
-      let node' = TraceSites.setTraceID (Trace.remapOrKeep remapping $ TraceSites.traceIDOf node) node
+      let node' = TraceSites.setTraceID (TermTrace.remapOrKeep remapping $ TraceSites.traceIDOf node) node
       case change of
         Changed _ renamedLevel ->
           Made (m :< node') True renamedLevel
@@ -212,7 +212,7 @@ substIfChanged h sub term = do
     Made e _ _ ->
       return $ Just e
 
-substAndRefresh :: Handle -> Maybe Trace.Remapping -> Subst -> TM.Term -> IO TM.Term
+substAndRefresh :: Handle -> Maybe TermTrace.Remapping -> Subst -> TM.Term -> IO TM.Term
 substAndRefresh h traceMapper =
   subst (h {shouldRefreshBinders = True, traceMapper})
 
@@ -361,17 +361,17 @@ substTerm h env term =
       let defaultParams'' = valueOr defaultParams defaultParams'
       let lam attr body = m :< TM.PiIntro attr impParams'' expParams'' defaultParams'' body
       case lamKind of
-        LK.Fix kind isDestPassing xt -> do
+        LK.Fix kind isDestinationPassing xt -> do
           (xt', env4) <- substTermBinder h env3 xt
           e' <- substTerm h env4 e
           let change' = release env $ change <> changeOf xt' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (valueOr xt xt'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), identity = newLamID}
           return $ build change' $ lam attr (valueOr e e')
-        LK.Normal name isDestPassing codType -> do
+        LK.Normal name isDestinationPassing codType -> do
           codType' <- substTy h env3 codType
           e' <- substTerm h env3 e
           let change' = release env $ change <> changeOf codType' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Normal name isDestPassing (valueOr codType codType'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), identity = newLamID}
           return $ build change' $ lam attr (valueOr e e')
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b
@@ -396,8 +396,8 @@ substTerm h env term =
       decisionTree' <- substTree h env' decisionTree
       let change = release env $ changes es' <> changes binders' <> changeOf decisionTree'
       let binders'' = values binders binders'
-      let os' = map (\(_, _, o, _) -> o) binders''
-      let ts' = map (\(_, _, _, t) -> t) binders''
+      let os' = map getBinderIdent binders''
+      let ts' = map getBinderType binders''
       let oets' = zip3 os' (values es es') ts'
       return $ buildTraced h m change $ TM.DataElim traceID isNoetic oets' (valueOr decisionTree decisionTree')
     m :< TM.BoxIntro traceID letSeq e -> do
@@ -462,20 +462,20 @@ substTy h env ty =
   case ty of
     _ :< TM.Tau ->
       return Kept
-    m :< TM.TVar x ->
+    m :< TM.TyVar x ->
       case IntMap.lookup (Ident.toInt x) (typeEntries env) of
         Just (TypeRenaming x') ->
-          return $ altered $ m :< TM.TVar x'
+          return $ altered $ m :< TM.TyVar x'
         Just (TypeValue t) ->
           return $ altered t
         Nothing ->
           case renamedVariable h (typeRenaming env) x of
             Just x' -> do
               let change = changeOf x'
-              return $ build change $ m :< TM.TVar (valueOr x x')
+              return $ build change $ m :< TM.TyVar (valueOr x x')
             Nothing ->
               return Kept
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return Kept
     m :< TM.TyApp t args -> do
       t' <- substTy h env t

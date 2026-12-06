@@ -6,7 +6,6 @@ module Language.Term.Stmt
     Stmt,
     StrippedStmt,
     getStmtName,
-    getStmtName',
     isEmittedStmt,
   )
 where
@@ -21,7 +20,7 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind (isEmittedStmtKind)
 import Language.Common.StmtKind qualified as SK
@@ -31,12 +30,12 @@ import Logger.Hint
 type ConsInfo = (DD.DefiniteDescription, [BinderF TM.Type], D.Discriminant)
 
 data TropeEntryF t a = TropeEntry
-  { tropeEntryLoc :: SavedHint,
+  { tropeEntryHint :: SavedHint,
     tropeEntryTargetName :: DD.DefiniteDescription,
     tropeEntryTargetArgs :: [t],
     tropeEntryExpParams :: [BinderF t],
     tropeEntryDefaultParams :: [BinderF t],
-    tropeEntryIsDestPassing :: IsDestPassing,
+    tropeEntryIsDestinationPassing :: IsDestinationPassing,
     tropeEntryCodType :: t,
     tropeEntryBody :: a,
     tropeEntryHelperName :: DD.DefiniteDescription
@@ -45,9 +44,9 @@ data TropeEntryF t a = TropeEntry
 type TropeEntry = TropeEntryF TM.Type TM.Term
 
 data StmtF t a
-  = StmtDefine
+  = StmtDefineTerm
       IsConstLike
-      IsDestPassing
+      IsDestinationPassing
       (SK.StmtKindTerm t)
       SavedHint
       DD.DefiniteDescription
@@ -76,7 +75,7 @@ data StmtF t a
       a -- copier
       a -- resourceSize
   | StmtTrope SavedHint DD.DefiniteDescription [TropeEntryF t a]
-  | StmtVariadic RuleKind SavedHint DD.DefiniteDescription
+  | StmtRule RuleKind SavedHint DD.DefiniteDescription
   | StmtForeign [F.Foreign]
   | StmtExpose [(SavedHint, DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
   | StmtNamespace SavedHint DD.DefiniteDescription
@@ -92,7 +91,7 @@ getStmtName =
 getStmtName' :: Stmt -> Maybe (Hint, DD.DefiniteDescription)
 getStmtName' stmt =
   case stmt of
-    StmtDefine _ _ _ (SavedHint m) name _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
@@ -100,7 +99,7 @@ getStmtName' stmt =
       return (m, name)
     StmtTrope (SavedHint m) name _ ->
       return (m, name)
-    StmtVariadic _ (SavedHint m) name ->
+    StmtRule _ (SavedHint m) name ->
       return (m, name)
     StmtForeign _ ->
       Nothing
@@ -112,7 +111,7 @@ getStmtName' stmt =
 isEmittedStmt :: Stmt -> Bool
 isEmittedStmt stmt =
   case stmt of
-    StmtDefine _ _ stmtKind _ _ _ _ _ _ _ ->
+    StmtDefineTerm _ _ stmtKind _ _ _ _ _ _ _ ->
       isEmittedStmtKind stmtKind
     _ ->
       True

@@ -511,7 +511,7 @@ define generate<sized a>(make: () -> a) ->> a {
 
 Each call that instantiates a `sized` variable is checked against the type it supplies: `consume` and `generate` work at `shape` and are rejected at `int`.
 
-Inside `consume`, `a` is known to own a cell, so `x` can be passed on through another `+` slot. Without `sized`, the same call is rejected, since nothing guarantees that `a` owns a cell:
+Inside `consume`, `a` is known to own a cell, so `x` can be passed on through another source-passing parameter. Without `sized`, the same call is rejected, since nothing guarantees that `a` owns a cell:
 
 ```neut
 // error

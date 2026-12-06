@@ -1,10 +1,10 @@
 module Kernel.Common.Handle.Global.Type
   ( Handle (..),
     new,
-    insert',
+    insert,
     insertMany,
-    lookup',
-    lookupMaybe',
+    lookup,
+    lookupOrCritical,
   )
 where
 
@@ -29,17 +29,17 @@ new = do
   _typeEnvRef <- newIORef Map.empty
   return $ Handle {..}
 
-insert' :: Handle -> DD.DefiniteDescription -> WeakType -> IO ()
-insert' h k v =
+insert :: Handle -> DD.DefiniteDescription -> WeakType -> IO ()
+insert h k v =
   insertMany h [(k, v)]
 
 insertMany :: Handle -> [(DD.DefiniteDescription, WeakType)] -> IO ()
 insertMany h =
   insertEntries (_typeEnvRef h)
 
-lookup' :: Handle -> Hint -> DD.DefiniteDescription -> App WeakType
-lookup' h m k = do
-  valueOrNone <- liftIO $ lookupMaybe' h k
+lookupOrCritical :: Handle -> Hint -> DD.DefiniteDescription -> App WeakType
+lookupOrCritical h m k = do
+  valueOrNone <- liftIO $ lookup h k
   case valueOrNone of
     Just value ->
       return value
@@ -49,7 +49,7 @@ lookup' h m k = do
       raiseCritical m $
         "`" <> DD.reify k <> "` is not found in the term type environment.\nkeys:" <> T.pack (show ks)
 
-lookupMaybe' :: Handle -> DD.DefiniteDescription -> IO (Maybe WeakType)
-lookupMaybe' h k = do
+lookup :: Handle -> DD.DefiniteDescription -> IO (Maybe WeakType)
+lookup h k = do
   typeEnv <- readIORef (_typeEnvRef h)
   return $ Map.lookup k typeEnv

@@ -40,9 +40,9 @@ reflect text =
     _ ->
       Nothing
 
-providedBy :: P.PlatformName -> S.Set Capability
-providedBy name =
-  case name of
+providedBy :: P.Platform -> S.Set Capability
+providedBy platform =
+  case platform of
     P.Arm64Darwin ->
       S.fromList [Thread, Subprocess]
     P.Amd64Linux ->

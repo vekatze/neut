@@ -63,6 +63,7 @@ dependencies:
 - lsp
 - megaparsec
 - mtl
+- network-uri
 - optparse-applicative
 - parser-combinators
 - path

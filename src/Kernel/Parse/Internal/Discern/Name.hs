@@ -4,7 +4,6 @@ module Kernel.Parse.Internal.Discern.Name
     ResolvedCons (..),
     resolveConstructor,
     resolveConstructorMaybe,
-    resolveLocator,
     interpretGlobalName,
     interpretGlobalTypeName,
     resolveDefiniteDescription,
@@ -22,19 +21,19 @@ import Data.List qualified as List
 import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as T
 import Kernel.Common.Const qualified as C
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.TopNameMap (LookupResult (..))
 import Kernel.Parse.Internal.Discern.Handle qualified as H
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.NominalEnv (NameEnv)
+import Kernel.Parse.NameEnv (NameEnv)
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.VarGlobal qualified as AttrVG
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsSourceArg)
 import Language.Common.Const (doubleColon, nsSep)
@@ -42,10 +41,10 @@ import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DefaultArgs qualified as DefaultArgs
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
+import Language.Common.GlobalName qualified as GN
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
-import Language.Common.LocalLocator qualified as LL
+import Language.Common.IsDestinationPassing
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.PiKind qualified as PK
@@ -110,34 +109,36 @@ resolveBareNameOrErr ::
   T.Text ->
   App (Either T.Text (DD.DefiniteDescription, (Hint, GN.GlobalName)))
 resolveBareNameOrErr h m name = do
-  localLocator <- liftEither $ LL.reflect m name
-  ownOrNone <- lookupOwnName h m localLocator
+  bodyPath <- liftEither $ BP.reflect m name
+  ownOrNone <- lookupOwnName h m bodyPath
   case ownOrNone of
     Just globalVar ->
-      finalizeResolution h m localLocator Nothing globalVar
+      finalizeResolution h m bodyPath Nothing globalVar
     Nothing -> do
-      bindingOrNone <- liftIO $ Locator.lookupImportBinding (H.locatorHandle h) (LL.baseName localLocator)
+      let importAlias = BP.baseName bodyPath
+      bindingOrNone <- liftIO $ Locator.lookupImportBinding (H.locatorHandle h) importAlias
       case bindingOrNone of
         Just (Locator.NamespaceView _ _) ->
           return $ Left $ "`" <> name <> "` is a namespace and must be followed by a member"
-        Just (Locator.ImportedName dd mImportAlias) ->
-          resolveSimpleCandidate h m name localLocator mImportAlias dd
+        Just (Locator.ImportedName dd mImportAlias) -> do
+          liftIO $ Unused.deleteImportAlias (H.unusedHandle h) importAlias
+          resolveSimpleCandidate h m name bodyPath mImportAlias dd
         Nothing ->
-          resolveSimpleCandidate h m name localLocator Nothing $ DD.new SGL.llvmGlobalLocator localLocator
+          resolveSimpleCandidate h m name bodyPath Nothing $ DD.new SGL.llvmGlobalLocator bodyPath
 
 resolveSimpleCandidate ::
   H.Handle ->
   Hint ->
   T.Text ->
-  LL.LocalLocator ->
+  BP.BodyPath ->
   Maybe Hint ->
   DD.DefiniteDescription ->
   App (Either T.Text (DD.DefiniteDescription, (Hint, GN.GlobalName)))
-resolveSimpleCandidate h m name localLocator mImportAlias dd = do
+resolveSimpleCandidate h m name bodyPath mImportAlias dd = do
   lookupResult <- lookupNameMap h m dd
   case lookupResult of
     Found globalVar ->
-      finalizeResolution h m localLocator mImportAlias globalVar
+      finalizeResolution h m bodyPath mImportAlias globalVar
     Hidden ->
       return $ Left $ hiddenNameMessage name
     Missing ->
@@ -146,50 +147,49 @@ resolveSimpleCandidate h m name localLocator mImportAlias dd = do
 finalizeResolution ::
   H.Handle ->
   Hint ->
-  LL.LocalLocator ->
+  BP.BodyPath ->
   Maybe Hint ->
   (DD.DefiniteDescription, (Hint, GN.GlobalName)) ->
   App (Either T.Text (DD.DefiniteDescription, (Hint, GN.GlobalName)))
-finalizeResolution h m localLocator mImportAlias globalVar@(dd, (mDef, gn)) = do
-  let len = T.length $ LL.reify localLocator
+finalizeResolution h m bodyPath mImportAlias globalVar@(dd, (mDef, gn)) = do
+  let len = T.length $ BP.reify bodyPath
   let mDef' = maybe mDef id mImportAlias
   liftIO $ insertLocatorTag h m dd gn len mDef'
-  liftIO $ Unused.deleteLocalLocator (H.unusedHandle h) localLocator
   return $ Right globalVar
 
 insertLocatorTag :: H.Handle -> Hint -> DD.DefiniteDescription -> GN.GlobalName -> Int -> Hint -> IO ()
 insertLocatorTag h m dd gn nameLength mDef =
   case gn of
     GN.TopLevelMetaTerm {} ->
-      Tag.insertLocatorSuspended (H.tagHandle h) m dd (GN.getIsConstLike gn) nameLength mDef
+      Tag.insertLocatorSuspended (H.tagHandle h) m dd nameLength mDef
     _ ->
-      Tag.insertLocator (H.tagHandle h) m dd (GN.getIsConstLike gn) nameLength mDef
+      Tag.insertLocator (H.tagHandle h) m dd nameLength mDef
 
-lookupOwnName :: H.Handle -> Hint -> LL.LocalLocator -> App (Maybe (DD.DefiniteDescription, (Hint, GN.GlobalName)))
-lookupOwnName h m ll = do
+lookupOwnName :: H.Handle -> Hint -> BP.BodyPath -> App (Maybe (DD.DefiniteDescription, (Hint, GN.GlobalName)))
+lookupOwnName h m bp = do
   let cgl = Locator.getCurrentGlobalLocator (H.locatorHandle h)
   let prefixes = reverse $ List.inits (H.nsPath h)
-  lookupOwnName' h m cgl prefixes ll
+  lookupOwnName' h m cgl prefixes bp
 
 lookupOwnName' ::
   H.Handle ->
   Hint ->
   SGL.StrictGlobalLocator ->
   [[BN.BaseName]] ->
-  LL.LocalLocator ->
+  BP.BodyPath ->
   App (Maybe (DD.DefiniteDescription, (Hint, GN.GlobalName)))
-lookupOwnName' h m cgl prefixes ll =
+lookupOwnName' h m cgl prefixes bp =
   case prefixes of
     [] ->
       return Nothing
     prefix : rest -> do
-      let dd = DD.new cgl $ LL.prepend prefix ll
+      let dd = DD.new cgl $ BP.prepend prefix bp
       lookupResult <- lookupNameMap h m dd
       case lookupResult of
         Found globalVar ->
           return $ Just globalVar
         _ ->
-          lookupOwnName' h m cgl rest ll
+          lookupOwnName' h m cgl rest bp
 
 lookupNameMap ::
   H.Handle ->
@@ -213,7 +213,7 @@ resolveDottedNameOrErr ::
   App (Either T.Text (DD.DefiniteDescription, (Hint, GN.GlobalName)))
 resolveDottedNameOrErr h m headText rest = do
   headBaseName <- liftEither $ BN.reflect m headText
-  ownHeadOrNone <- lookupOwnName h m (LL.new headBaseName)
+  ownHeadOrNone <- lookupOwnName h m (BP.new headBaseName)
   case ownHeadOrNone of
     Just (nsDD, (_, GN.Namespace)) -> do
       resolveNamespaceMember h m headText rest Nothing $ DD.extendBody nsDD rest
@@ -233,26 +233,25 @@ resolveImportedDottedName h m headText headBaseName rest = do
   bindingOrNone <- liftIO $ Locator.lookupImportBinding (H.locatorHandle h) headBaseName
   case bindingOrNone of
     Just (Locator.NamespaceView sgl mImportAlias) -> do
-      liftIO $ Unused.deleteLocalLocator (H.unusedHandle h) $ LL.new headBaseName
+      liftIO $ Unused.deleteImportAlias (H.unusedHandle h) headBaseName
       case rest of
         [] ->
           return $ Left $ "`" <> headText <> "` is a namespace and must be followed by a member"
         b : bs -> do
           liftIO $ Tag.insertNamespaceView (H.tagHandle h) m headText mImportAlias mImportAlias
-          resolveNamespaceMember h m headText rest (Just $ toMemberDD sgl) $ DD.new sgl (LL.fromBaseNameList b bs)
+          resolveNamespaceMember h m headText rest (Just $ toMemberDD sgl) $ DD.new sgl (BP.fromBaseNameList b bs)
     Just (Locator.ImportedName dd mImportAlias) -> do
-      let headLL = LL.new headBaseName
       lookupResult <- lookupNameMap h m dd
       case lookupResult of
         Found (dd', (mDef, gn)) ->
           case gn of
             GN.Namespace -> do
-              liftIO $ Unused.deleteLocalLocator (H.unusedHandle h) headLL
+              liftIO $ Unused.deleteImportAlias (H.unusedHandle h) headBaseName
               case mImportAlias of
                 Just importAliasHint ->
                   liftIO $ Tag.insertNamespaceView (H.tagHandle h) m headText importAliasHint importAliasHint
                 Nothing ->
-                  liftIO $ Tag.insertLocator (H.tagHandle h) m dd' (GN.getIsConstLike gn) (T.length headText) mDef
+                  liftIO $ Tag.insertLocator (H.tagHandle h) m dd' (T.length headText) mDef
               resolveNamespaceMember h m headText rest (Just $ DD.extendBody dd) $ DD.extendBody dd rest
             _ ->
               return $ Left $ "`" <> headText <> "` is not a namespace"
@@ -280,7 +279,7 @@ resolveNamespaceMember h m headText rest resolverOrNone dd = do
           let nameLen = T.length $ showDottedName headText rest
           liftIO $ insertLocatorTag h m dd' gn nameLen mDef
         Just resolveMemberDD ->
-          insertMemberTags h m (T.length headText + T.length nsSep) [] rest resolveMemberDD (dd', mDef, gn)
+          insertMemberTags h m (T.length headText + T.length nsSep) [] rest resolveMemberDD (dd', mDef)
       return $ Right globalVar
     Hidden ->
       return $ Left $ hiddenNameMessage $ showDottedName headText rest
@@ -297,7 +296,7 @@ toMemberDD sgl names = do
     [] ->
       error "toMemberDD: empty member path"
     b : bs ->
-      DD.new sgl $ LL.fromBaseNameList b bs
+      DD.new sgl $ BP.fromBaseNameList b bs
 
 insertMemberTags ::
   H.Handle ->
@@ -306,21 +305,21 @@ insertMemberTags ::
   [BN.BaseName] ->
   [BN.BaseName] ->
   ([BN.BaseName] -> DD.DefiniteDescription) ->
-  (DD.DefiniteDescription, Hint, GN.GlobalName) ->
+  (DD.DefiniteDescription, Hint) ->
   App ()
 insertMemberTags h m columnOffset prefix rest resolveMemberDD finalInfo =
   case rest of
     [] ->
       return ()
     [b] -> do
-      let (dd, mDef, gn) = finalInfo
-      insertMemberTag h m columnOffset b dd mDef gn
+      let (dd, mDef) = finalInfo
+      insertMemberTag h m columnOffset b dd mDef
     b : bs -> do
       let prefix' = prefix ++ [b]
       lookupResult <- lookupNameMap h m $ resolveMemberDD prefix'
       case lookupResult of
-        Found (dd, (mDef, gn)) ->
-          insertMemberTag h m columnOffset b dd mDef gn
+        Found (dd, (mDef, _)) ->
+          insertMemberTag h m columnOffset b dd mDef
         _ ->
           return ()
       let nextOffset = columnOffset + T.length (BN.reify b) + T.length nsSep
@@ -333,13 +332,12 @@ insertMemberTag ::
   BN.BaseName ->
   DD.DefiniteDescription ->
   Hint ->
-  GN.GlobalName ->
   App ()
-insertMemberTag h m columnOffset name dd mDef gn = do
-  let (line, column) = metaLocation m
-  let memberHint = m {metaLocation = (line, column + columnOffset)}
+insertMemberTag h m columnOffset name dd mDef = do
+  let (line, column) = hintLocation m
+  let memberHint = m {hintLocation = (line, column + columnOffset)}
   let memberLen = T.length $ BN.reify name
-  liftIO $ Tag.insertLocator (H.tagHandle h) memberHint dd (GN.getIsConstLike gn) memberLen mDef
+  liftIO $ Tag.insertLocator (H.tagHandle h) memberHint dd memberLen mDef
 
 ensureSourceIsNamable :: H.Handle -> Hint -> L.Locator -> SGL.StrictGlobalLocator -> App ()
 ensureSourceIsNamable h m locator sgl = do
@@ -356,35 +354,35 @@ resolveLocator ::
   App (DD.DefiniteDescription, (Hint, GN.GlobalName))
 resolveLocator h m locator shouldInsertTag = do
   let gl = L.globalLocator locator
-  let ll = L.localLocator locator
+  let bp = L.bodyPath locator
   let modulePathText = L.modulePathText locator
   let sourceText = L.sourceText locator
   sgl <- Alias.resolveAlias (H.aliasHandle h) m gl
   ensureSourceIsNamable h m locator sgl
-  let cand = DD.new sgl ll
+  let cand = DD.new sgl bp
   lookupResult <- lookupNameMap h m cand
   case lookupResult of
     Missing ->
       raiseError m $ "Undefined constant: " <> L.reify locator
     Hidden ->
       raiseError m $ hiddenNameMessage $ L.reify locator
-    Found globalVar@(dd, (mDef, gn)) -> do
+    Found globalVar@(dd, (mDef, _)) -> do
       when shouldInsertTag $ do
         let sepLen = T.length doubleColon
-        when (metaShouldSaveLocation m) $ do
+        when (hintShouldSaveLocation m) $ do
           moduleLocation <- Alias.getModuleLocation (H.aliasHandle h) m $ SGL.moduleID sgl
           liftIO $ Tag.insertModuleFile (H.tagHandle h) m modulePathText moduleLocation
-        let (line, column) = metaLocation m
-        let sourceHint = m {metaLocation = (line, column + T.length modulePathText + sepLen)}
+        let (line, column) = hintLocation m
+        let sourceHint = m {hintLocation = (line, column + T.length modulePathText + sepLen)}
         let resolvedSource = SGL.reify $ DD.strictGlobalLocator dd
-        let sourceDefHint = mDef {metaLocation = (1, 1)}
+        let sourceDefHint = mDef {hintLocation = (1, 1)}
         liftIO $ Tag.insertResolvedSourceFile (H.tagHandle h) sourceHint sourceText resolvedSource sourceDefHint
         let bodyOffset = T.length modulePathText + sepLen + T.length sourceText + sepLen
-        let bodyHint = m {metaLocation = (line, column + bodyOffset)}
-        let bodyPath = LL.baseNameList ll
+        let bodyHint = m {hintLocation = (line, column + bodyOffset)}
+        let bodySegments = BP.baseNameList bp
         let bodySGL = DD.strictGlobalLocator dd
         let resolveMemberDD = toMemberDD bodySGL
-        insertMemberTags h bodyHint 0 [] bodyPath resolveMemberDD (dd, mDef, gn)
+        insertMemberTags h bodyHint 0 [] bodySegments resolveMemberDD (dd, mDef)
       return globalVar
 
 resolveDefiniteDescription ::
@@ -422,7 +420,8 @@ resolveConstructor h m s = do
 resolveConstructorMaybe :: DD.DefiniteDescription -> GN.GlobalName -> Maybe ResolvedCons
 resolveConstructorMaybe dd gn = do
   case gn of
-    GN.DataIntro dataArity consImpParamNames consArity disc isConstLike consSourceFlags ->
+    GN.DataIntro dataArity consImpParamNames consSourceFlags disc isConstLike -> do
+      let consArity = Arity.fromInt $ length consSourceFlags
       Just $ ResolvedCons {consDD = dd, ..}
     _ ->
       Nothing
@@ -431,9 +430,9 @@ interpretGlobalName :: H.Handle -> Hint -> DD.DefiniteDescription -> GN.GlobalNa
 interpretGlobalName h m dd gn = do
   let dd' = renderDD (H.modulePathMap h) dd
   case gn of
-    GN.TopLevelFuncTerm arity isConstLike isDestPassing -> do
+    GN.TopLevelFuncTerm arity isConstLike isDestinationPassing -> do
       ensureRuntimeTermStage m h dd
-      return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing
+      return $ interpretTopLevelFuncTerm m dd arity isConstLike isDestinationPassing
     GN.TopLevelMetaTerm arity -> do
       ensureMetaTermStage m h dd
       return $ interpretTopLevelFuncTerm m dd arity False False
@@ -445,9 +444,9 @@ interpretGlobalName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a namespace and cannot appear in term position"
     GN.Data {} ->
       raiseError m $ "`" <> dd' <> "` is a type name and cannot appear in term position"
-    GN.DataIntro dataArity consImpParamNames consArity _ isConstLike _ -> do
-      let arity = Arity.add (Arity.add dataArity (Arity.fromInt (length consImpParamNames))) consArity
-      let isDestPassing = False
+    GN.DataIntro dataArity consImpParamNames consSourceFlags _ isConstLike -> do
+      let arity = Arity.fromInt $ Arity.reify dataArity + length consImpParamNames + length consSourceFlags
+      let isDestinationPassing = False
       let attr = AttrVG.Attr {..}
       return $ makeNullaryCall m attr dd
     GN.PrimType _ ->
@@ -469,7 +468,7 @@ interpretGlobalTypeName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a term name and cannot appear in type position"
     GN.TopLevelMetaTerm {} -> do
       raiseError m $ "`" <> dd' <> "` is a term name and cannot appear in type position"
-    GN.TopLevelFuncType arity isConstLike _ -> do
+    GN.TopLevelFuncType arity isConstLike -> do
       return $ interpretTopLevelFuncType m dd arity isConstLike
     GN.Data arity _ isConstLike ->
       return $ interpretTopLevelFuncType m dd arity isConstLike
@@ -491,9 +490,9 @@ interpretTopLevelFuncTerm ::
   DD.DefiniteDescription ->
   Arity.Arity ->
   IsConstLike ->
-  IsDestPassing ->
+  IsDestinationPassing ->
   WT.WeakTerm
-interpretTopLevelFuncTerm m dd arity isConstLike isDestPassing = do
+interpretTopLevelFuncTerm m dd arity isConstLike isDestinationPassing = do
   let attr = AttrVG.Attr {..}
   if isConstLike
     then makeNullaryCall m attr dd
@@ -510,11 +509,11 @@ interpretTopLevelFuncType ::
   IsConstLike ->
   WT.WeakType
 interpretTopLevelFuncType m dd arity isConstLike = do
-  let isDestPassing = False
+  let isDestinationPassing = False
   let attr = AttrVG.Attr {..}
   if isConstLike
-    then m :< WT.TyApp (m :< WT.TVarGlobal attr dd) []
-    else m :< WT.TVarGlobal attr dd
+    then m :< WT.TyApp (m :< WT.TyVarGlobal attr dd) []
+    else m :< WT.TyVarGlobal attr dd
 
 ensureRuntimeTermStage :: Hint -> H.Handle -> DD.DefiniteDescription -> App ()
 ensureRuntimeTermStage m h dd = do

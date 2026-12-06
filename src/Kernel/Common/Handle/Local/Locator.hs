@@ -24,7 +24,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as HS
 import Data.IORef
 import Data.Text qualified as T
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderCanonicalDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Local.Tag qualified as Tag
@@ -34,8 +33,9 @@ import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.TopNameMap (LookupResult (..), TopNameInfo, TopNameMap, lookupAvailable)
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.LocalLocator qualified as LL
+import Language.Common.GlobalName qualified as GN
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Logger.Hint
@@ -84,8 +84,8 @@ activateImportedEntries h currentSource topNameMap mustUpdateTag sgl entries = d
   currentGlobalLocator <- constructGlobalLocator currentSource
   forM_ entries $ \entry ->
     case entry of
-      I.ImportedName mImportedName ll explicitAliasOrNone ->
-        activateImportedName h currentGlobalLocator topNameMap mustUpdateTag sgl mImportedName ll explicitAliasOrNone
+      I.ImportedName mImportedName bp explicitAliasOrNone ->
+        activateImportedName h currentGlobalLocator topNameMap mustUpdateTag sgl mImportedName bp explicitAliasOrNone
       I.NamespaceView mImportAlias importAlias ->
         activateNamespaceView h currentSource mustUpdateTag mImportAlias importAlias sgl
 
@@ -99,9 +99,9 @@ ensureImportedEntriesAreAvailable currentSource topNameMap sgl entries = do
   currentGlobalLocator <- constructGlobalLocator currentSource
   forM_ entries $ \entry ->
     case entry of
-      I.ImportedName mImportedName ll explicitAliasOrNone -> do
+      I.ImportedName mImportedName bp explicitAliasOrNone -> do
         let mImportAlias = maybe mImportedName fst explicitAliasOrNone
-        void $ ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias ll
+        void $ ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias bp
       I.NamespaceView {} ->
         return ()
 
@@ -110,16 +110,16 @@ ensureImportedNameIsAvailable ::
   TopNameMap ->
   SGL.StrictGlobalLocator ->
   Hint ->
-  LL.LocalLocator ->
+  BP.BodyPath ->
   App TopNameInfo
-ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias ll = do
-  case lookupAvailable currentGlobalLocator [] (DD.new sgl ll) topNameMap of
+ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias bp = do
+  case lookupAvailable currentGlobalLocator [] (DD.new sgl bp) topNameMap of
     Found info ->
       return info
     Hidden ->
-      raiseError mImportAlias $ "The name `" <> LL.reify ll <> "` is not visible from this source"
+      raiseError mImportAlias $ "The name `" <> BP.reify bp <> "` is not visible from this source"
     Missing ->
-      raiseError mImportAlias $ "The name `" <> LL.reify ll <> "` is not defined in the file"
+      raiseError mImportAlias $ "The name `" <> BP.reify bp <> "` is not defined in the file"
 
 activateImportedName ::
   Handle ->
@@ -128,26 +128,26 @@ activateImportedName ::
   MustUpdateTag ->
   SGL.StrictGlobalLocator ->
   Hint ->
-  LL.LocalLocator ->
+  BP.BodyPath ->
   Maybe (Hint, BN.BaseName) ->
   App ()
-activateImportedName h currentGlobalLocator topNameMap mustUpdateTag sgl mImportedName ll explicitAliasOrNone = do
-  let dd = DD.new sgl ll
+activateImportedName h currentGlobalLocator topNameMap mustUpdateTag sgl mImportedName bp explicitAliasOrNone = do
+  let dd = DD.new sgl bp
   let mImportAlias = maybe mImportedName fst explicitAliasOrNone
-  let importAlias = maybe (LL.baseName ll) snd explicitAliasOrNone
-  (mDef, _tag, gn) <- ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias ll
+  let importAlias = maybe (BP.baseName bp) snd explicitAliasOrNone
+  (mDef, _tag, gn) <- ensureImportedNameIsAvailable currentGlobalLocator topNameMap sgl mImportAlias bp
   when mustUpdateTag $ do
     let len = T.length $ BN.reify importAlias
     let tagHandle = _tagHandle h
     case (gn, explicitAliasOrNone) of
       (GN.Namespace, Just _) -> do
         liftIO $ Tag.insertNamespaceView tagHandle mImportAlias (BN.reify importAlias) mImportAlias mImportedName
-        let importedLen = T.length $ LL.reify ll
-        liftIO $ Tag.insertLocator tagHandle mImportedName dd (GN.getIsConstLike gn) importedLen mDef
+        let importedLen = T.length $ BP.reify bp
+        liftIO $ Tag.insertLocator tagHandle mImportedName dd importedLen mDef
       _ -> do
-        liftIO $ Tag.insertLocator tagHandle mImportAlias dd (GN.getIsConstLike gn) len mImportedName
-        let importedLen = T.length $ LL.reify ll
-        liftIO $ Tag.insertLocator tagHandle mImportedName dd (GN.getIsConstLike gn) importedLen mDef
+        liftIO $ Tag.insertLocator tagHandle mImportAlias dd len mImportedName
+        let importedLen = T.length $ BP.reify bp
+        liftIO $ Tag.insertLocator tagHandle mImportedName dd importedLen mDef
   importEnv <- liftIO $ readIORef (_importEnvRef h)
   case Map.lookup importAlias importEnv of
     Just (ImportedName existingDD _)
@@ -232,7 +232,7 @@ attachCurrentLocatorWithin ::
   BN.BaseName ->
   DD.DefiniteDescription
 attachCurrentLocatorWithin h nsPath name =
-  DD.new (getCurrentGlobalLocator h) $ LL.prepend nsPath $ LL.new name
+  DD.new (getCurrentGlobalLocator h) $ BP.prepend nsPath $ BP.new name
 
 getCurrentGlobalLocator :: Handle -> SGL.StrictGlobalLocator
 getCurrentGlobalLocator h = do

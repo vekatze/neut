@@ -321,6 +321,8 @@ The field `digest` specifies the checksum of the tarball of the dependency. The 
 
 The field `mirror` specifies a list of URLs from which the compiler can fetch the tarball. When fetching the tarball is necessary, the compiler tries these URLs from the beginning to the end.
 
+The URLs and their redirects must use https.
+
 The optional field `enable-preset` specifies whether to import the dependency's `preset` automatically, like the Prelude in other languages. For more information, see the explanation of `preset` in this section.
 
 Dependency aliases are components of qualified names. For example, if module `foo` depends on `bar`, users of `foo` can write names like `foo.bar::some-file::some-type` when that module path is visible.

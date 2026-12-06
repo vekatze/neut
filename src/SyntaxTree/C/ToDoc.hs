@@ -1,23 +1,23 @@
 module SyntaxTree.C.ToDoc
-  ( decode,
-    decodeHoisted,
-    decodeBreaking,
+  ( toDoc,
+    toHoistedDoc,
+    toBreakingDoc,
   )
 where
 
 import PrettyPrinter.Doc qualified as D
 import SyntaxTree.C
 
-decode :: C -> D.Doc
-decode =
+toDoc :: C -> D.Doc
+toDoc =
   D.join . map D.comment
 
-decodeHoisted :: C -> D.Doc
-decodeHoisted =
-  decode . map toLineComment
+toHoistedDoc :: C -> D.Doc
+toHoistedDoc =
+  toDoc . map toLineComment
 
-decodeBreaking :: C -> D.Doc
-decodeBreaking commentList =
+toBreakingDoc :: C -> D.Doc
+toBreakingDoc commentList =
   if isBlank commentList
     then D.Nil
-    else D.join [decode commentList, D.breakParent]
+    else D.join [toDoc commentList, D.breakParent]

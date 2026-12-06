@@ -39,9 +39,9 @@ ensureMain h t source topLevelNameList = do
         let entryPointName = getEntryPointName target
         let m = newSourceHint $ sourceFilePath source
         raiseMissingEntryPoint m (BN.reify entryPointName)
-    Peripheral {} ->
+    WholeModule {} ->
       return ()
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return ()
 
 type EntryPointName =
@@ -59,7 +59,7 @@ checkIfEntryPointIsNecessary target source = do
     Zen path _ -> do
       sourceFilePath source == path
 
-isEntryPointOf :: TargetSummary -> Source -> Bool
+isEntryPointOf :: TargetDefinition -> Source -> Bool
 isEntryPointOf summary source = do
   case moduleID $ sourceModule source of
     MID.Main -> do

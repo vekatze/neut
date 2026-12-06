@@ -113,7 +113,7 @@ wrapBinder h resourceOpMode activeSet (binderName, binderType) body bodyOccMap =
       (headerOccMap, t') <- distinguishComp h activeSet binderType
       let forceInline = resourceOpModeToForceInline resourceOpMode
       discardUnusedVar <-
-        Utility.toAffineAppWith (utilityHandle h) forceInline binderVar t'
+        Utility.toDiscardAppWith (utilityHandle h) forceInline binderVar t'
       return (appendOccMaps headerOccMap restOccMap, C.UpElim True hole discardUnusedVar body)
     [z] -> do
       return (restOccMap, C.UpElim True z (C.UpIntro binderVar) body)
@@ -148,9 +148,9 @@ insertHeader h resourceOpMode activeSet localName z1 zs t e =
       (restOccMap, e') <- insertHeader h resourceOpMode activeSet localName z2 rest t e
       (copyOccMap, t') <- distinguishComp h activeSet t
       let forceInline = resourceOpModeToForceInline resourceOpMode
-      copyRelevantVar <-
-        Utility.toRelevantAppWith (utilityHandle h) forceInline (C.VarLocal localName) t'
-      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z1 copyRelevantVar e')
+      copyLocalVar <-
+        Utility.toCopyAppWith (utilityHandle h) forceInline (C.VarLocal localName) t'
+      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z1 copyLocalVar e')
 
 distinguishComp :: Handle -> ActiveSet -> C.Comp -> IO (OccMap, C.Comp)
 distinguishComp h activeSet term
@@ -227,16 +227,16 @@ distinguishCompAcc h activeSet term !occMap =
           (occMap3, defaultBranch') <- distinguishCompAcc h activeSet' defaultBranch occMap2
           (occMap4, branchList') <- distinguishBranchListAcc h activeSet' branchList occMap3
           return (occMap4, C.EnumElim fvInfo' d' defaultBranch' branchList')
-    C.OutputProvide dest sizeComp result -> do
+    C.DestinationReturn dest sizeComp result -> do
       (occMap1, dest') <- distinguishValueAcc h activeSet dest occMap
       (occMap2, sizeComp') <- distinguishCompAcc h activeSet sizeComp occMap1
       (occMap3, result') <- distinguishCompAcc h activeSet result occMap2
-      return (occMap3, C.OutputProvide dest' sizeComp' result')
-    C.OutputRequest sizeComp f ds -> do
+      return (occMap3, C.DestinationReturn dest' sizeComp' result')
+    C.DestinationCall sizeComp f ds -> do
       (occMap1, sizeComp') <- distinguishCompAcc h activeSet sizeComp occMap
       (occMap2, f') <- distinguishValueAcc h activeSet f occMap1
       (occMap3, ds') <- distinguishValuesAcc h activeSet ds occMap2
-      return (occMap3, C.OutputRequest sizeComp' f' ds')
+      return (occMap3, C.DestinationCall sizeComp' f' ds')
     C.Primitive theta -> do
       (occMap', theta') <- distinguishPrimitiveAcc h activeSet theta occMap
       return (occMap', C.Primitive theta')

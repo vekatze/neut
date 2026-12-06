@@ -11,7 +11,6 @@ import Control.Monad
 import Control.Monad.IO.Class
 import Data.Text qualified as T
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
-import Language.Common.Binder
 import Language.WeakTerm.Subst qualified as Subst
 import Language.WeakTerm.ToText qualified as WT
 import Language.WeakTerm.WeakTerm qualified as WT
@@ -28,43 +27,6 @@ new substHandle = do
 fillType :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillType h holeSubst ty =
   case ty of
-    _ :< WT.Tau ->
-      return ty
-    _ :< WT.TVar {} ->
-      return ty
-    _ :< WT.TVarGlobal {} ->
-      return ty
-    m :< WT.TyApp t args -> do
-      t' <- fillType h holeSubst t
-      args' <- mapM (fillType h holeSubst) args
-      return $ m :< WT.TyApp t' args'
-    m :< WT.Pi piKind impParams expParams defaultParams t -> do
-      impParams' <- fillTypeBinder h holeSubst impParams
-      expParams' <- fillTypeBinder h holeSubst expParams
-      defaultParams' <- fillTypeBinder h holeSubst defaultParams
-      t' <- fillType h holeSubst t
-      return $ m :< WT.Pi piKind impParams' expParams' defaultParams' t'
-    m :< WT.Data attr name es -> do
-      es' <- mapM (fillType h holeSubst) es
-      return $ m :< WT.Data attr name es'
-    m :< WT.Box t -> do
-      t' <- fillType h holeSubst t
-      return $ m :< WT.Box t'
-    m :< WT.BoxNoema t -> do
-      t' <- fillType h holeSubst t
-      return $ m :< WT.BoxNoema t'
-    m :< WT.Embed t -> do
-      t' <- fillType h holeSubst t
-      return $ m :< WT.Embed t'
-    m :< WT.Code t -> do
-      t' <- fillType h holeSubst t
-      return $ m :< WT.Code t'
-    _ :< WT.PrimType {} ->
-      return ty
-    _ :< WT.Void ->
-      return ty
-    m :< WT.Resource dd resourceID -> do
-      return $ m :< WT.Resource dd resourceID
     m :< WT.TypeHole i es -> do
       es' <- mapM (fillType h holeSubst) es
       case THS.lookup i holeSubst of
@@ -85,17 +47,5 @@ fillType h holeSubst ty =
                     <> T.unpack tyText
         Nothing ->
           return $ m :< WT.TypeHole i es'
-
-fillTypeBinder ::
-  Handle ->
-  THS.TypeHoleSubst ->
-  [BinderF WT.WeakType] ->
-  App [BinderF WT.WeakType]
-fillTypeBinder h holeSubst binder =
-  case binder of
-    [] -> do
-      return []
-    (m, k, x, t) : xts -> do
-      t' <- fillType h holeSubst t
-      xts' <- fillTypeBinder h holeSubst xts
-      return $ (m, k, x, t') : xts'
+    m :< node ->
+      (m :<) <$> WT.traverseTypeApp (fillType h holeSubst) node

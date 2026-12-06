@@ -12,27 +12,26 @@ import Control.Monad.IO.Class (MonadIO (liftIO))
 import GHC.Generics (Generic, Generically (..))
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Data qualified as Data
+import Kernel.Common.Handle.Global.Def qualified as Definition
 import Kernel.Common.Handle.Global.Resource qualified as Resource
+import Kernel.Common.Handle.Global.Trope qualified as Trope
 import Kernel.Common.Handle.Global.Type qualified as Type
-import Kernel.Elaborate.Internal.Handle.Def qualified as Definition
-import Kernel.Elaborate.Internal.Handle.Elaborate
-import Kernel.Elaborate.Internal.Handle.Trope qualified as Trope
-import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
-import Kernel.Elaborate.Internal.Handle.WeakDecl qualified as WeakDecl
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Common.Handle.Local.WeakDecl qualified as WeakDecl
+import Kernel.Elaborate.Handle
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Foreign qualified as F
 import Language.LowComp.DeclarationName qualified as DN
-import Language.Term.Inline.Handle qualified as InlineHandle
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Term qualified as TM
 import Language.WeakTerm.WeakTerm qualified as WT
 
 data Registration = Registration
   { typeEntries :: [(DD.DefiniteDescription, WT.WeakType)],
-    definitionEntries :: [(DD.DefiniteDescription, InlineHandle.DefInfo)],
+    definitionEntries :: [(DD.DefiniteDescription, Definition.DefInfo)],
     typeDefEntries :: [(DD.DefiniteDescription, TypeDef.TypeDefInfo)],
     dataInfoEntries :: [(DD.DefiniteDescription, DI.DataInfo (BinderF TM.Type))],
     resourceEntries :: [(DD.DefiniteDescription, Resource.ResourceInfo)],

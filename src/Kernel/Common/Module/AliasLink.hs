@@ -8,7 +8,6 @@ import App.Run (raiseError')
 import Control.Exception (IOException, try)
 import Control.Monad
 import Control.Monad.IO.Class (liftIO)
-import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as HashSet
 import Data.List (isPrefixOf)
 import Data.Set qualified as S
@@ -18,8 +17,7 @@ import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.GetDependency qualified as GetDependency
 import Language.Common.ModuleAlias qualified as MA
 import Language.Common.ModuleID qualified as MID
-import Logger.Hint qualified as H
-import Path (toFilePath, (</>))
+import Path (toFilePath)
 import System.Directory qualified as D
 import System.FilePath qualified as FP
 import System.Posix.Files qualified as PF
@@ -43,22 +41,14 @@ placeAliasLinks' h visited queue =
       | HashSet.member (M.moduleID currentModule) visited ->
           placeAliasLinks' h visited rest
       | otherwise -> do
-          dependencyList <- getDependencyList h currentModule
+          dependencyList <- GetDependency.getAllDependencies h currentModule
           placeAliasLinksOf currentModule dependencyList
           let visited' = HashSet.insert (M.moduleID currentModule) visited
           placeAliasLinks' h visited' (rest <> map snd dependencyList)
 
-getDependencyList :: GetDependency.Handle -> M.Module -> App [(MA.ModuleAlias, M.Module)]
-getDependencyList h currentModule = do
-  let m = H.newSourceHint $ M.moduleLocation currentModule
-  forM (Map.toList $ M.moduleDependency currentModule) $ \(alias, dependency) -> do
-    dependencyModule <- GetDependency.getDependency h m alias dependency
-    return (alias, dependencyModule)
-
 placeAliasLinksOf :: M.Module -> [(MA.ModuleAlias, M.Module)] -> App ()
 placeAliasLinksOf currentModule dependencyList = do
-  let cacheDir = M.getModuleRootDir currentModule </> M.moduleCacheDir currentModule
-  let aliasDir = toFilePath cacheDir FP.</> "alias"
+  let aliasDir = FP.dropTrailingPathSeparator $ toFilePath $ M.getAliasDir currentModule
   aliasDirExists <- liftIO $ D.doesDirectoryExist aliasDir
   unless (null dependencyList && not aliasDirExists) $ do
     liftIO $ D.createDirectoryIfMissing True aliasDir

@@ -39,7 +39,7 @@ import Language.Common.ModuleID qualified as MID
 import Logger.Hint (internalHint)
 import Path
 import Path.FileSystemEncoding (encodeFileSystemPath)
-import SyntaxTree.Series qualified as SE
+import Path.SomePath qualified as SomePath
 import System.IO (hFlush, stdout)
 
 newtype Handle = Handle
@@ -82,7 +82,7 @@ writeDescription h unravelHandle target moduleList = do
           ("input", list $ map string inputList),
           ("foreign", list foreignList)
         ]
-  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.pp $ E.inject $ E.dictFromListVertical internalHint fieldList
+  liftIO $ B.hPut stdout $ TE.encodeUtf8 $ Ens.toText $ E.inject $ E.dictFromList internalHint fieldList
   liftIO $ hFlush stdout
 
 describeForeign :: Handle -> MainTarget -> M.Module -> App E.Ens
@@ -99,7 +99,7 @@ describeForeign h target someModule = do
           _ ->
             []
   return $
-    E.dictFromListVertical internalHint $
+    E.dictFromList internalHint $
       digestField
         ++ [ ("directory", string directory),
              ("output", list $ map string outputList),
@@ -120,7 +120,7 @@ string t =
 
 list :: [E.Ens] -> E.Ens
 list xs =
-  internalHint :< E.List ((SE.fromList SE.Bracket SE.Comma xs) {SE.hasOptionalSeparator = True})
+  E.listFromList internalHint xs
 
 toUtf8Text :: FilePath -> App T.Text
 toUtf8Text path = do
@@ -140,7 +140,7 @@ decodeUtf8Path path = do
     Right bytes ->
       return $ either (const Nothing) Just $ TE.decodeUtf8' bytes
 
-getInputList :: Global.Handle -> Unravel.Handle -> IO [M.SomePath Abs]
+getInputList :: Global.Handle -> Unravel.Handle -> IO [SomePath.SomePath Abs]
 getInputList h unravelHandle = do
   let mainModule = M.extractModule $ Env.getMainModule $ Global.envHandle h
   let mainForeign = Platform.getForeign (Global.platformHandle h) mainModule
@@ -149,7 +149,7 @@ getInputList h unravelHandle = do
   let staticFileList = map ((moduleRootDir </>) . snd) $ HashMap.elems $ M.moduleStaticFiles mainModule
   foreignInputList <-
     fmap concat $
-      mapM (Path.unrollPath . M.attachPrefixPath moduleRootDir . snd) $
+      mapM (SomePath.unrollPath . SomePath.attachPrefixPath moduleRootDir . snd) $
         M.input mainForeign
   return $
     sort $

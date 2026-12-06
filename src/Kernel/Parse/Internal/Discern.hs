@@ -15,45 +15,45 @@ import Data.List qualified as List
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
+import Data.Traversable (mapAccumM)
 import Data.Vector qualified as V
 import Gensym.Gensym qualified as Gensym
 import Kernel.Common.Arch qualified as Arch
 import Kernel.Common.Const
-import Kernel.Common.GlobalName qualified as GN
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ParamKey (DefaultKey, ExpKey, showKeyList)
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
+import Kernel.Common.Handle.Local.PreDecl qualified as PreDecl
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.OS qualified as OS
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.TopCandidate
+import Kernel.Common.VarDefKind qualified as VDK
 import Kernel.Parse.Internal.Discern.Handle qualified as H
 import Kernel.Parse.Internal.Discern.Name
 import Kernel.Parse.Internal.Discern.Noema
 import Kernel.Parse.Internal.Discern.PatternMatrix
 import Kernel.Parse.Internal.Discern.Struct
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
-import Kernel.Parse.NominalEnv
+import Kernel.Parse.NameEnv
 import Kernel.Parse.Pattern qualified as PAT
 import Kernel.Parse.Stage
-import Kernel.Parse.VarDefKind qualified as VDK
 import Language.Common.Annotation qualified as AN
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.BaseName qualified as BN
 import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
-import Language.Common.Const (isHoleName)
+import Language.Common.Const (isAnonymousName)
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefaultArgs qualified as DefaultArgs
@@ -62,11 +62,13 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Geist qualified as G
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.IsConstLike (IsConstLike)
+import Language.Common.Key
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LocalDefKind qualified as LDK
@@ -78,13 +80,14 @@ import Language.Common.NominalTag (isTemplateTag)
 import Language.Common.NumericLiteral
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimType qualified as PT
-import Language.Common.RuleKind (RuleKind (FoldLeft, FoldRight))
+import Language.Common.RuleKind (RuleKind (RuleLeft, RuleRight))
 import Language.Common.SlotSize
 import Language.Common.StmtKind qualified as SK
 import Language.Common.Text.Util
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
-import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
+import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as L
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant
@@ -120,7 +123,7 @@ raiseInvalidNumericLiteral m numericClass text =
 discernStmt :: H.Handle -> PostRawStmt -> App [WeakStmt]
 discernStmt h stmt = do
   case stmt of
-    PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist, body, endLoc}) -> do
+    PostRawStmtDefineTerm stmtKind (RT.RawDef {geist, body, endLoc}) -> do
       registerTopLevelName h stmt
       let functionName = fst $ RT.name geist
       let baseStage = if SK.isMetaStmtKind stmtKind then 1 else 0
@@ -130,49 +133,49 @@ discernStmt h stmt = do
       let defaultParams = SE.extract $ fst $ RT.defaultParams geist
       let expParams = RT.extractParams $ RT.expParams geist
       let (_, codType) = RT.cod geist
-      let m = RT.loc geist
+      let m = RT.hint geist
       let isConstLike = RT.isConstLike geist
-      let isDestPassing = RT.isDestPassing geist
-      (impParams', nenv) <- discernTypeBinder h' impParams endLoc
-      (expParams', nenv') <- discernBinder nenv expParams endLoc
-      (defaultParams', nenv'') <- discernDefaultParams nenv' defaultParams endLoc
-      codType' <- discernType nenv'' codType
+      let isDestinationPassing = RT.isDestinationPassing geist
+      (impParams', hImp) <- discernParams TypeBinder h' impParams (Just endLoc)
+      (expParams', hExp) <- discernParams TermBinder hImp expParams (Just endLoc)
+      (defaultParams', hParams) <- discernDefaultParams TermBinder hExp defaultParams endLoc
+      codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindTerm h' stmtKind m
-      body' <- discern nenv'' body
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
-      when (metaShouldSaveLocation m) $ do
+      body' <- discern hParams body
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName m
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-          TopCandidate {loc = metaLocation m, dd = functionName, kind = toCandidateKindTerm stmtKind'}
+          TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindTerm stmtKind'}
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
-      return [WeakStmtDefineTerm isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
-    PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
+      return [WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
+    PostRawStmtDefineType stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
       registerTopLevelName h stmt
       let impParams = RT.extractParams $ RT.impParams typeGeist
       let defaultParams = SE.extract $ fst $ RT.defaultParams typeGeist
       let expParams = RT.extractParams $ RT.expParams typeGeist
       let (_, codType) = RT.cod typeGeist
-      let m = RT.loc typeGeist
+      let m = RT.hint typeGeist
       let functionName = fst $ RT.name typeGeist
       let isConstLike = RT.isConstLike typeGeist
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just functionName) (H.nameMapHandle h)
       let h' = h {H.currentStage = 0, H.nameMapHandle = nameMapHandle'}
-      (impParams', nenv) <- discernTypeBinder h' impParams typeEndLoc
-      (expParams', nenv') <- discernTypeBinder nenv expParams typeEndLoc
-      (defaultParams', nenv'') <- discernTypeDefaultParams nenv' defaultParams typeEndLoc
-      codType' <- discernType nenv'' codType
+      (impParams', hImp) <- discernParams TypeBinder h' impParams (Just typeEndLoc)
+      (expParams', hExp) <- discernParams TypeBinder hImp expParams (Just typeEndLoc)
+      (defaultParams', hParams) <- discernDefaultParams TypeBinder hExp defaultParams typeEndLoc
+      codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindType h' stmtKind
-      body' <- discernType nenv'' typeBody
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
-      when (metaShouldSaveLocation m) $ do
+      body' <- discernType hParams typeBody
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName m
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-          TopCandidate {loc = metaLocation m, dd = functionName, kind = toCandidateKindType stmtKind'}
+          TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindType stmtKind'}
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
       return [WeakStmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
-    PostRawStmtDefineResource _ m isActual (dd, _) (_, discarder) (_, copier) (_, resourceSize) _ -> do
+    PostRawStmtDefineResource m isActual dd discarder copier resourceSize -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
@@ -181,40 +184,40 @@ discernStmt h stmt = do
       discarder' <- discern h' discarder
       copier' <- discern h' copier
       resourceSize' <- discern h' resourceSize
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd True m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
-        TopCandidate {loc = metaLocation m, dd = dd, kind = Constant}
+        TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
-    PostRawStmtTrope _ m (dd, _) tropeEntryList _ -> do
+    PostRawStmtTrope m dd tropeEntryList -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
       tropeEntryList' <- zipWithM (discernTropeEntry h' . DD.getKnotDD dd) [0 ..] $ SE.extract tropeEntryList
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd False m
-      when (metaShouldSaveLocation m) $ do
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
+      when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
-          TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
+          TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtTrope m dd tropeEntryList']
-    PostRawStmtVariadic kind m dd -> do
+    PostRawStmtRule kind m dd -> do
       registerTopLevelName h stmt
       liftIO $ NameMap.recordRuleParts (H.nameMapHandle h) dd
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd True m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
-        TopCandidate {loc = metaLocation m, dd = dd, kind = Function}
-      return [WeakStmtVariadic kind m dd]
-    PostRawStmtNominal _ m geistList -> do
+        TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
+      return [WeakStmtRule kind m dd]
+    PostRawStmtNominal geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
         NameMap.registerGeist (H.nameMapHandle h) tag geist
         geist' <- discernGeist h endLoc geist
         return (tag, geist')
-      return [WeakStmtNominal m geistList']
-    PostRawStmtForeign _ foreignList -> do
+      return [WeakStmtNominal geistList']
+    PostRawStmtForeign foreignList -> do
       let foreignList' = SE.extract foreignList
       ensureNoDuplicateForeignName h S.empty foreignList'
       foreignList'' <- mapM (mapM (discernType h)) foreignList'
       foreign' <- liftIO $ interpretForeign h foreignList''
       return [WeakStmtForeign foreign']
-    PostRawStmtExpose _ exportList -> do
+    PostRawStmtExpose exportList -> do
       exportList' <- mapM (discernExposeItem h) exportList
       return [WeakStmtExpose exportList']
     PostRawStmtNamespace m dd children -> do
@@ -225,22 +228,22 @@ discernStmt h stmt = do
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
 discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
-  let RT.RawGeist {loc, name = ((target, (rawTargetArgs, _)), _), isDestPassing} = geist
-  targetName <- resolveTropeEntryTargetName h loc target
+  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestinationPassing} = geist
+  targetName <- resolveTropeEntryTargetName h m target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
-  (expParams, h') <- discernBinder h (RT.extractParams $ RT.expParams geist) endLoc
-  (defaultParams, h'') <- discernBinder h' (map fst $ SE.extract $ fst $ RT.defaultParams geist) endLoc
+  (expParams, h') <- discernParams TermBinder h (RT.extractParams $ RT.expParams geist) (Just endLoc)
+  (defaultParams, h'') <- discernParams TermBinder h' (map fst $ SE.extract $ fst $ RT.defaultParams geist) (Just endLoc)
   cod <- discernType h'' $ snd $ RT.cod geist
   body <- discern h'' rawBody
   return
     WeakTropeEntry
-      { weakTropeEntryLoc = loc,
-        weakTropeEntryTarget = targetName,
+      { weakTropeEntryHint = m,
+        weakTropeEntryTargetName = targetName,
         weakTropeEntryTargetArgs = targetArgs,
         weakTropeEntryExpParams = expParams,
         weakTropeEntryDefaultParams = defaultParams,
-        weakTropeEntryIsDestPassing = isDestPassing,
-        weakTropeEntryCod = cod,
+        weakTropeEntryIsDestinationPassing = isDestinationPassing,
+        weakTropeEntryCodType = cod,
         weakTropeEntryBody = body,
         weakTropeEntryHelperName = helperName
       }
@@ -258,22 +261,22 @@ discernGeist h endLoc geist = do
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  (impParams', h') <- discernTypeBinder h impParams endLoc
-  (expParams', h'') <- discernBinder h' expParams endLoc
-  (defaultParams', h''') <- discernBinder h'' defaultParams endLoc
+  (impParams', h') <- discernParams TypeBinder h impParams (Just endLoc)
+  (expParams', h'') <- discernParams TermBinder h' expParams (Just endLoc)
+  (defaultParams', h''') <- discernParams TermBinder h'' defaultParams (Just endLoc)
   forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
     liftIO $ Unused.deleteVariable (H.unusedHandle h) x
   cod' <- discernType h''' $ snd $ RT.cod geist
-  let m = RT.loc geist
+  let m = RT.hint geist
   let dd = fst $ RT.name geist
   let kind = if RT.isConstLike geist then Constant else Function
-  liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = metaLocation m, dd = dd, kind = kind}
+  liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = hintLocation m, dd = dd, kind = kind}
   return $
     G.Geist
-      { loc = m,
+      { hint = m,
         name = dd,
         isConstLike = RT.isConstLike geist,
-        isDestPassing = RT.isDestPassing geist,
+        isDestinationPassing = RT.isDestinationPassing geist,
         impParams = impParams',
         defaultParams = defaultParams',
         expParams = expParams',
@@ -290,7 +293,7 @@ registerNamespaceName :: H.Handle -> Hint -> DD.DefiniteDescription -> App ()
 registerNamespaceName h m dd = do
   ensureNotReservedByImport h m dd
   NameMap.insert (H.nameMapHandle h) [(dd, (m, Nothing, GN.Namespace))]
-  liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd (GN.getIsConstLike GN.Namespace) m
+  liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
 
 ensureNotReservedByImport :: H.Handle -> Hint -> DD.DefiniteDescription -> App ()
 ensureNotReservedByImport h m dd = do
@@ -309,7 +312,7 @@ ensureNotReservedByImport h m dd = do
     _ ->
       return ()
 
-discernStmtKindTerm :: H.Handle -> RawStmtKindTerm DD.DefiniteDescription -> Hint -> App (SK.StmtKindTerm WT.WeakType)
+discernStmtKindTerm :: H.Handle -> RawStmtKindTerm -> Hint -> App (SK.StmtKindTerm WT.WeakType)
 discernStmtKindTerm h stmtKind m =
   case stmtKind of
     SK.Define ->
@@ -325,24 +328,19 @@ discernStmtKindTerm h stmtKind m =
     SK.Main _ -> do
       unitType <- getUnitType h m
       return $ SK.Main unitType
-    SK.DataIntro dataName dataParams consImpParams expConsParams discriminant -> do
-      (dataParams', h') <- discernTypeBinder' h dataParams
-      (consImpParams', h'') <- discernTypeBinder' h' consImpParams
-      (expConsParams', h''') <- discernBinder' h'' expConsParams
-      forM_ (dataParams' ++ consImpParams' ++ expConsParams') $ \(_, _, x, _) -> do
-        liftIO $ Unused.deleteVariable (H.unusedHandle h''') x
-      return $ SK.DataIntro dataName dataParams' consImpParams' expConsParams' discriminant
+    SK.DataIntro keys ->
+      return $ SK.DataIntro keys
 
 discernStmtKindType :: H.Handle -> RawStmtKindType -> App (SK.StmtKindType WT.WeakType)
 discernStmtKindType h stmtKind =
   case stmtKind of
     SK.Alias ->
       return SK.Alias
-    SK.Data dataName dataParams consInfoList isNominal -> do
-      (dataParams', h') <- discernTypeBinder' h dataParams
+    SK.Data dataName dataParams consInfoList -> do
+      (dataParams', h') <- discernParams TypeBinder h dataParams Nothing
       let discernConsInfo (savedHint, consInfo) = do
-            (consImpParams', h'') <- discernTypeBinder' h' (DI.consImpParams consInfo)
-            (consParams', _) <- discernBinder' h'' (DI.consParams consInfo)
+            (consImpParams', h'') <- discernParams TypeBinder h' (DI.consImpParams consInfo) Nothing
+            (consParams', _) <- discernParams TermBinder h'' (DI.consParams consInfo) Nothing
             return (savedHint, consInfo {DI.consImpParams = consImpParams', DI.consParams = consParams'})
       consInfoList' <- mapM discernConsInfo consInfoList
       let consBinders = concatMap (\(_, consInfo) -> DI.consImpParams consInfo ++ DI.consParams consInfo) consInfoList'
@@ -350,7 +348,7 @@ discernStmtKindType h stmtKind =
         liftIO $ Unused.deleteVariable (H.unusedHandle h') x
       forM_ dataParams' $ \(_, _, x, _) -> do
         liftIO $ Unused.deleteVariable (H.unusedHandle h') x
-      return $ SK.Data dataName dataParams' consInfoList' isNominal
+      return $ SK.Data dataName dataParams' consInfoList'
 
 getUnitType :: H.Handle -> Hint -> App WT.WeakType
 getUnitType h m = do
@@ -402,8 +400,8 @@ discern h term =
       discernLambda h m def
     m :< RT.PiIntroFunction _ def -> do
       discernLambda h m def
-    m :< RT.PiElim e _ mImpArgs isDestCall _ expArgs _ mDefaultArgs -> do
-      discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs
+    m :< RT.PiElim e _ mImpArgs isDestinationCall _ expArgs _ mDefaultArgs -> do
+      discernPiElim h m isDestinationCall e mImpArgs expArgs mDefaultArgs
     m :< RT.PiElimImplicit name _ impArgs -> do
       if isLocalVar h name
         then do
@@ -421,12 +419,12 @@ discern h term =
               return cons
             Nothing ->
               return $ makeImplicitApplication m func impArgs'
-    m :< RT.PiElimByKey name _ mImpArgs isDestCall _ kvs restArg -> do
+    m :< RT.PiElimByKey name _ mImpArgs isDestinationCall _ kvs restArg -> do
       case restArg of
         Nothing ->
-          discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs
+          discernPiElimByKeyPlain h m isDestinationCall name mImpArgs kvs
         Just restArg' -> do
-          when isDestCall $
+          when isDestinationCall $
             raiseError m "A record update builds a constructor, so it takes no `@`"
           discernRecordUpdate h m name mImpArgs kvs restArg'
     m :< RT.PiElimRule name _ es -> do
@@ -450,10 +448,10 @@ discern h term =
       let args = map quoteArg $ SE.extract es
       let unquote e = m :< RT.CodeElim [] [] (e, [])
       case kind of
-        FoldLeft -> do
+        RuleLeft -> do
           foldedTerm <- buildFoldLeft nodeTM (leafTM : args)
           discern h (unquote (m :< RT.piElim rootTM [foldedTerm]))
-        FoldRight -> do
+        RuleRight -> do
           foldedTerm <- buildFoldRight nodeTM (args ++ [leafTM])
           discern h (unquote (m :< RT.piElim rootTM [foldedTerm]))
     m :< RT.PiElimMeta name _ mImpArgs _ es _ mDefaultArgs -> do
@@ -475,7 +473,7 @@ discern h term =
     m :< RT.PiElimMetaByKey name _ mImpArgs _ kvs -> do
       let quote (mx, k, c1, c2, e@(me :< _)) =
             RT.KeyValueArg
-              { RT.kvLoc = mx,
+              { RT.kvHint = mx,
                 RT.kvKey = k,
                 RT.kvKeyComment = c1,
                 RT.kvValueComment = c2,
@@ -514,7 +512,7 @@ discern h term =
       let innerStage = H.currentStage h
       let xsInner = map (\((mx, _, x, _), _) -> (mx, x)) xets
       let innerAddition = map (\(mx, x) -> (Ident.toText x, (mx, x, innerLayer, innerStage))) xsInner
-      hInner <- liftIO $ H.extendByNominalEnv (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
+      hInner <- liftIO $ H.extendByNameBindings (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
       body' <- discern hInner body
       return $ m :< WT.BoxIntro xets body'
     m :< RT.BoxIntroLift _ _ (body, _) -> do
@@ -536,7 +534,7 @@ discern h term =
       let mxt = (mx, VK.normal, tmp, c1, c2, t)
       let m' = blur m
       let patParam = (mx, pat, [], [], t)
-      let e2' = m' :< RT.Let (RT.Plain False) [] patParam [] [] (m' :< RT.Var (Bare tmp)) [] startLoc [] e2 endLoc
+      let e2' = m' :< RT.Let (LetKind.Plain False) [] patParam [] [] (m' :< RT.Var (Bare tmp)) [] startLoc [] e2 endLoc
       -- inner
       ysOuter <- forM (SE.extract mys) $ \(my, k, y) -> do
         (mDef, (mUse, y')) <- discernIdent my h y
@@ -547,7 +545,7 @@ discern h term =
       let innerKinds = map (\(_, (_, k, _)) -> k) ysOuter
       let ysInner = zipWith (\k ((myUse, _, y, myDef :< _), _) -> (myDef, (myUse, k, y))) innerKinds yetsInner
       let innerAddition = map (\(_, (myUse, _, y)) -> (Ident.toText y, (myUse, y, innerLayer, innerStage))) ysInner
-      hInner <- liftIO $ H.extendByNominalEnv (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
+      hInner <- liftIO $ H.extendByNameBindings (h {H.currentLayer = innerLayer}) VDK.Borrowed innerAddition
       e1' <- discern hInner e1
       -- cont
       yetsCont <- liftIO $ discernNoeticVarList h False ysInner
@@ -555,7 +553,7 @@ discern h term =
       let contLayer = H.currentLayer h
       let contStage = H.currentStage h
       let contAddition = map (\(myUse, y) -> (Ident.toText y, (myUse, y, contLayer, contStage))) ysCont
-      hCont <- liftIO $ H.extendByNominalEnv h VDK.Relayed contAddition
+      hCont <- liftIO $ H.extendByNameBindings h VDK.Relayed contAddition
       -- A rebound `on`-variable is an ordinary owned value like any other.
       (mxt', e2'') <- discernBinderWithBody' hCont mxt startLoc endLoc e2'
       when mustIgnoreRelayedVars $ do
@@ -576,16 +574,17 @@ discern h term =
     m :< RT.TauIntro _ (_, (ty, _)) -> do
       ty' <- discernType h ty
       return $ m :< WT.TauIntro ty'
-    m :< RT.TauElim _ (mx, k, x, _) _ e1 _ _ _ e2 _ -> do
+    m :< RT.TauElim _ (mx, k, x, _) _ e1 _ startLoc _ e2 endLoc -> do
       e1' <- discern h e1
       x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
       h' <- extendTypeVar h mx x'
       e2' <- discern h' e2
+      liftIO $ SymLoc.insert (H.symLocHandle h') x' startLoc endLoc
       return $ m :< WT.TauElim (mx, k, x') e1' e2'
     m :< RT.Embody e -> do
       ensureRuntimeStage m h "`*`"
       let m' = blur m
-      let loc = metaLocation m
+      let loc = hintLocation m
       tmpName <- liftIO $ Gensym.newTextFromText (H.gensymHandle h) "tmp-embody"
       outName <- liftIO $ Gensym.newTextFromText (H.gensymHandle h) "tmp-embody-out"
       tmpType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
@@ -615,14 +614,14 @@ discern h term =
     m :< RT.LetOn letKind _ pat _ mys _ e1@(m1 :< _) _ startLoc _ e2 endLoc -> do
       ensureRuntimeStage m h "`on`"
       case letKind of
-        RT.Plain mustIgnoreRelayedVars -> do
+        LetKind.Plain mustIgnoreRelayedVars -> do
           let e1' = m :< RT.BoxIntroLift [] [] (e1, [])
           discern h $ m :< RT.BoxElim VariantT mustIgnoreRelayedVars [] pat [] mys [] e1' [] startLoc [] e2 endLoc
-        RT.Noetic -> do
-          raiseError m $ "`on` cannot be used with: `" <> RT.decodeLetKind letKind <> "`"
-        RT.Bind -> do
-          raiseError m $ "`on` cannot be used with: `" <> RT.decodeLetKind letKind <> "`"
-        RT.Try -> do
+        LetKind.Noetic -> do
+          raiseError m $ "`on` cannot be used with: `" <> LetKind.toText letKind <> "`"
+        LetKind.Bind -> do
+          raiseError m $ "`on` cannot be used with: `" <> LetKind.toText letKind <> "`"
+        LetKind.Try -> do
           let m1' = blur m1
           tmpType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m1'
           tmpVar <- liftIO $ Bare <$> Gensym.newTextFromText (H.gensymHandle h) "tmp"
@@ -630,7 +629,7 @@ discern h term =
           discern h $
             m
               :< RT.LetOn
-                (RT.Plain False)
+                (LetKind.Plain False)
                 []
                 (m1', RP.Var VK.normal tmpVar, [], [], tmpType)
                 []
@@ -640,7 +639,7 @@ discern h term =
                 []
                 startLoc
                 []
-                (m' :< RT.Let RT.Try [] pat [] [] (m' :< RT.Var tmpVar) [] startLoc [] e2 endLoc)
+                (m' :< RT.Let LetKind.Try [] pat [] [] (m' :< RT.Var tmpVar) [] startLoc [] e2 endLoc)
                 endLoc
     m :< RT.LetRec kind _ def _ startLoc _ cont endLoc -> do
       discernLetRec h m kind def startLoc cont endLoc
@@ -651,12 +650,12 @@ discern h term =
       resultVar <- liftIO $ Bare <$> Gensym.newTextFromText (H.gensymHandle h) "tmp-pin"
       let resultParam = (m2', RP.Var VK.normal resultVar, [], [], resultType)
       let resultTerm = m2' :< RT.Var resultVar
-      let pinnedLet = m :< RT.LetOn (RT.Plain True) [] resultParam [] x' [] e2 [] startLoc [] resultTerm endLoc
+      let pinnedLet = m :< RT.LetOn (LetKind.Plain True) [] resultParam [] x' [] e2 [] startLoc [] resultTerm endLoc
       let isNoetic = not $ null $ SE.extract mys
       if isNoetic
         then do
           let mxt' = (mx, RP.Var VK.normal (Bare x), [], [], t)
-          let outerLet cont = m :< RT.LetOn (RT.Plain False) [] mxt' [] mys [] e1 [] startLoc [] cont endLoc
+          let outerLet cont = m :< RT.LetOn (LetKind.Plain False) [] mxt' [] mys [] e1 [] startLoc [] cont endLoc
           discern h $ outerLet pinnedLet
         else do
           discern h $ bind startLoc endLoc mxt e1 pinnedLet
@@ -679,14 +678,14 @@ discern h term =
       let (ifCond, ifBody) = RT.extractFromKeywordClause ifClause
       discern h =<< desugarIf h m ifCond ifBody (getElseBranch m elseIfClauseList elseBody)
     m :< RT.Seq (e1, _) _ e2 -> do
-      hole <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      unusedVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       unit <- liftEither $ locatorToTypeVar m coreUnit
-      discern h $ bind fakeLoc fakeLoc (m, VK.normal, hole, [], [], unit) e1 e2
+      discern h $ bind fakeLoc fakeLoc (m, VK.normal, unusedVar, [], [], unit) e1 e2
     m :< RT.SeqEnd e1 -> do
-      hole <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      unusedVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       unit <- liftEither $ locatorToTypeVar m coreUnit
       unitUnit <- liftEither $ locatorToVarGlobal m coreUnitUnit
-      discern h $ bind fakeLoc fakeLoc (m, VK.normal, hole, [], [], unit) e1 unitUnit
+      discern h $ bind fakeLoc fakeLoc (m, VK.normal, unusedVar, [], [], unit) e1 unitUnit
     m :< RT.When whenClause -> do
       let (whenCond, whenBody) = RT.extractFromKeywordClause whenClause
       unitUnit <- liftEither $ locatorToVarGlobal m coreUnitUnit
@@ -745,8 +744,8 @@ discern h term =
           let e1' = withBody e1
           let e2' = withBody e2
           case letKind of
-            RT.Bind -> do
-              tmpVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+            LetKind.Bind -> do
+              tmpVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
               (k, x, e2'') <- modifyLetContinuation h (mPat, pat) False e2'
               let m' = blur m
               dom <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
@@ -832,7 +831,7 @@ discernExposeItem h (RawExposeItem m (name, _) asClause) = do
                     ext
                   Nothing ->
                     EN.ExternalName $ DD.localLocator dd
-          mDecl <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) extName
+          mDecl <- liftIO $ PreDecl.lookup (H.preDeclHandle h) extName
           when (isJust mDecl) $ do
             raiseError m $ "`" <> EN.reify extName <> "` is already declared as a foreign function"
           liftIO $ PreDecl.insertExposed (H.preDeclHandle h) extName m
@@ -862,7 +861,7 @@ discernType h ty =
           | Just (mDef, name', _, _) <- Map.lookup s (H.typeNameEnv h) -> do
               liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
               liftIO $ Tag.insertLocalVar (H.tagHandle h) m name' mDef
-              return $ m :< WT.TVar name'
+              return $ m :< WT.TyVar name'
         _ -> do
           (dd, (_, gn)) <- resolveTypeName h m name
           interpretGlobalTypeName h m dd gn
@@ -873,9 +872,9 @@ discernType h ty =
     m :< RT.Pi impParams expParams defaultParams rawPiKind _ t endLoc -> do
       let impParamsBase = RT.extractParams impParams
       let defaultParamsBase = SE.extract $ fst defaultParams
-      (impParams', h') <- discernTypeBinder h impParamsBase endLoc
-      (expParams', _) <- discernBinder h' (RT.extractParams expParams) endLoc
-      (defaultParams', _) <- discernBinder h' defaultParamsBase endLoc
+      (impParams', h') <- discernParams TypeBinder h impParamsBase (Just endLoc)
+      (expParams', _) <- discernParams TermBinder h' (RT.extractParams expParams) (Just endLoc)
+      (defaultParams', _) <- discernParams TermBinder h' defaultParamsBase (Just endLoc)
       t' <- discernType h' t
       forM_ (impParams' ++ expParams' ++ defaultParams') $ \(_, _, x, _) ->
         liftIO (Unused.deleteVariable (H.unusedHandle h') x)
@@ -883,8 +882,8 @@ discernType h ty =
             case rawPiKind of
               RT.PiNormal ->
                 PK.normal
-              RT.PiDestPass ->
-                PK.DestPass False
+              RT.PiDestinationPassing ->
+                PK.DestinationPassing False
               RT.PiDataIntro ->
                 PK.normal
       return $ m :< WT.Pi piKind impParams' expParams' defaultParams' t'
@@ -1004,7 +1003,7 @@ discernMagic h m magic =
       return $ M.WeakMagic $ M.Free unitType ptr'
     RT.External _ mUse funcName _ args varArgsOrNone -> do
       ensureRuntimeStage m h "`magic external`"
-      mDef <- PreDecl.lookup (H.preDeclHandle h) m funcName
+      mDef <- PreDecl.lookupOrError (H.preDeclHandle h) m funcName
       liftIO $ Tag.insertExternalName (H.tagHandle h) mUse funcName mDef
       liftIO $ Unused.deleteForeign (H.unusedHandle h) funcName
       let domList = []
@@ -1021,7 +1020,7 @@ discernMagic h m magic =
       return $ M.WeakMagic $ M.LowMagic $ LM.External domList cod funcName args' varArgs'
     RT.Global _ mUse name -> do
       ensureRuntimeStage m h "`magic external`"
-      mDef <- PreDecl.lookup (H.preDeclHandle h) m name
+      mDef <- PreDecl.lookupOrError (H.preDeclHandle h) m name
       liftIO $ Tag.insertExternalName (H.tagHandle h) mUse name mDef
       liftIO $ Unused.deleteForeign (H.unusedHandle h) name
       return $ M.WeakMagic $ M.LowMagic $ LM.Global name (m :< WT.Tau)
@@ -1104,7 +1103,7 @@ modifyLetContinuation h pat isNoetic cont@(mCont :< _) =
             raiseError m $ "`" <> x <> "` reads as a numeric literal and cannot be used as a name"
           return (k, x, cont)
     _ -> do
-      tmp <- liftIO $ Gensym.newTextForHole (H.gensymHandle h)
+      tmp <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       return
         ( VK.normal,
           tmp,
@@ -1127,7 +1126,7 @@ bind startLoc endLoc (m, k, x, c1, c2, t) =
   bind' False startLoc endLoc (m, k, x, c1, c2, t)
 
 bind' ::
-  RT.MustIgnoreRelayedVars ->
+  LetKind.MustIgnoreRelayedVars ->
   Loc ->
   Loc ->
   RawBinder RT.RawType ->
@@ -1137,7 +1136,7 @@ bind' ::
 bind' mustIgnoreRelayedVars loc endLoc (m, _, x, c1, c2, t) e cont =
   m
     :< RT.Let
-      (RT.Plain mustIgnoreRelayedVars)
+      (LetKind.Plain mustIgnoreRelayedVars)
       []
       (m, RP.Var VK.normal (Bare x), c1, c2, t)
       []
@@ -1182,14 +1181,14 @@ markDroppedClause interpret clause =
 
 getIntrospectiveValue :: H.Handle -> Hint -> T.Text -> App (T.Text, S.Set T.Text)
 getIntrospectiveValue h m key = do
-  let platformName = Platform.getTargetPlatform (H.platformHandle h)
+  let platform = Platform.getTargetPlatform (H.platformHandle h)
   case key of
     "target-arch" ->
-      return (Arch.reify (P.getArch platformName), S.fromList $ map Arch.reify [minBound .. maxBound])
+      return (Arch.reify (P.getArch platform), S.fromList $ map Arch.reify [minBound .. maxBound])
     "target-os" ->
-      return (OS.reify (P.getOS platformName), S.fromList $ map OS.reify [minBound .. maxBound])
+      return (OS.reify (P.getOS platform), S.fromList $ map OS.reify [minBound .. maxBound])
     "target-platform" ->
-      return (P.reifyName platformName, S.fromList $ map P.reifyName [minBound .. maxBound])
+      return (P.reifyName platform, S.fromList $ map P.reifyName [minBound .. maxBound])
     _ ->
       raiseError m $ "No such introspective key is defined: " <> key
 
@@ -1299,13 +1298,13 @@ getHeadOnlyNoun kind =
 discernPiElim ::
   H.Handle ->
   Hint ->
-  IsDestCall ->
+  IsDestinationCall ->
   RT.RawTerm ->
   Maybe (SE.Series RT.RawType) ->
   SE.Series (RT.MarkedArg RT.RawTerm) ->
   Maybe (SE.Series (Hint, Key, C, C, RT.RawTerm)) ->
   App WT.WeakTerm
-discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs = do
+discernPiElim h m isDestinationCall e mImpArgs expArgs mDefaultArgs = do
   e' <- discernHead h e
   (e'', impArgs') <- case mImpArgs of
     Nothing ->
@@ -1325,7 +1324,7 @@ discernPiElim h m isDestCall e mImpArgs expArgs mDefaultArgs = do
       ensureFieldLinearity m ks S.empty S.empty
       vs' <- mapM (discern h) vs
       return $ DefaultArgs.ByKey (zip ks vs')
-  return $ m :< WT.PiElim (CCS.AsMarked isDestCall sourceArgs) e'' impArgs' expArgs' defaultArgs'
+  return $ m :< WT.PiElim (CCS.AsMarked isDestinationCall sourceArgs) e'' impArgs' expArgs' defaultArgs'
 
 makeImplicitApplication :: Hint -> WT.WeakTerm -> [WT.WeakType] -> WT.WeakTerm
 makeImplicitApplication m func impArgs =
@@ -1356,12 +1355,12 @@ specifyConstructorImpArgs h func impArgs =
 discernPiElimByKeyPlain ::
   H.Handle ->
   Hint ->
-  IsDestCall ->
+  IsDestinationCall ->
   Name ->
   Maybe (SE.Series RT.RawType) ->
   SE.Series (RT.KeyValueArg RT.RawTerm) ->
   App WT.WeakTerm
-discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
+discernPiElimByKeyPlain h m isDestinationCall name mImpArgs kvs = do
   let (ks, vs) = unzip $ map (\kv -> (RT.kvKey kv, RT.kvValue kv)) $ SE.extract kvs
   ensureFieldLinearity m ks S.empty S.empty
   (func', impArgs', (impKeys, expKeys, defaultKeys)) <- discernKeyCallee h m name mImpArgs
@@ -1372,7 +1371,7 @@ discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
   forM_ (SE.extract kvs) $ \kv -> do
     let k = RT.kvKey kv
     when (k `elem` defaultKeys && snd (RT.kvValue kv)) $ do
-      raiseError (RT.kvLoc kv) $
+      raiseError (RT.kvHint kv) $
         "The field `" <> k <> "` is a parameter with a default value, so it cannot be marked with `~`"
   vs' <- forM vs $ \(v, isSourceArg) -> do
     v' <- discern h v
@@ -1381,7 +1380,7 @@ discernPiElimByKeyPlain h m isDestCall name mImpArgs kvs = do
   markedExpArgs <- resolveExpKeys h m expKeys expKvs
   let (expArgs, sourceArgs) = unzip markedExpArgs
   let defaultArgs = selectDefaultKeyArgs defaultKeys (Map.map fst expKvs)
-  return $ m :< WT.PiElim (CCS.AsMarked isDestCall sourceArgs) func' impArgs' expArgs defaultArgs
+  return $ m :< WT.PiElim (CCS.AsMarked isDestinationCall sourceArgs) func' impArgs' expArgs defaultArgs
 
 discernKeyCallee ::
   H.Handle ->
@@ -1409,7 +1408,7 @@ discernKeyCallee h m name mImpArgs =
     _ -> do
       (dd, (_, gn)) <- resolveName h m name
       func <- interpretGlobalName h m dd (GN.disableConstLikeFlag gn)
-      keys <- ParamKey.lookup (H.paramKeyHandle h) m dd
+      keys <- ParamKey.lookupOrError (H.paramKeyHandle h) m dd
       case mImpArgs of
         Nothing ->
           return (func, ImpArgs.Unspecified, keys)
@@ -1430,7 +1429,7 @@ discernRecordUpdate h m name mImpArgs kvs (mRest, _, _, restValue) = do
   let m' = blur m
   ResolvedCons {consDD, consSourceFlags} <- resolveConstructor h m' name
   let specifiedKeys = map RT.kvKey $ SE.extract kvs
-  (_, expKeys, _) <- ParamKey.lookup (H.paramKeyHandle h) m' consDD
+  (_, expKeys, _) <- ParamKey.lookupOrError (H.paramKeyHandle h) m' consDD
   let sourceFlagMap = Map.fromList $ zip expKeys consSourceFlags
   let sourceFlagOf key = Map.lookupDefault False key sourceFlagMap
   missingPairs <- forM (expKeys \\ specifiedKeys) $ \key -> do
@@ -1449,7 +1448,7 @@ discernRecordUpdate h m name mImpArgs kvs (mRest, _, _, restValue) = do
   let specifiedFields = map (\kv -> kv {RT.kvPrevValue = Nothing}) $ SE.extract kvs
   let bodyFields = SE.fromList SE.Brace SE.Comma $ specifiedFields ++ missingFields
   let body = m :< RT.PiElimByKey name [] mImpArgs False [] bodyFields Nothing
-  discern h $ m' :< RT.Let (RT.Plain False) [] patParam [] [] restValue [] fakeLoc [] body fakeLoc
+  discern h $ m' :< RT.Let (LetKind.Plain False) [] patParam [] [] restValue [] fakeLoc [] body fakeLoc
 
 prevValuePatternItem ::
   (Key -> IsSourceArg) ->
@@ -1459,12 +1458,12 @@ prevValuePatternItem sourceFlagOf kv = do
   prevValue <- RT.kvPrevValue kv
   let key = RT.kvKey kv
   let pat = RP.Var (RT.prevValueKind prevValue) (Bare (RT.prevValueName prevValue))
-  return (key, (RT.prevValueLoc prevValue, [], (pat, sourceFlagOf key)))
+  return (key, (RT.prevValueHint prevValue, [], (pat, sourceFlagOf key)))
 
 plainKeyValueArg :: Hint -> Key -> RT.RawTerm -> IsSourceArg -> RT.KeyValueArg RT.RawTerm
 plainKeyValueArg m key value isSourceArg =
   RT.KeyValueArg
-    { RT.kvLoc = m,
+    { RT.kvHint = m,
       RT.kvKey = key,
       RT.kvKeyComment = [],
       RT.kvValueComment = [],
@@ -1479,20 +1478,20 @@ discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  (impParams', h') <- discernTypeBinder h impParams endLoc
-  (expParams', h'') <- discernBinder h' expParams endLoc
-  (defaultParams', h''') <- discernDefaultParams h'' defaultParams endLoc
+  (impParams', h') <- discernParams TypeBinder h impParams (Just endLoc)
+  (expParams', h'') <- discernParams TermBinder h' expParams (Just endLoc)
+  (defaultParams', h''') <- discernDefaultParams TermBinder h'' defaultParams endLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
   body' <- discern h''' body
-  let isDestPassing = RT.isDestPassing geist
-  let lam = m :< WT.PiIntro (AttrL.normal' name isDestPassing lamID codType') impParams' expParams' defaultParams' body'
+  let isDestinationPassing = RT.isDestinationPassing geist
+  let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing lamID codType') impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h lam
   return lam
 
 discernLet ::
   H.Handle ->
   Hint ->
-  RT.LetKind ->
+  LetKind ->
   (Hint, RP.RawPattern, C, C, RT.RawType) ->
   RT.RawTerm ->
   RT.RawTerm ->
@@ -1507,19 +1506,19 @@ discernLet h m letKind (mx, pat, c1, c2, t) e1@(m1 :< _) e2 startLoc endLoc = do
         liftIO $ Tag.insertBinder (H.tagHandle h) mxt'
         return $ m :< WT.Let mxt' e1' e2''
   case letKind of
-    RT.Plain _ -> do
+    LetKind.Plain _ -> do
       discernLet' False
-    RT.Noetic -> do
+    LetKind.Noetic -> do
       discernLet' True
-    RT.Bind -> do
+    LetKind.Bind -> do
       raiseError m "`bind` can only be used inside `with`"
-    RT.Try -> do
+    LetKind.Try -> do
       let m' = blur m
       eitherTypeInner <- liftEither $ locatorToTypeVar m' coreEither
       leftType <- liftIO $ RT.createTypeHole (H.gensymHandle h) m'
       let eitherType = m' :< RT.TyApp eitherTypeInner [] (SE.fromList' [leftType, t])
       e1' <- discern h e1
-      tmpVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+      tmpVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
       eitherCont <- constructEitherBinder h m mx m1 pat tmpVar e2
       (mxt', eitherCont') <- discernBinderWithBody' h (mx, VK.normal, tmpVar, c1, c2, eitherType) startLoc endLoc eitherCont
       return $ m :< WT.Let mxt' e1' eitherCont'
@@ -1537,7 +1536,7 @@ constructEitherBinder h m mx m1 pat tmpVar cont = do
   let m' = blur m
   let mx' = blur mx
   let m1' = blur m1
-  earlyRetVar <- liftIO $ Gensym.newText (H.gensymHandle h)
+  earlyRetVar <- liftIO $ Gensym.newAnonymousText (H.gensymHandle h)
   eitherL <- liftEither $ locatorToName m1 coreEitherLeft
   eitherR <- liftEither $ locatorToName m1 coreEitherRight
   eitherVarL <- liftEither $ locatorToVarGlobal m1 coreEitherLeft
@@ -1573,33 +1572,33 @@ discernLetRec ::
   App WT.WeakTerm
 discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc cont endLoc = do
   ensureLocalDefStage m h kind
-  let isDestPassing = RT.isDestPassing geist
+  let isDestinationPassing = RT.isDestinationPassing geist
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
-  let mx = RT.loc geist
+  let mx = RT.hint geist
   let (x, _) = RT.name geist
-  (impParams', h') <- discernTypeBinder h impParams bodyEndLoc
-  (expParams', h'') <- discernBinder h' expParams bodyEndLoc
-  (defaultParams', h''') <- discernDefaultParams h'' defaultParams bodyEndLoc
+  (impParams', h') <- discernParams TypeBinder h impParams (Just bodyEndLoc)
+  (expParams', h'') <- discernParams TermBinder h' expParams (Just bodyEndLoc)
+  (defaultParams', h''') <- discernDefaultParams TermBinder h'' defaultParams bodyEndLoc
   codType' <- discernType h''' $ snd $ RT.cod geist
   self <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   name <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   let keys = RT.getGeistKeys geist
   hSelf <- markHeadOnly kind self <$> extendVarWithKeys h''' mx self keys
   liftIO $ Unused.deleteVariable (H.unusedHandle h) self
-  liftIO $ SymLoc.insert (H.symLocHandle h) self (metaLocation mx) bodyEndLoc
+  liftIO $ SymLoc.insert (H.symLocHandle h) self (hintLocation mx) bodyEndLoc
   let hBody = H.withSymbolOwner hSelf self name
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestPassing (mx, VK.normal, self, codType'), identity = lamID}
+  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), identity = lamID}
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
   hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
   liftIO $ SymLoc.insert (H.symLocHandle h) name startLoc endLoc
-  let binder = (mx, VK.defined, name, nameType)
+  let binder = (mx, VK.unmarkedCopy, name, nameType)
   liftIO $ Tag.insertBinder (H.tagHandle h) binder
   return $ m :< WT.Let binder fix cont'
 
@@ -1618,122 +1617,93 @@ discernIdent mUse h x =
       liftIO $ Unused.deleteVariable (H.unusedHandle h) x'
       return (mDef, (mUse, x'))
 
-ensureSourceSlotStage :: H.Handle -> [RawBinder a] -> App ()
-ensureSourceSlotStage h binders =
-  forM_ binders $ \(mx, k, _, _, _, _) ->
-    when (VK.isSource k) $ ensureRuntimeStage mx h "`+`"
+data BinderSort
+  = TermBinder
+  | TypeBinder
 
-discernBinder ::
+discernParams ::
+  BinderSort ->
   H.Handle ->
   [RawBinder RT.RawType] ->
-  Loc ->
+  Maybe Loc ->
   App ([BinderF WT.WeakType], H.Handle)
-discernBinder h binder endLoc =
-  case binder of
-    [] -> do
-      return ([], h)
-    rawBinder@(mx, k, x, _, _, t) : xts -> do
-      ensureSourceSlotStage h [rawBinder]
-      t' <- discernType h t
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendVar h mx x'
-      (xts', h'') <- discernBinder h' xts endLoc
-      liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
-      return ((mx, k, x', t') : xts', h'')
-
-discernTypeBinder ::
-  H.Handle ->
-  [RawBinder RT.RawType] ->
-  Loc ->
-  App ([BinderF WT.WeakType], H.Handle)
-discernTypeBinder h binder endLoc =
-  case binder of
-    [] -> do
-      return ([], h)
-    (mx, k, x, _, _, t) : xts -> do
-      t' <- discernKind h t
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendTypeVar h mx x'
-      (xts', h'') <- discernTypeBinder h' xts endLoc
-      liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
-      return ((mx, k, x', t') : xts', h'')
+discernParams sort h binders scopeEnd = do
+  (h', binders') <- mapAccumM (discernParam sort scopeEnd) h binders
+  return (binders', h')
 
 discernDefaultParams ::
+  BinderSort ->
   H.Handle ->
   [(RawBinder RT.RawType, RT.RawTerm)] ->
   Loc ->
   App ([(BinderF WT.WeakType, WT.WeakTerm)], H.Handle)
-discernDefaultParams h binder endLoc =
-  case binder of
-    [] -> do
-      return ([], h)
-    ((mx, k, x, _, _, t), defaultValue) : xts -> do
-      t' <- discernType h t
-      defaultValue' <- discern h defaultValue
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendVar h mx x'
-      (xts', h'') <- discernDefaultParams h' xts endLoc
-      liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
-      return (((mx, k, x', t'), defaultValue') : xts', h'')
+discernDefaultParams sort h params scopeEnd = do
+  (h', params') <- mapAccumM (discernDefaultParam sort scopeEnd) h params
+  return (params', h')
 
-discernTypeDefaultParams ::
-  H.Handle ->
-  [(RawBinder RT.RawType, RT.RawTerm)] ->
+discernDefaultParam ::
+  BinderSort ->
   Loc ->
-  App ([(BinderF WT.WeakType, WT.WeakTerm)], H.Handle)
-discernTypeDefaultParams h binder endLoc =
-  case binder of
-    [] -> do
-      return ([], h)
-    ((mx, k, x, _, _, t), defaultValue) : xts -> do
-      t' <- discernKind h t
-      defaultValue' <- discern h {H.nameEnv = emptyNameEnv} defaultValue
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendTypeVar h mx x'
-      (xts', h'') <- discernTypeDefaultParams h' xts endLoc
-      liftIO $ Tag.insertBinder (H.tagHandle h'') (mx, k, x', t')
-      liftIO $ SymLoc.insert (H.symLocHandle h'') x' (metaLocation mx) endLoc
-      return (((mx, k, x', t'), defaultValue') : xts', h'')
+  H.Handle ->
+  (RawBinder RT.RawType, RT.RawTerm) ->
+  App (H.Handle, (BinderF WT.WeakType, WT.WeakTerm))
+discernDefaultParam sort scopeEnd h (rawBinder, defaultValue) = do
+  t <- discernBinderType sort h rawBinder
+  defaultValue' <- discern (getDefaultValueScope sort h) defaultValue
+  (h', binder) <- bindVar sort (Just scopeEnd) h rawBinder t
+  return (h', (binder, defaultValue'))
+
+getDefaultValueScope :: BinderSort -> H.Handle -> H.Handle
+getDefaultValueScope sort h =
+  case sort of
+    TermBinder ->
+      h
+    TypeBinder ->
+      h {H.nameEnv = emptyNameEnv}
+
+discernParam ::
+  BinderSort ->
+  Maybe Loc ->
+  H.Handle ->
+  RawBinder RT.RawType ->
+  App (H.Handle, BinderF WT.WeakType)
+discernParam sort scopeEnd h rawBinder = do
+  t <- discernBinderType sort h rawBinder
+  bindVar sort scopeEnd h rawBinder t
+
+discernBinderType :: BinderSort -> H.Handle -> RawBinder RT.RawType -> App WT.WeakType
+discernBinderType sort h (mx, k, _, _, _, t) =
+  case sort of
+    TermBinder -> do
+      when (VK.isSource k) $ ensureRuntimeStage mx h "`+`"
+      discernType h t
+    TypeBinder ->
+      discernKind h t
+
+bindVar ::
+  BinderSort ->
+  Maybe Loc ->
+  H.Handle ->
+  RawBinder RT.RawType ->
+  WT.WeakType ->
+  App (H.Handle, BinderF WT.WeakType)
+bindVar sort scopeEnd h (mx, k, x, _, _, _) t = do
+  x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
+  h' <-
+    case sort of
+      TermBinder ->
+        extendVar h mx x'
+      TypeBinder ->
+        extendTypeVar h mx x'
+  let binder = (mx, k, x', t)
+  liftIO $ Tag.insertBinder (H.tagHandle h) binder
+  forM_ scopeEnd $ \endLoc ->
+    liftIO $ SymLoc.insert (H.symLocHandle h) x' (hintLocation mx) endLoc
+  return (h', binder)
 
 discernKind :: H.Handle -> RT.RawType -> App WT.WeakType
 discernKind h =
   discernType (h {H.typeNameEnv = emptyNameEnv})
-
-discernBinder' ::
-  H.Handle ->
-  [RawBinder RT.RawType] ->
-  App ([BinderF WT.WeakType], H.Handle)
-discernBinder' h binder =
-  case binder of
-    [] -> do
-      return ([], h)
-    rawBinder@(mx, k, x, _, _, t) : xts -> do
-      ensureSourceSlotStage h [rawBinder]
-      t' <- discernType h t
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendVar h mx x'
-      (xts', h'') <- discernBinder' h' xts
-      liftIO $ Tag.insertBinder (H.tagHandle h) (mx, k, x', t')
-      return ((mx, k, x', t') : xts', h'')
-
-discernTypeBinder' ::
-  H.Handle ->
-  [RawBinder RT.RawType] ->
-  App ([BinderF WT.WeakType], H.Handle)
-discernTypeBinder' h binder =
-  case binder of
-    [] -> do
-      return ([], h)
-    (mx, k, x, _, _, t) : xts -> do
-      t' <- discernKind h t
-      x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
-      h' <- extendTypeVar h mx x'
-      (xts', h'') <- discernTypeBinder' h' xts
-      liftIO $ Tag.insertBinder (H.tagHandle h) (mx, k, x', t')
-      return ((mx, k, x', t') : xts', h'')
 
 discernBinderWithBody' ::
   H.Handle ->
@@ -1774,8 +1744,8 @@ discernPatternRow h (patList, _, body) = do
 discernPatternRow' ::
   H.Handle ->
   [(Hint, RP.RawPattern)] ->
-  NominalEnv ->
-  NominalEnv ->
+  NameBindings ->
+  NameBindings ->
   RT.RawTerm ->
   App ([(Hint, PAT.Pattern)], ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm))
 discernPatternRow' h patList newVarList newTypeVarList body = do
@@ -1783,8 +1753,8 @@ discernPatternRow' h patList newVarList newTypeVarList body = do
     [] -> do
       ensureVariableLinearity newVarList
       ensureVariableLinearity newTypeVarList
-      h' <- liftIO $ H.extendByNominalEnv h VDK.Normal newVarList
-      h'' <- liftIO $ H.extendTypeByNominalEnv h' VDK.Normal newTypeVarList
+      h' <- liftIO $ H.extendByNameBindings h VDK.Normal newVarList
+      h'' <- liftIO $ H.extendTypeByNameBindings h' VDK.Normal newTypeVarList
       body' <- discern h'' body
       return ([], ([], [], body'))
     pat : rest -> do
@@ -1792,12 +1762,12 @@ discernPatternRow' h patList newVarList newTypeVarList body = do
       (rest', body') <- discernPatternRow' h rest (varsInPat ++ newVarList) (typeVarsInPat ++ newTypeVarList) body
       return (pat' : rest', body')
 
-ensureVariableLinearity :: NominalEnv -> App ()
+ensureVariableLinearity :: NameBindings -> App ()
 ensureVariableLinearity vars = do
   let linearityErrors = getNonLinearOccurrences vars S.empty []
   unless (null linearityErrors) $ throwError $ E.MakeError linearityErrors
 
-getNonLinearOccurrences :: NominalEnv -> S.Set T.Text -> [(Hint, T.Text)] -> [L.Log]
+getNonLinearOccurrences :: NameBindings -> S.Set T.Text -> [(Hint, T.Text)] -> [L.Log]
 getNonLinearOccurrences vars found nonLinear =
   case vars of
     [] -> do
@@ -1818,7 +1788,7 @@ discernPattern ::
   Layer ->
   Stage ->
   (Hint, RP.RawPattern) ->
-  App ((Hint, PAT.Pattern), NominalEnv, NominalEnv)
+  App ((Hint, PAT.Pattern), NameBindings, NameBindings)
 discernPattern h layer stage (m, pat) = do
   case pat of
     RP.Var k name -> do
@@ -1826,7 +1796,7 @@ discernPattern h layer stage (m, pat) = do
         Bare x ->
           case parseNumericLiteral x of
             ParsedNumericLiteral (IntegerLiteral i) -> do
-              when (VK.isExp k) $
+              when (VK.isMarkedCopy k) $
                 raiseError m "Numeric literal cannot be marked with `!`"
               return ((m, PAT.Literal (LI.Int i)), [], [])
             ParsedNumericLiteral (FloatingLiteral _) ->
@@ -1841,7 +1811,7 @@ discernPattern h layer stage (m, pat) = do
                   x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
                   return ((m, PAT.Var k x'), [(x, (m, x', layer, stage))], [])
         _ -> do
-          when (VK.isExp k) $
+          when (VK.isMarkedCopy k) $
             raiseError m "Locator patterns cannot be marked with `!`"
           (dd, (_, gn)) <- resolveName h m name
           case resolveConstructorMaybe dd gn of
@@ -1870,7 +1840,7 @@ discernPattern h layer stage (m, pat) = do
           let (ks, mvcs) = unzip $ SE.extract mkvs
           let mvs = map (\(mv, _, v) -> (mv, v)) mvcs
           ensureFieldLinearity m ks S.empty S.empty
-          (_, expKeys, _) <- ParamKey.lookup (H.paramKeyHandle h) m consDD
+          (_, expKeys, _) <- ParamKey.lookupOrError (H.paramKeyHandle h) m consDD
           defaultKeyMap <- liftIO $ constructDefaultKeyMap h m $ zip expKeys consSourceFlags
           let specifiedKeyMap = Map.fromList $ zip ks mvs
           let kvs' = Map.union specifiedKeyMap defaultKeyMap
@@ -1890,7 +1860,7 @@ discernConstantPattern ::
   Name ->
   ResolvedCons ->
   Maybe RP.ImpBinders ->
-  App ((Hint, PAT.Pattern), NominalEnv, NominalEnv)
+  App ((Hint, PAT.Pattern), NameBindings, NameBindings)
 discernConstantPattern h layer stage m cons resolvedCons@ResolvedCons {..} mImpBinders = do
   unless isConstLike $ do
     let consDD' = renderDD (H.modulePathMap h) consDD
@@ -1913,7 +1883,7 @@ discernPatternImpBinders ::
   Name ->
   ResolvedCons ->
   Maybe RP.ImpBinders ->
-  App ([Maybe (Hint, Ident)], NominalEnv)
+  App ([Maybe (Hint, Ident)], NameBindings)
 discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpParamNames} mImpBinders = do
   let typeParamNum = Arity.reify dataArity + length consImpParamNames
   case mImpBinders of
@@ -1931,7 +1901,7 @@ discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpPa
             <> T.pack (show (length typeParams'))
             <> "."
       bindings <- forM typeParams' $ \(mx, x) -> do
-        if isHoleName x
+        if isAnonymousName x
           then return (Nothing, [])
           else do
             x' <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
@@ -1941,7 +1911,7 @@ discernPatternImpBinders h layer stage m cons ResolvedCons {dataArity, consImpPa
 
 constructDefaultKeyMap :: H.Handle -> Hint -> [(Key, IsSourceArg)] -> IO (Map.HashMap Key (Hint, RP.MarkedPattern))
 constructDefaultKeyMap h m keyList = do
-  names <- mapM (const $ Gensym.newTextForHole (H.gensymHandle h)) keyList
+  names <- mapM (const $ Gensym.newAnonymousText (H.gensymHandle h)) keyList
   let entries = zipWith (\(k, isSourceArg) v -> (k, (m, (RP.Var VK.normal (Bare v), isSourceArg)))) keyList names
   return $ Map.fromList entries
 
@@ -1990,7 +1960,7 @@ getLayer :: Hint -> H.Handle -> Ident -> App Layer
 getLayer m h x =
   case Map.lookup (Ident.toText x) (H.nameEnv h) of
     Nothing ->
-      raiseCritical m $ "Scene.Parse.Discern.getLayer: Undefined variable: " <> Ident.toText x
+      raiseCritical m $ "Kernel.Parse.Internal.Discern.getLayer: Undefined variable: " <> Ident.toText x
     Just (_, _, l, _) -> do
       return l
 
@@ -2068,8 +2038,8 @@ isCompileStage h =
 ensureLocalDefStage :: Hint -> H.Handle -> LDK.LocalDefKind -> App ()
 ensureLocalDefStage m h kind =
   if LDK.isMeta kind
-    then ensureCompileStage m h $ "`" <> LDK.keyword kind <> "`"
-    else ensureRuntimeStage m h $ "`" <> LDK.keyword kind <> "`"
+    then ensureCompileStage m h $ "`" <> LDK.toText kind <> "`"
+    else ensureRuntimeStage m h $ "`" <> LDK.toText kind <> "`"
 
 asOpaqueValue :: RT.RawTerm -> RT.RawTerm
 asOpaqueValue e@(m :< _) =
@@ -2081,7 +2051,7 @@ ensureNoDuplicateForeignName h foundNameSet itemList =
     [] ->
       return ()
     RawForeignItemF m name _ _ : rest -> do
-      mDef <- liftIO $ PreDecl.lookupMaybe (H.preDeclHandle h) name
+      mDef <- liftIO $ PreDecl.lookup (H.preDeclHandle h) name
       when (isJust mDef || S.member name foundNameSet) $ do
         raiseError m $ "`" <> EN.reify name <> "` is already declared"
       mExposed <- liftIO $ PreDecl.lookupExposed (H.preDeclHandle h) name

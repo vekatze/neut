@@ -7,7 +7,7 @@ import App.App (App)
 import App.Run (raiseError)
 import Data.Set qualified as S
 import Data.Text qualified as T
-import Language.RawTerm.Key
+import Language.Common.Key
 import Logger.Hint
 
 ensureFieldLinearity ::

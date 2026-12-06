@@ -2,29 +2,20 @@ module Kernel.Parse.Internal.RawTerm
   ( Handle (..),
     new,
     rawExpr,
-    rawTerm,
     rawType,
-    var,
-    binderName,
     SourceAdmission (..),
     preBinder,
     ArrowMode (..),
-    mandatoryBinder,
-    betweenBrace',
     interpretName,
     symbolWithLocatorSuffix,
     parseDef,
     parseTropeEntryDef,
     parseAliasDef,
-    parseGeist,
     parseNominalGeist,
-    parseAliasGeist,
     parseResourceGeist,
     parseConstantDef,
-    parseDefInfoCod,
     binderOrType,
     parseImplicitParams,
-    parseDefaultParams,
     keyword,
     baseName,
     ensureDistinctBinderNames,
@@ -44,17 +35,19 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Handle qualified as Gensym
 import Language.Common.BaseName qualified as BN
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (doubleColon, nsSepChar)
-import Language.Common.CreateSymbol (newTextForHole)
+import Language.Common.CreateSymbol (newAnonymousText)
 import Language.Common.ExternalName qualified as EN
+import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.NumericLiteral (isNumericLike)
 import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
-import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
+import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Name (Name (..))
 import Language.RawTerm.Name qualified as N
 import Language.RawTerm.NecessityVariant qualified as NV
@@ -82,7 +75,7 @@ rawExpr :: Handle -> Parser (RT.RawTerm, C)
 rawExpr h = do
   m <- getCurrentHint
   (headSymbol, c) <- symbol'
-  case RT.letKindFromText headSymbol of
+  case LetKind.fromText headSymbol of
     Just kind ->
       rawTermLet h m kind c
     Nothing -> do
@@ -269,8 +262,8 @@ rawTermBase mode h m headSymbol c = do
           let parseByKey = do
                 (fieldsWithRest, cArgs) <- keyValueArgs $ rawTermMarkedKeyValuePair h
                 (fields, restArg) <- lift $ extractRestArg fieldsWithRest
-                let ArgPrefix {destMark, impArgs, prefixComment} = prefix
-                let byKeyTerm = RT.PiElimByKey name nameC impArgs (isJust destMark) prefixComment fields restArg
+                let ArgPrefix {hasDestinationMark, impArgs, prefixComment} = prefix
+                let byKeyTerm = RT.PiElimByKey name nameC impArgs hasDestinationMark prefixComment fields restArg
                 return (m :< byKeyTerm, cArgs)
           let parseCont =
                 rawTermPiElimCont h m name nameC prefix
@@ -281,7 +274,7 @@ rawTermBase mode h m headSymbol c = do
               parseCont
 
 data ArgPrefix = ArgPrefix
-  { destMark :: Maybe C,
+  { hasDestinationMark :: Bool,
     impArgs :: Maybe (SE.Series RT.RawType),
     prefixComment :: C
   }
@@ -290,7 +283,7 @@ argPrefix :: Handle -> Parser ArgPrefix
 argPrefix h = do
   mDest <- optional $ delimiter "@"
   (mImpArgs, cImpArgs) <- parseImplicitArgsMaybe h
-  return $ ArgPrefix {destMark = mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
+  return $ ArgPrefix {hasDestinationMark = isJust mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
 
 optionalArgList :: Handle -> Hint -> ArgPrefix -> Parser (Maybe PiElimArgList)
 optionalArgList h m prefix = do
@@ -299,7 +292,7 @@ optionalArgList h m prefix = do
     Just _ ->
       return mArgs
     Nothing -> do
-      when (isJust (destMark prefix)) $
+      when (hasDestinationMark prefix) $
         lift $
           raiseError m "`@` must introduce the argument list of a call"
       return Nothing
@@ -338,7 +331,7 @@ type PiElimDefaultArgs =
 type PiElimArgs =
   ( Maybe (SE.Series RT.RawType),
     C,
-    IsDestCall,
+    IsDestinationCall,
     SE.Series (RT.MarkedArg RT.RawTerm),
     C,
     Maybe PiElimDefaultArgs
@@ -357,14 +350,14 @@ rawTermPiElimArgs ::
   Handle ->
   ArgPrefix ->
   Parser PiElimArgList
-rawTermPiElimArgs h (ArgPrefix {destMark, impArgs, prefixComment}) = do
+rawTermPiElimArgs h (ArgPrefix {hasDestinationMark, impArgs, prefixComment}) = do
   (expArgs, c2) <- seriesParen (rawTermMarkedArg h)
   mDefaultArgs <- optional $ seriesBracket $ rawTermKeyValuePair h
   case mDefaultArgs of
     Nothing ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, [], Nothing), c2)
+      return ((impArgs, prefixComment, hasDestinationMark, expArgs, [], Nothing), c2)
     Just (defaultArgs, c3) ->
-      return ((impArgs, prefixComment, isJust destMark, expArgs, c2, Just defaultArgs), c3)
+      return ((impArgs, prefixComment, hasDestinationMark, expArgs, c2, Just defaultArgs), c3)
 
 rawTypeTyAppCont :: Handle -> (RT.RawType, C) -> Parser (RT.RawType, C)
 rawTypeTyAppCont h (t@(m :< _), c) = do
@@ -376,10 +369,11 @@ rawTypePi h = do
   m <- getCurrentHint
   impParams <- parseImplicitParams h
   expParams <- seriesParen $ binderOrType h SourceAdmissible
-  defaultParams <- parseDefaultTypeParams h
+  (valuelessDefaultParams, cDefault) <- parseValuelessDefaultParams h
+  let defaultParams = (fmap fst valuelessDefaultParams, cDefault)
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract (fst expParams) ++ SE.extract (fst defaultParams)
-  (isDestPassing, cArrow) <- parseCodArrow ArrowObject
-  let piKind = if isDestPassing then RT.PiDestPass else RT.PiNormal
+  (isDestinationPassing, cArrow) <- parseCodArrow ArrowObject
+  let piKind = if isDestinationPassing then RT.PiDestinationPassing else RT.PiNormal
   (cod, c) <- rawType h
   loc <- getCurrentLoc
   return (m :< RT.Pi impParams expParams defaultParams piKind cArrow cod loc, c)
@@ -392,14 +386,14 @@ rawTermLambda h = do
   defaultParams <- parseDefaultParams h
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   cod <- liftIO $ RT.createTypeHole (gensymHandle h) m
-  (isDestPassing, cArrow) <- parseLambdaArrow
+  (isDestinationPassing, cArrow) <- parseLambdaArrow
   (c2, ((e, c3), loc, c)) <- betweenBrace' $ rawExpr h
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (Nothing, []),
             isConstLike = False,
-            isDestPassing,
+            isDestinationPassing,
             impParams,
             defaultParams,
             expParams,
@@ -454,7 +448,7 @@ markedKeyValueCont h m key c1 isSourceArg = do
   mPrevValue <- optional $ prevValueBinder h
   let base =
         RT.KeyValueArg
-          { RT.kvLoc = m,
+          { RT.kvHint = m,
             RT.kvKey = key,
             RT.kvKeyComment = c1,
             RT.kvValueComment = [],
@@ -477,7 +471,7 @@ prevValueBinder h = do
   ((mx, k, x), cx) <- binderName h
   return $
     RT.PrevValue
-      { RT.prevValueLoc = mx,
+      { RT.prevValueHint = mx,
         RT.prevValueKind = k,
         RT.prevValueName = x,
         RT.prevValueKeywordComment = cAs,
@@ -492,7 +486,7 @@ extractRestArg fieldSeries = do
   when (isNothing restArg) $
     forM_ (SE.extract fields) $ \field ->
       forM_ (RT.kvPrevValue field) $ \prevValue ->
-        raiseError (RT.prevValueLoc prevValue) $
+        raiseError (RT.prevValueHint prevValue) $
           "`as` names the previous value of a field, so it can only be used in a record update"
   return result
 
@@ -508,12 +502,12 @@ extractRestArg' fieldSeries elems acc restArg = do
       return (fieldSeries {SE.elems = reverse acc}, restArg)
     (c, field) : rest
       | RT.kvKey field == ".." -> do
-          let m = RT.kvLoc field
+          let m = RT.kvHint field
           let restComment = RT.kvKeyComment field ++ RT.kvValueComment field
           when (snd (RT.kvValue field)) $
             raiseError m "The pseudo-field `..` names no parameter, so it cannot be marked with `~`"
           forM_ (RT.kvPrevValue field) $ \prevValue ->
-            raiseError (RT.prevValueLoc prevValue) $
+            raiseError (RT.prevValueHint prevValue) $
               "The pseudo-field `..` names no field, so it cannot be given a previous value"
           case restArg of
             Just (_, _, _, _) ->
@@ -523,7 +517,7 @@ extractRestArg' fieldSeries elems acc restArg = do
     entry : rest ->
       extractRestArg' fieldSeries rest (entry : acc) restArg
 
-rawTermLet :: Handle -> Hint -> RT.LetKind -> C -> Parser (RT.RawTerm, C)
+rawTermLet :: Handle -> Hint -> LetKind -> C -> Parser (RT.RawTerm, C)
 rawTermLet h mLet letKind c1 = do
   ((mx, patInner), c2) <- rawTermPattern h
   (c3, (t, c4)) <- rawTermLetVarAscription h mx
@@ -557,7 +551,7 @@ rawTermLetRec h kind m c0 = do
   let arrowMode = if LDK.isMeta kind then ArrowMeta else ArrowObject
   (defInfo, c1) <- parseDef arrowMode h $ do
     (name, c) <- baseName
-    name' <- liftIO $ adjustHoleVar h name
+    name' <- liftIO $ adjustAnonymousVar h name
     return (name', c)
   loc <- getCurrentLoc
   c2 <- delimiter ";"
@@ -679,9 +673,9 @@ parseDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawDef a, C)
 parseDef arrowMode h =
   parseDefWith arrowMode (parseImplicitParams h) (parseDefaultParams h) h
 
-parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalDef a, C)
+parseTropeEntryDef :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawTropeEntryDef a, C)
 parseTropeEntryDef arrowMode h =
-  parseDefWith arrowMode (return RT.emptyImpParams) (parseDefaultParamBinders h) h
+  parseDefWith arrowMode (return RT.emptyImpParams) (parseValuelessDefaultParams h) h
 
 parseDefWith ::
   ArrowMode ->
@@ -723,18 +717,9 @@ data ArrowMode
   = ArrowMeta
   | ArrowObject
 
-parseGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeist a, C)
-parseGeist h =
-  parseGeistWith ArrowObject (parseImplicitParams h) (parseDefaultParams h) h
-
 parseNominalGeist :: ArrowMode -> Handle -> Parser (a, C) -> Parser (RT.RawNominalGeist a, C)
 parseNominalGeist arrowMode h =
-  parseGeistWith arrowMode (parseImplicitParams h) (parseDefaultParamBinders h) h
-
-parseDefaultParamBinders :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
-parseDefaultParamBinders h = do
-  (binders, c) <- parseDefaultTypeParams h
-  return (fmap (,()) binders, c)
+  parseGeistWith arrowMode (parseImplicitParams h) (parseValuelessDefaultParams h) h
 
 parseGeistWith ::
   ArrowMode ->
@@ -744,19 +729,19 @@ parseGeistWith ::
   Parser (a, C) ->
   Parser (RT.RawGeistF v a, C)
 parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   name <- nameParser
   impParams <- impParamsParser
   let isConstLike = False
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
   defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
-  (isDestPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
-  return (RT.RawGeist {loc, name, isConstLike, isDestPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
+  (isDestinationPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
+  return (RT.RawGeist {hint = m, name, isConstLike, isDestinationPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
 parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
   (isConstLike, expParams@(expSeries, _)) <- do
@@ -767,15 +752,15 @@ parseAliasGeist h nameParser = do
         return (True, (SE.emptySeries (Just SE.Paren) SE.Comma, []))
       ]
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries
-  m <- getCurrentHint
-  let cod = m :< RT.Tau
-  let isDestPassing = False
+  mCod <- getCurrentHint
+  let cod = mCod :< RT.Tau
+  let isDestinationPassing = False
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams,
@@ -786,17 +771,17 @@ parseAliasGeist h nameParser = do
 
 parseResourceGeist :: Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseResourceGeist nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   let isConstLike = True
-  let isDestPassing = False
-  let cod = loc :< RT.Tau
+  let isDestinationPassing = False
+  let cod = m :< RT.Tau
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams = RT.emptyImpParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
@@ -822,20 +807,20 @@ parseConstantDef h nameParser = do
 
 parseConstantGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseConstantGeist h nameParser = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name', c1) <- nameParser
   impParams <- parseImplicitParams h
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams)
   let isConstLike = True
   c2 <- delimiter ":"
   (cod, c) <- rawType h
-  let isDestPassing = False
+  let isDestinationPassing = False
   return
     ( RT.RawGeist
-        { loc,
+        { hint = m,
           name = (name', c1),
           isConstLike,
-          isDestPassing,
+          isDestinationPassing,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
@@ -862,12 +847,12 @@ parseDefaultParams h =
       return RT.emptyDefaultParams
     ]
 
-parseDefaultTypeParams :: Handle -> Parser (SE.Series (RawBinder RT.RawType), C)
-parseDefaultTypeParams h =
+parseValuelessDefaultParams :: Handle -> Parser (SE.Series (RawBinder RT.RawType, ()), C)
+parseValuelessDefaultParams h =
   choice
     [ do
         (s, c) <- seriesBracket $ preBinder h SourceInadmissible
-        return (s, c),
+        return (fmap (,()) s, c),
       return RT.emptyDefaultParams
     ]
 
@@ -937,9 +922,9 @@ ensureDistinctNames foundVarSet vs =
 
 parseDefInfoCod :: ArrowMode -> Handle -> Parser (Bool, C, (RT.RawType, C))
 parseDefInfoCod arrowMode h = do
-  (isDestPassing, c) <- parseCodArrow arrowMode
+  (isDestinationPassing, c) <- parseCodArrow arrowMode
   t <- rawType h
-  return (isDestPassing, c, t)
+  return (isDestinationPassing, c, t)
 
 parseCodArrow :: ArrowMode -> Parser (Bool, C)
 parseCodArrow arrowMode =
@@ -968,12 +953,12 @@ parseLambdaArrow =
         return (False, c)
     ]
 
-adjustHoleVar :: Handle -> BN.BaseName -> IO T.Text
-adjustHoleVar h bn = do
+adjustAnonymousVar :: Handle -> BN.BaseName -> IO T.Text
+adjustAnonymousVar h bn = do
   let bn' = BN.reify bn
   if bn' /= "_"
     then return bn'
-    else newTextForHole (gensymHandle h)
+    else newAnonymousText (gensymHandle h)
 
 rawTermMagic :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermMagic h m c = do
@@ -1255,19 +1240,19 @@ rawTermPattern h = do
   (headSymbol', c') <-
     if headSymbol == "_"
       then do
-        hole <- liftIO $ newTextForHole (gensymHandle h)
-        return (hole, c)
+        unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
+        return (unusedVar, c)
       else extendLocatorSuffix headSymbol c
   let k =
         case mBang of
-          Just _ -> VK.exponential
+          Just _ -> VK.markedCopy
           Nothing -> VK.normal
   let c'' = fromMaybe [] mBang ++ c'
   rawTermPatternBasic h m k headSymbol' c''
 
 rawTermMarkedPattern :: Handle -> Parser ((Hint, RP.MarkedPattern), C)
 rawTermMarkedPattern h = do
-  (isSourceArg, cSource) <- sourceSlotMark SourceAdmissible
+  (isSourceArg, cSource) <- sourceMark SourceAdmissible
   ((m, pat), c) <- rawTermPattern h
   return ((m, (pat, isSourceArg)), cSource ++ c)
 
@@ -1288,7 +1273,7 @@ rawTermPatternRuneIntro m c1 = do
 
 rawTermPatternConsOrVar :: Handle -> Hint -> VK.VarKind -> T.Text -> C -> Parser ((Hint, RP.RawPattern), C)
 rawTermPatternConsOrVar h m k headSymbol c1 = do
-  if VK.isExp k
+  if VK.isMarkedCopy k
     then do
       ensureNotIdentityName m headSymbol
       return ((m, RP.Var k (Bare headSymbol)), c1)
@@ -1329,13 +1314,13 @@ rawTermPatternImpBinder h = do
   if x /= "_"
     then return ((m, x), c)
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, unusedVar), c)
 
 rawTermPatternKeyValuePair :: Handle -> Parser ((Key, (Hint, C, RP.MarkedPattern)), C)
 rawTermPatternKeyValuePair h = do
   mFrom <- getCurrentHint
-  (isSourceArg, cSource) <- sourceSlotMark SourceAdmissible
+  (isSourceArg, cSource) <- sourceMark SourceAdmissible
   (from, c1) <- symbol
   choice
     [ do
@@ -1494,8 +1479,8 @@ foldPiElim m (e, c) argListList =
   case argListList of
     [] ->
       (e, c)
-    ((mImpArgs, c2, isDestCall, expArgs, c3, mDefaultArgs), c1) : rest ->
-      foldPiElim m (m :< RT.PiElim e c mImpArgs isDestCall c2 expArgs c3 mDefaultArgs, c1) rest
+    ((mImpArgs, c2, isDestinationCall, expArgs, c3, mDefaultArgs), c1) : rest ->
+      foldPiElim m (m :< RT.PiElim e c mImpArgs isDestinationCall c2 expArgs c3 mDefaultArgs, c1) rest
 
 foldTyApp ::
   Hint ->
@@ -1511,7 +1496,7 @@ foldTyApp m (t, c) argListList =
 
 preBinder :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 preBinder h admission = do
-  mxc <- slotBinderName h admission
+  mxc <- binderNameWithSourceMark h admission
   choice
     [ preAscription h mxc,
       preAscription' h mxc
@@ -1519,14 +1504,14 @@ preBinder h admission = do
 
 mandatoryBinder :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 mandatoryBinder h admission = do
-  mxc <- slotBinderName h admission
+  mxc <- binderNameWithSourceMark h admission
   preAscription h mxc
 
-slotBinderName :: Handle -> SourceAdmission -> Parser ((Hint, VK.VarKind, T.Text), C)
-slotBinderName h admission = do
-  (isSourceSlot, c1) <- sourceSlotMark admission
+binderNameWithSourceMark :: Handle -> SourceAdmission -> Parser ((Hint, VK.VarKind, T.Text), C)
+binderNameWithSourceMark h admission = do
+  (isSource, c1) <- sourceMark admission
   ((m, k, x), c2) <- binderName h
-  return ((m, withSourceMark isSourceSlot k, x), c1 ++ c2)
+  return ((m, withSourceMark isSource k, x), c1 ++ c2)
 
 preBinderWithDefault :: Handle -> Parser ((RawBinder RT.RawType, RT.RawTerm), C)
 preBinderWithDefault h = do
@@ -1560,12 +1545,12 @@ preAscription' h ((m, k, x), c) = do
 
 binderOrType :: Handle -> SourceAdmission -> Parser (RawBinder RT.RawType, C)
 binderOrType h admission = do
-  (isSourceSlot, cSource) <- sourceSlotMark admission
+  (isSource, cSource) <- sourceMark admission
   mBang <- optional $ delimiter "!"
   m <- getCurrentHint
   (headSymbol, cHead) <- symbol'
   (nameText, c1) <- extendLocatorSuffix headSymbol cHead
-  let base = withSourceMark isSourceSlot $ maybe VK.normal (const VK.exponential) mBang
+  let base = withSourceMark isSource $ maybe VK.normal (const VK.markedCopy) mBang
   mColon <- optional ascription
   case mColon of
     Just c2 -> do
@@ -1576,13 +1561,13 @@ binderOrType h admission = do
       x <-
         if nameText /= "_"
           then return nameText
-          else liftIO $ newTextForHole (gensymHandle h)
+          else liftIO $ newAnonymousText (gensymHandle h)
       (t, c) <- rawType h
       return ((m, base, x, cSource ++ fromMaybe [] mBang ++ c1, c2, t), c)
     Nothing -> do
       when (isJust mBang) $ do
         lift $ raiseError m "`!` must be attached to a parameter that has a name"
-      x <- liftIO $ newTextForHole (gensymHandle h)
+      x <- liftIO $ newAnonymousText (gensymHandle h)
       (t, c) <- rawType' h m nameText c1
       return ((m, base, x, cSource, [], t), c)
 
@@ -1687,7 +1672,7 @@ var h = do
   if x /= "_"
     then return ((m, x), c)
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, unusedVar), c)
 
 binderName :: Handle -> Parser ((Hint, VK.VarKind, T.Text), C)
@@ -1697,12 +1682,12 @@ binderName h = do
   (x, c) <- symbol
   ensureNotIdentityName m x
   ensureNotNumericName m x
-  let k = maybe VK.normal (const VK.exponential) mBang
+  let k = maybe VK.normal (const VK.markedCopy) mBang
   let c' = fromMaybe [] mBang ++ c
   if x /= "_"
     then return ((m, k, x), c')
     else do
-      unusedVar <- liftIO $ newTextForHole (gensymHandle h)
+      unusedVar <- liftIO $ newAnonymousText (gensymHandle h)
       return ((m, k, unusedVar), c')
 
 ascription :: Parser C
@@ -1713,8 +1698,8 @@ data SourceAdmission
   = SourceAdmissible
   | SourceInadmissible
 
-sourceSlotMark :: SourceAdmission -> Parser (Bool, C)
-sourceSlotMark admission = do
+sourceMark :: SourceAdmission -> Parser (Bool, C)
+sourceMark admission = do
   m <- getCurrentHint
   mSource <- optional $ delimiter "+"
   case (mSource, admission) of
@@ -1731,8 +1716,8 @@ sourceArgMark = do
   return (isJust mSource, fromMaybe [] mSource)
 
 withSourceMark :: Bool -> VK.VarKind -> VK.VarKind
-withSourceMark isSourceSlot k =
-  if isSourceSlot then VK.withSource k else k
+withSourceMark isSource k =
+  if isSource then VK.withSource k else k
 
 baseName :: Parser (BN.BaseName, C)
 baseName = do

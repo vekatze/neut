@@ -28,15 +28,15 @@ defineData m dataName dataParamsOrNone consInfoList loc = do
   let dataParams = modifyDataParams dataParamsOrNone
   let dataParams' = fromMaybe RT.emptyParams dataParamsOrNone
   let consInfoList' = modifyConsInfo D.zero consInfoList
-  let stmtKind = SK.Data dataName dataParams consInfoList' False
+  let stmtKind = SK.Data dataName dataParams consInfoList'
   let isConstLike = isNothing dataParamsOrNone
   let dataType = constructDataType m dataName isConstLike dataParams
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (dataName, []),
             isConstLike = isConstLike,
-            isDestPassing = False,
+            isDestinationPassing = False,
             impParams = RT.emptyImpParams,
             defaultParams = RT.emptyDefaultParams,
             expParams = dataParams',
@@ -44,7 +44,6 @@ defineData m dataName dataParamsOrNone consInfoList loc = do
           }
   let formRule =
         PostRawStmtDefineType
-          []
           stmtKind
           ( RT.RawTypeDef
               { typeGeist = geist,
@@ -71,13 +70,12 @@ modifyConsInfo d consInfoList =
       []
     consInfo : rest -> do
       let expParamsExtracted = maybe [] SE.extract (expParams consInfo)
-      ( SavedHint (loc consInfo),
+      ( SavedHint (hint consInfo),
         DI.ConsInfo
           { DI.consName = name consInfo,
             DI.isConstLike = isConstLikeConsInfo consInfo,
             DI.consImpParams = SE.extract (impParams consInfo),
-            DI.consParams = map snd expParamsExtracted,
-            DI.consParamHints = map fst expParamsExtracted,
+            DI.consParams = expParamsExtracted,
             DI.consParamLayouts = [], -- filled by Elaborate
             DI.discriminant = d
           }
@@ -100,15 +98,15 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
       let dataArgs'' = map identPlusToVar dataParams'
       let consImpParams = SE.extract (impParams consInfo)
       let consImpArgs' = map identPlusToVar consImpParams
-      let expConsParams = map snd $ maybe [] SE.extract (expParams consInfo)
+      let expConsParams = maybe [] SE.extract (expParams consInfo)
       let expConsArgs' = map adjustExpConsParam expConsParams
-      let m = loc consInfo
+      let m = hint consInfo
       let attr = AttrDI.Attr {dataName, discriminant, isConstLike = isConstLikeConsInfo consInfo}
       let consType =
             if isConstLikeConsInfo consInfo
               then dataType
               else do
-                let expParamsWithEmpty = (maybe SE.emptySeriesPC (fmap snd) (expParams consInfo), [])
+                let expParamsWithEmpty = (maybe SE.emptySeriesPC id (expParams consInfo), [])
                 m :< RT.Pi RT.emptyImpParams expParamsWithEmpty RT.emptyDefaultParams RT.PiDataIntro [] dataType (endLoc consInfo)
       let consBody =
             if isConstLikeConsInfo consInfo
@@ -118,15 +116,14 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
                   m :< RT.DataIntro attr (name consInfo) dataArgs'' consImpArgs' (map fst expConsArgs')
       let introRule =
             PostRawStmtDefineTerm
-              []
-              (SK.DataIntro (name consInfo) dataParams' consImpParams expConsParams discriminant)
+              (SK.DataIntro (map getRawBinderName expConsParams))
               ( RT.RawDef
                   { geist =
                       RT.RawGeist
-                        { loc = loc consInfo,
+                        { hint = hint consInfo,
                           name = (name consInfo, []),
                           isConstLike = isConstLikeConsInfo consInfo,
-                          isDestPassing = False,
+                          isDestinationPassing = False,
                           impParams = (SE.appendLeftBiased (fst dataParams) (impParams consInfo), snd dataParams),
                           defaultParams = RT.emptyDefaultParams,
                           expParams = RT.emptyParams,

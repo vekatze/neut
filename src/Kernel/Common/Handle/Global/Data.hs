@@ -4,7 +4,6 @@ module Kernel.Common.Handle.Global.Data
     insertMany,
     insertWeakMany,
     lookup,
-    lookupWeak,
     lookupOrCritical,
     lookupWeakOrCritical,
   )

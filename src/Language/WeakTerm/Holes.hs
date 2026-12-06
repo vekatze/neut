@@ -11,9 +11,9 @@ holesType ty =
   case ty of
     _ :< WT.Tau ->
       S.empty
-    _ :< WT.TVar {} ->
+    _ :< WT.TyVar {} ->
       S.empty
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       S.empty
     _ :< WT.TyApp t args ->
       S.unions $ holesType t : map holesType args

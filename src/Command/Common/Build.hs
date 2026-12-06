@@ -17,8 +17,8 @@ import Command.Common.Build.Generate qualified as Gen
 import Command.Common.Build.Install qualified as Install
 import Command.Common.Build.Link qualified as Link
 import Command.Common.Dependency qualified as Dependency
-import Command.Common.ExposedName qualified as ExposedName
 import Command.Common.Fetch qualified as Fetch
+import Command.Common.Frontend qualified as Frontend
 import Control.Comonad.Cofree
 import Control.Concurrent (getNumCapabilities)
 import Control.Exception (mask_)
@@ -61,16 +61,11 @@ import Kernel.Common.RunProcess qualified as RunProcess
 import Kernel.Common.Source
 import Kernel.Common.SourceDependencyMap (SourceDependencyMap)
 import Kernel.Common.Target
-import Kernel.Common.TargetConfig (TargetConfig)
-import Kernel.Common.TargetConfig qualified as TC
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Elaborate qualified as Elaborate
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
+import Kernel.Elaborate.Handle qualified as Elaborate
 import Kernel.Emit.Emit qualified as Emit
-import Kernel.Load.Load qualified as Load
 import Kernel.Lower.Lower qualified as Lower
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
-import Kernel.Parse.Interpret qualified as Interpret
 import Kernel.Parse.Parse qualified as Parse
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.Common.ModuleID qualified as MID
@@ -83,9 +78,9 @@ import Logger.Print qualified as Logger
 import Path
 import Path.IO
 import Path.Read (readTextFromPath)
+import Path.SomePath qualified as SomePath
 import Path.Write (placeAtomically, writeText)
 import ProgressIndicator.ShowProgress qualified as Indicator
-import SyntaxTree.Series qualified as SE
 import System.Console.ANSI
 import System.Process (CmdSpec (RawCommand, ShellCommand))
 import UnliftIO.Async
@@ -125,7 +120,7 @@ new cfg globalHandle = do
 prepareMainModule :: Global.Handle -> App M.MainModule
 prepareMainModule h = do
   let mainModule = Env.getMainModule (Global.envHandle h)
-  Path.ensureNotInDependencyDir mainModule
+  M.ensureNotInDependencyDir mainModule
   Fetch.fetch (Fetch.new h) mainModule
   return mainModule
 
@@ -136,13 +131,15 @@ buildMainTarget h target = do
   buildTarget h mainModule (Main target)
 
 buildTarget :: Handle -> M.MainModule -> Target -> App ()
-buildTarget h (M.MainModule baseModule) target = do
+buildTarget h (M.MainModule mainModule) target = do
   reportDebug h $ "Building: " <> T.pack (show target)
-  target' <- expandClangOptions h target
-  discardStaleBuildDir h target' baseModule
+  clangOption <- expandClangOption (runProcessHandle h) (getClangOption target)
+  discardStaleBuildDir h target clangOption mainModule
   reportDebug h $
     "Build configuration: target="
-      <> T.pack (show target')
+      <> T.pack (show target)
+      <> ", clang-option="
+      <> T.pack (show clangOption)
       <> ", outputs="
       <> T.pack (show $ _outputKindList h)
       <> ", skip-link="
@@ -150,25 +147,22 @@ buildTarget h (M.MainModule baseModule) target = do
       <> ", execute="
       <> T.pack (show $ _shouldExecute h)
   startTime <- liftIO getCurrentTime
-  unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-  Unravel.Result {..} <- Unravel.unravel unravelHandle baseModule target'
-  let dependenceSeq = resultSourceList
-  let liveSeq = filter (flip S.member resultLiveSourceSet . sourceFilePath) dependenceSeq
-  sourceDependencyMap <- liftIO $ Unravel.getSourceDependencyMap unravelHandle dependenceSeq
-  traceConfig <- Trace.newFromConsole $ Global.consoleHandle $ globalHandle h
-  moduleList <- Unravel.getModuleList unravelHandle liveSeq
+  unraveled <- Frontend.unravel (globalHandle h) mainModule target
+  let Unravel.Result {..} = Frontend.unravelResult unraveled
+  let liveSeq = filter (flip S.member resultLiveSourceSet . sourceFilePath) resultSourceList
+  moduleList <- Unravel.getModuleList (Frontend.unravelHandle unraveled) liveSeq
   let getForeign = Platform.getForeign (Global.platformHandle (globalHandle h))
   let moduleForeignList = [(m, getForeign m) | m <- moduleList]
-  didPerformForeignCompilation <- compileForeign h target' startTime moduleForeignList
-  let loadHandle = Load.new (globalHandle h)
-  contentSeq <- Load.load loadHandle (Trace.isEnabled traceConfig) target' dependenceSeq
+  didPerformForeignCompilation <- compileForeign h target startTime moduleForeignList
+  contentSeq <- Frontend.load (globalHandle h) target unraveled
   withSystemTempDir "neut-object" $ \stagingDir -> do
     compile
       h
-      traceConfig
-      target'
+      (Frontend.traceConfig unraveled)
+      target
+      clangOption
       (_outputKindList h)
-      sourceDependencyMap
+      (Frontend.sourceDependencyMap unraveled)
       resultLiveSourceSet
       contentSeq
       stagingDir
@@ -176,10 +170,10 @@ buildTarget h (M.MainModule baseModule) target = do
   liftIO $
     GlobalRemark.get (Global.globalRemarkHandle (globalHandle h))
       >>= Logger.printLogList (Global.loggerHandle (globalHandle h))
-  case target' of
-    Peripheral {} ->
+  case target of
+    WholeModule {} ->
       return ()
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return ()
     Main ct -> do
       let linkHandle = Link.new (globalHandle h)
@@ -191,6 +185,7 @@ buildTarget h (M.MainModule baseModule) target = do
         (_shouldSkipLink h)
         didPerformForeignCompilation
         moduleForeignList
+        (CL.linkOption clangOption)
         transitiveLinkOption
         liveSeq
       execute h (_shouldExecute h) ct (_executeArgs h)
@@ -200,14 +195,15 @@ compile ::
   Handle ->
   Trace.Config ->
   Target ->
+  CL.ClangOption ->
   [OutputKind] ->
   SourceDependencyMap ->
   S.Set (Path Abs File) ->
-  [(Source, Either Cache T.Text)] ->
+  [(Source, Either DefinitionCache T.Text)] ->
   Path Abs Dir ->
   UTCTime ->
   App ()
-compile h traceConfig target outputKindList sourceDependencyMap liveSourceSet contentSeq stagingDir startTime = do
+compile h traceConfig target clangOption outputKindList sourceDependencyMap liveSourceSet contentSeq stagingDir startTime = do
   numCapabilities <- liftIO getNumCapabilities
   generateHandle <- liftIO $ Gen.new (globalHandle h) stagingDir numCapabilities
   let cacheHandle = Cache.new (globalHandle h)
@@ -227,15 +223,10 @@ compile h traceConfig target outputKindList sourceDependencyMap liveSourceSet co
   let workingTitle = getWorkingTitle numOfItems
   let completedTitle = getCompletedTitle numOfItems
   Indicator.with consoleHandle loggerHandle (Just numOfItems) workingTitle completedTitle color $ \hp -> do
-    cacheOrProgList <- Parse.parse (globalHandle h) contentSeq
-    cacheOrStmtList <- forP cacheOrProgList $ \(gensymHandle, localHandle, (source, cacheOrProg)) -> do
-      reportDebug h $ "Interpreting: " <> T.pack (toFilePath $ sourceFilePath source)
-      interpretHandle <- liftIO $ Interpret.new gensymHandle (globalHandle h) localHandle (sourceModule source)
-      item <- Interpret.interpret interpretHandle target source cacheOrProg
-      return (gensymHandle, localHandle, (source, item))
+    interpretedList <- Frontend.interpret (globalHandle h) target contentSeq
     codeGenerationListRef <- liftIO $ newIORef []
     errors <- (`onFailure` cancelCodeGenerations codeGenerationListRef) $ do
-      elaborationErrors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath cacheOrStmtList $ \(gensymHandle, localHandle, (source, (cacheOrStmt, logs))) -> do
+      elaborationErrors <- liftIO $ Dependency.run numCapabilities sourceDependencyMap Parse.getSourcePath interpretedList $ \(gensymHandle, localHandle, (source, (cacheOrStmt, logs))) -> do
         reportDebug h $ "Elaborating: " <> T.pack (toFilePath $ sourceFilePath source)
         elaborateHandle <- liftIO $ Elaborate.new gensymHandle (globalHandle h) traceConfig localHandle source startTime
         let ensureMainHandle = EnsureMain.new (Global.envHandle (globalHandle h))
@@ -249,20 +240,13 @@ compile h traceConfig target outputKindList sourceDependencyMap liveSourceSet co
           reportDebug h $ "Lowering: " <> T.pack (toFilePath $ sourceFilePath source)
           lowerHandle <- Lower.new gensymHandle (globalHandle h) traceConfig target defMap
           virtualCode <- Lower.lower lowerHandle stmtList' auxStmtList
-          emit h generateHandle gensymHandle hp startTime target outputKindList (Right source) virtualCode
-      modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle (globalHandle h)
-      raiseErrors $ elaborationErrors ++ ExposedName.findConflicts modulePathMap cacheOrStmtList
-      when (shouldRegisterUnusedTopLevelNameRemarks target) $
-        liftIO $
-          UnusedTopLevelName.registerRemarks
-            (Global.modulePathHandle $ globalHandle h)
-            (Global.globalRemarkHandle $ globalHandle h)
-            (Global.unusedTopLevelNameHandle $ globalHandle h)
+          emit h generateHandle gensymHandle hp startTime target clangOption outputKindList (Right source) virtualCode
+      Frontend.finish (globalHandle h) target interpretedList elaborationErrors
       entryPointVirtualCode <- compileEntryPoint h target outputKindList
-      forM_ entryPointVirtualCode $ \(gensymHandle, src, code) ->
+      forM_ entryPointVirtualCode $ \(gensymHandle, targetOrSource, code) ->
         liftIO $
           spawnCodeGeneration codeGenerationListRef $
-            emit h generateHandle gensymHandle hp startTime target outputKindList src code
+            emit h generateHandle gensymHandle hp startTime target clangOption outputKindList targetOrSource code
       codeGenerationList <- liftIO $ readIORef codeGenerationListRef
       fmap lefts $ mapM wait codeGenerationList
     objectErrors <-
@@ -291,16 +275,6 @@ needsCodeGeneration traceConfig cacheHandle outputKindList liveSourceSet source
   | otherwise =
       Cache.needsCompilation cacheHandle outputKindList source
 
-shouldRegisterUnusedTopLevelNameRemarks :: Target -> Bool
-shouldRegisterUnusedTopLevelNameRemarks target = do
-  case target of
-    Peripheral {} ->
-      True
-    PeripheralSingle {} ->
-      False
-    Main {} ->
-      False
-
 getCompletedTitle :: Int -> T.Text
 getCompletedTitle numOfItems = do
   let suffix = if numOfItems <= 1 then "" else "s"
@@ -318,21 +292,22 @@ emit ::
   Indicator.Handle ->
   UTCTime ->
   Target ->
+  CL.ClangOption ->
   [OutputKind] ->
   Either MainTarget Source ->
   LC.LowCode ->
   App ()
-emit h generateHandle gensymHandle progressBar timeStamp target outputKindList src code = do
+emit h generateHandle gensymHandle progressBar timeStamp target clangOption outputKindList targetOrSource code = do
   emitHandle <- Emit.new gensymHandle (globalHandle h) target
-  let clangOptions = getCompileOption target
+  let clangOptions = map T.unpack $ CL.compileOption clangOption
   llvmIR' <- liftIO $ Emit.emit emitHandle code
-  progressLabel <- liftIO $ getProgressLabel h src
+  progressLabel <- liftIO $ getProgressLabel h targetOrSource
   forM_ outputKindList $ \outputKind -> do
     case outputKind of
       OK.Object -> do
-        Gen.generateObject generateHandle target clangOptions timeStamp progressLabel src llvmIR'
+        Gen.generateObject generateHandle target clangOptions timeStamp progressLabel targetOrSource llvmIR'
       OK.LLVM -> do
-        Gen.generateAsm generateHandle target timeStamp src llvmIR'
+        Gen.generateAsm generateHandle target timeStamp targetOrSource llvmIR'
   liftIO $ Indicator.increment progressBar progressLabel
 
 reportDebug :: Handle -> T.Text -> App ()
@@ -340,8 +315,8 @@ reportDebug h message =
   liftIO $ Logger.report (Global.loggerHandle (globalHandle h)) message
 
 getProgressLabel :: Handle -> Either MainTarget Source -> IO T.Text
-getProgressLabel h src = do
-  case src of
+getProgressLabel h targetOrSource = do
+  case targetOrSource of
     Left _ ->
       return "entrypoint"
     Right source -> do
@@ -351,9 +326,9 @@ getProgressLabel h src = do
 getEntryPointCompilationCount :: Handle -> Target -> [OutputKind] -> App Int
 getEntryPointCompilationCount h target outputKindList = do
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       return 0
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return 0
     Main t -> do
       let pathHandle = Global.pathHandle (globalHandle h)
@@ -367,9 +342,9 @@ compileEntryPoint ::
   App [(Gensym.Handle, Either MainTarget Source, LC.LowCode)]
 compileEntryPoint h target outputKindList = do
   case target of
-    Peripheral {} ->
+    WholeModule {} ->
       return []
-    PeripheralSingle {} ->
+    SingleSource {} ->
       return []
     Main t -> do
       gensymHandle <- liftIO Gensym.createHandle
@@ -400,7 +375,7 @@ execute h shouldExecute target args = do
 
 install :: Handle -> Maybe FilePath -> MainTarget -> App ()
 install h filePathOrNone target = do
-  mDir <- mapM Path.getInstallDir filePathOrNone
+  mDir <- mapM Install.getInstallDir filePathOrNone
   let installHandle = Install.new (globalHandle h)
   mapM_ (Install.install installHandle target) mDir
 
@@ -418,13 +393,13 @@ compileForeign' h t startTime (m, foreignInfo) = do
   let resolver = getForeignResolver h foreignDir m
   forM_ (M.input foreignInfo) $ ensureDeclaredPathExistence moduleRootDir
   inputPathList <-
-    fmap concat $ mapM (liftIO . Path.unrollPath . M.attachPrefixPath moduleRootDir . snd) $ M.input foreignInfo
-  let outputPathList = map (M.attachPrefixPath foreignDir) $ M.output foreignInfo
+    fmap concat $ mapM (liftIO . SomePath.unrollPath . SomePath.attachPrefixPath moduleRootDir . snd) $ M.input foreignInfo
+  let outputPathList = map (SomePath.attachPrefixPath foreignDir) $ M.output foreignInfo
   let linkedOutputPathList = map (foreignDir </>) $ M.linkedOutput foreignInfo
   for_ outputPathList $ \outputPath -> do
     ensureDir $ either parent parent outputPath
-  inputTime <- Path.getLastModifiedSup inputPathList
-  outputTime <- fmap concat (mapM (liftIO . Path.unrollPath) outputPathList) >>= Path.getLastModifiedInf
+  inputTime <- SomePath.getLatestModificationTime inputPathList
+  outputTime <- fmap concat (mapM (liftIO . SomePath.unrollPath) outputPathList) >>= SomePath.getEarliestModificationTime
   inputModTimeList <- mapM (fmap Cache.toRecordedModTime . either getModificationTime getModificationTime) inputPathList
   inputRecordPath <- Path.getForeignInputRecordPath (Global.pathHandle (globalHandle h)) t m
   recordedInputModTimeList <- liftIO $ readForeignInputRecord inputRecordPath
@@ -446,7 +421,7 @@ compileForeign' h t startTime (m, foreignInfo) = do
                 { cmdspec = ShellCommand (T.unpack cmd),
                   cwd = Just (toFilePath moduleRootDir)
                 }
-        result <- liftIO $ RunProcess.run00 (runProcessHandle h) spec
+        result <- liftIO $ RunProcess.runChecked (runProcessHandle h) spec
         case result of
           Right _ ->
             return ()
@@ -463,7 +438,7 @@ compileForeign' h t startTime (m, foreignInfo) = do
         unless b $
           raiseError' $
             "Missing foreign output: " <> T.pack (either toFilePath toFilePath outputPath)
-      producedPathList <- fmap concat $ mapM (liftIO . Path.unrollPath) outputPathList
+      producedPathList <- fmap concat $ mapM (liftIO . SomePath.unrollPath) outputPathList
       forM_ producedPathList $ \producedPath -> do
         either (`setModificationTime` startTime) (`setModificationTime` startTime) producedPath
       liftIO $ placeAtomically inputRecordPath startTime $ \stagingPath ->
@@ -511,63 +486,33 @@ getForeignClangCommand loggerHandle platformHandle = do
       map T.pack $
         [clang, "-target", targetTriple] ++ sysrootOption ++ toolchainOption
 
-discardStaleBuildDir :: Handle -> Target -> M.Module -> App ()
-discardStaleBuildDir h target baseModule = do
+discardStaleBuildDir :: Handle -> Target -> CL.ClangOption -> M.Module -> App ()
+discardStaleBuildDir h target clangOption someModule = do
   let pathHandle = Global.pathHandle (globalHandle h)
-  recordPath <- Path.getExpandedClangOptionPath pathHandle target baseModule
-  let expandedClangOption = showExpandedClangOption target
+  recordPath <- Path.getExpandedClangOptionPath pathHandle target someModule
+  let expandedClangOption = showExpandedClangOption clangOption
   recordExists <- doesFileExist recordPath
   recordedClangOption <- if recordExists then Just <$> readTextFromPath recordPath else return Nothing
   when (recordedClangOption /= Just expandedClangOption) $ do
     reportDebug h "The expansion of the clang options changed; discarding the build directories"
     unravelHandle <- liftIO $ Unravel.new (globalHandle h)
-    moduleList <- Unravel.unravelModule unravelHandle baseModule
-    forM_ moduleList $ \someModule -> do
-      buildDir <- Path.getBuildDir pathHandle target someModule
+    moduleList <- Unravel.unravelModule unravelHandle someModule
+    forM_ moduleList $ \reachableModule -> do
+      buildDir <- Path.getBuildDir pathHandle target reachableModule
       ignoringAbsence $ removeDirRecur buildDir
-    Path.getBuildDir pathHandle target baseModule >>= ensureDir
+    Path.getBuildDir pathHandle target someModule >>= ensureDir
     liftIO $ writeText recordPath expandedClangOption
 
-showExpandedClangOption :: Target -> T.Text
-showExpandedClangOption target = do
-  let compileOption' = map T.pack $ getCompileOption target
-  let linkOption' = case target of
-        Main mainTarget ->
-          map T.pack $ getLinkOption mainTarget
-        _ ->
-          []
+showExpandedClangOption :: CL.ClangOption -> T.Text
+showExpandedClangOption clangOption = do
   let toEnsString option = internalHint :< E.String option
-  let toEnsList optionList = internalHint :< E.List (SE.fromList SE.Bracket SE.Comma (map toEnsString optionList))
-  E.pp $
+  let toEnsList optionList = E.listFromList internalHint (map toEnsString optionList)
+  E.toText $
     E.inject $
-      E.dictFromListVertical internalHint $
-        [ (M.keyCompileOption, toEnsList compileOption'),
-          (M.keyLinkOption, toEnsList linkOption')
+      E.dictFromList internalHint $
+        [ (M.keyCompileOption, toEnsList (CL.compileOption clangOption)),
+          (M.keyLinkOption, toEnsList (CL.linkOption clangOption))
         ]
-
-expandClangOptions :: Handle -> Target -> App Target
-expandClangOptions h target =
-  case target of
-    Main concreteTarget ->
-      Main <$> expandMainTarget (runProcessHandle h) concreteTarget
-    Peripheral {} ->
-      return target
-    PeripheralSingle {} ->
-      return target
-
-expandMainTarget :: RunProcess.Handle -> MainTarget -> App MainTarget
-expandMainTarget h target =
-  case target of
-    Named targetName summary -> do
-      config <- expandTargetConfig h (targetConfig summary)
-      return $ Named targetName (summary {targetConfig = config})
-    Zen path config ->
-      Zen path <$> expandTargetConfig h config
-
-expandTargetConfig :: RunProcess.Handle -> TargetConfig -> App TargetConfig
-expandTargetConfig h config = do
-  clangOption' <- expandClangOption h (TC.clangOption config)
-  return $ config {TC.clangOption = clangOption'}
 
 expandClangOption :: RunProcess.Handle -> CL.ClangOption -> App CL.ClangOption
 expandClangOption h cl = do
@@ -586,7 +531,7 @@ expandText h t = do
           { cmdspec = RawCommand "sh" ["-c", "printf '%s\\n' " ++ T.unpack t],
             cwd = Nothing
           }
-  output <- liftIO $ RunProcess.run01 h spec
+  output <- liftIO $ RunProcess.runForStdout h spec
   case output of
     Right value ->
       return $ filter (not . T.null) $ T.lines $ decodeUtf8With lenientDecode value

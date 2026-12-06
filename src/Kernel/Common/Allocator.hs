@@ -3,7 +3,8 @@ module Kernel.Common.Allocator
     AllocatorSpec (..),
     AllocatorKind (..),
     defaultAllocator,
-    showAllocator,
+    toText,
+    fromText,
     allocatorSpec,
     allocatorFamily,
     allocatorForeignList,
@@ -39,13 +40,23 @@ defaultAllocator :: Allocator
 defaultAllocator =
   System
 
-showAllocator :: Allocator -> T.Text
-showAllocator allocator =
+toText :: Allocator -> T.Text
+toText allocator =
   case allocator of
     Mimalloc ->
       "mimalloc"
     System ->
       "system"
+
+fromText :: T.Text -> Maybe Allocator
+fromText text =
+  case text of
+    "mimalloc" ->
+      Just Mimalloc
+    "system" ->
+      Just System
+    _ ->
+      Nothing
 
 mimallocArchive :: Arch.Arch -> ByteString
 mimallocArchive arch =

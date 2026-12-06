@@ -1,7 +1,6 @@
 module Language.Common.Ident
   ( Ident (..),
-    isHole,
-    isCartesian,
+    isAnonymous,
   )
 where
 
@@ -22,12 +21,8 @@ instance Show Ident where
   show (I (s, i)) =
     T.unpack s ++ "_" ++ show i
 
-isHole :: Ident -> Bool
-isHole (I (varName, _)) =
-  isHoleName varName
-
-isCartesian :: Ident -> Bool
-isCartesian (I (varName, _)) =
-  expVarPrefix `T.isPrefixOf` varName
+isAnonymous :: Ident -> Bool
+isAnonymous (I (varName, _)) =
+  isAnonymousName varName
 
 deriveBinary [''Ident]

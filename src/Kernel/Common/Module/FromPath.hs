@@ -16,14 +16,15 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Ens.Ens qualified as E
 import Ens.Parse qualified as Ens
-import Kernel.Common.Allocator (Allocator (..), defaultAllocator, showAllocator)
+import Kernel.Common.Allocator (Allocator, defaultAllocator)
+import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.ClangOption qualified as CL
 import Kernel.Common.Const (archiveRelDir, cacheRelDir, sourceRelDir)
 import Kernel.Common.Module
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule
-import Kernel.Common.Target (TargetSummary (..))
+import Kernel.Common.Target (TargetDefinition (..))
 import Kernel.Common.TargetConfig (TargetConfig (..))
 import Language.Common.BaseName qualified as BN
 import Language.Common.ModuleAlias
@@ -33,6 +34,7 @@ import Language.Common.NumericLiteral (isNumericLike)
 import Language.Common.SourceLocator qualified as SL
 import Logger.Hint qualified as H
 import Path
+import Path.SomePath (SomePath)
 import SyntaxTree.Series qualified as SE
 
 fromFilePath :: Path Abs File -> App Module
@@ -90,13 +92,13 @@ interpretPresetMap _ ens = do
     return (k, v')
   return $ Map.fromList kvs
 
-interpretTarget :: (H.Hint, SE.Series (T.Text, E.Ens)) -> App (Map.HashMap TargetName TargetSummary)
+interpretTarget :: (H.Hint, SE.Series (T.Text, E.Ens)) -> App (Map.HashMap TargetName TargetDefinition)
 interpretTarget (_, targetDict) = do
   kvs <- forM (SE.extract targetDict) $ \(k, v) -> do
     entryPoint <- liftEither (E.access keyMain v) >>= interpretSourceLocator
-    platform <- interpretPlatform v
+    platformPattern <- interpretPlatformField v
     config <- interpretTargetConfig v
-    return (k, TargetSummary {entryPoint, targetPlatform = platform, targetConfig = config})
+    return (k, TargetDefinition {entryPoint, targetPlatformPattern = platformPattern, targetConfig = config})
   return $ Map.fromList kvs
 
 interpretExecuteCommand :: E.Ens -> App (Maybe (H.Hint, T.Text))
@@ -110,11 +112,11 @@ interpretTextList key ens = do
   (_, textEnsSeries) <- liftEither $ E.access' key E.emptyList ens >>= E.toList
   liftEither $ mapM (E.toString >=> return . snd) $ SE.extract textEnsSeries
 
-interpretPlatform :: E.Ens -> App (H.Hint, PP.PlatformPattern)
-interpretPlatform ens =
+interpretPlatformField :: E.Ens -> App (H.Hint, PP.PlatformPattern)
+interpretPlatformField ens =
   if E.hasKey keyPlatform ens
     then liftEither (E.access keyPlatform ens) >>= interpretTargetPlatformPattern
-    else return defaultPlatform
+    else return defaultPlatformPattern
 
 interpretPlatformPattern :: E.Ens -> App (H.Hint, PP.PlatformPattern)
 interpretPlatformPattern ens = do
@@ -123,7 +125,7 @@ interpretPlatformPattern ens = do
     Nothing ->
       raiseError m $ "Invalid platform pattern: " <> patternText
     Just platformPattern
-      | not (PP.matchesSomePlatform platformPattern) ->
+      | not (PP.matchesSomePair platformPattern) ->
           raiseError m $ "No platform matches the pattern: " <> patternText
       | otherwise ->
           return (m, platformPattern)
@@ -145,20 +147,18 @@ interpretRuleList ::
 interpretRuleList key interpretPattern interpretBody ens = do
   (_, ruleSeries) <- liftEither $ E.access' key E.emptyList ens >>= E.toList
   forM (SE.extract ruleSeries) $ \ruleEns -> do
-    rulePlatform <- liftEither (E.access keyPlatform ruleEns) >>= interpretPattern
+    rulePlatformPattern <- liftEither (E.access keyPlatform ruleEns) >>= interpretPattern
     ruleBody <- interpretBody ruleEns
-    return $ PlatformRule {rulePlatform, ruleBody}
+    return $ PlatformRule {rulePlatformPattern, ruleBody}
 
 interpretAllocator :: E.Ens -> App Allocator
 interpretAllocator ens = do
-  allocatorEns <- liftEither $ E.access' keyAllocator (E.String $ showAllocator defaultAllocator) ens
+  allocatorEns <- liftEither $ E.access' keyAllocator (E.String $ Allocator.toText defaultAllocator) ens
   (m, allocatorText) <- liftEither $ E.toString allocatorEns
-  case allocatorText of
-    "mimalloc" ->
-      return Mimalloc
-    "system" ->
-      return System
-    _ ->
+  case Allocator.fromText allocatorText of
+    Just allocator ->
+      return allocator
+    Nothing ->
       raiseError m $ "Unknown allocator: " <> allocatorText
 
 interpretTargetConfig :: E.Ens -> App TargetConfig
@@ -218,11 +218,10 @@ interpretDependencyDict (m, dep) = do
   items <- forM dep $ \(k, ens) -> do
     k' <- interpretModuleAlias m k
     (_, urlEnsSeries) <- liftEither $ E.access keyMirror ens >>= E.toList
-    urlList <- liftEither $ mapM (E.toString >=> return . snd) $ SE.extract urlEnsSeries
-    (_, digest) <- liftEither $ E.access keyDigest ens >>= E.toString
+    mirrorList <- mapM interpretModuleURL $ SE.extract urlEnsSeries
+    (mDigest, digest) <- liftEither $ E.access keyDigest ens >>= E.toString
     (_, enablePreset) <- liftEither $ E.access' keyEnablePreset (E.Bool False) ens >>= E.toBool
-    let mirrorList = map ModuleURL urlList
-    let digest' = ModuleDigest digest
+    digest' <- either (raiseError mDigest) return $ fromText digest
     return
       ( k',
         Dependency
@@ -234,6 +233,11 @@ interpretDependencyDict (m, dep) = do
   let itemList = SE.extract items
   ensureNoDependencyAliasCollision m itemList
   return $ Map.fromList itemList
+
+interpretModuleURL :: E.Ens -> App MU.ModuleURL
+interpretModuleURL ens = do
+  (m, urlText) <- liftEither $ E.toString ens
+  either (raiseError m) return $ MU.fromText urlText
 
 interpretModuleAlias :: H.Hint -> T.Text -> App ModuleAlias
 interpretModuleAlias m rawAlias = do
@@ -322,8 +326,8 @@ containsOutput path output =
 
 interpretAntecedent :: E.Ens -> App ModuleDigest
 interpretAntecedent ens = do
-  (_, digestText) <- liftEither $ E.toString ens
-  return $ ModuleDigest digestText
+  (m, digestText) <- liftEither $ E.toString ens
+  either (raiseError m) return $ fromText digestText
 
 interpretDirPath :: E.Ens -> App (Path Rel Dir)
 interpretDirPath ens = do

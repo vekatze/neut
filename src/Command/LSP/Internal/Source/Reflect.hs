@@ -42,7 +42,7 @@ getModule :: Handle -> Path Abs File -> App Module
 getModule h srcPath = do
   let srcDir = parent srcPath
   moduleFilePath <- Module.findModuleFile srcDir
-  let MainModule mainModule = Env.getMainModule (envHandle h)
+  let mainModule = extractModule $ Env.getMainModule (envHandle h)
   if moduleLocation mainModule == moduleFilePath
     then return mainModule
     else Module.fromFilePath moduleFilePath

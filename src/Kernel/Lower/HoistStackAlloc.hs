@@ -21,14 +21,12 @@ type ConflictGraph =
   IntMap.IntMap IntSet.IntSet
 
 data HoistableSlot = HoistableSlot
-  { hoistableByteSize :: Integer,
-    hoistableIndexType :: LT.LowType
+  { hoistableByteSize :: Integer
   }
 
 data PhysicalSlot = PhysicalSlot
   { physicalSlotID :: LC.StackSlotID,
     physicalByteSize :: Integer,
-    physicalIndexType :: LT.LowType,
     physicalMembers :: IntSet.IntSet
   }
 
@@ -60,8 +58,7 @@ collectHoistableSlotMap dataSize lowComp =
               IntMap.insert
                 (LC.stackSlotID stackAllocInfo)
                 ( HoistableSlot
-                    { hoistableByteSize = byteSize,
-                      hoistableIndexType = LC.stackIndexType stackAllocInfo
+                    { hoistableByteSize = byteSize
                     }
                 )
                 (collectHoistableSlotMap dataSize cont)
@@ -69,9 +66,9 @@ collectHoistableSlotMap dataSize lowComp =
               collectHoistableSlotMap dataSize cont
         _ ->
           collectHoistableSlotMap dataSize cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectHoistableSlotMap dataSize cont
-    LC.Switch _ _ defaultBranch ces _ cont -> do
+    LC.Switch _ defaultBranch ces _ cont -> do
       let branchMap = IntMap.unions $ map (collectHoistableSlotMap dataSize) (defaultBranch : map snd ces)
       branchMap <> collectHoistableSlotMap dataSize cont
     LC.TailCall {} ->
@@ -98,11 +95,11 @@ analyzeConflicts slotMap active lowComp =
       (Just active, IntMap.empty)
     LC.Let _ _ cont ->
       analyzeConflicts slotMap active cont
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (active', graph1) = stepConflict slotMap active op
       let (outActive, graph2) = analyzeConflicts slotMap active' cont
       (outActive, mergeConflictGraph graph1 graph2)
-    LC.Switch _ _ defaultBranch ces _ cont -> do
+    LC.Switch _ defaultBranch ces _ cont -> do
       let branches = defaultBranch : map snd ces
       let branchResults = map (analyzeConflicts slotMap active) branches
       let branchGraph = foldl' mergeConflictGraph IntMap.empty (map snd branchResults)
@@ -180,7 +177,6 @@ assignPhysicalSlot conflictGraph (physicalSlots, slotAssignment) (stackSlotID, h
             PhysicalSlot
               { physicalSlotID = stackSlotID,
                 physicalByteSize = hoistableByteSize hoistableSlot,
-                physicalIndexType = hoistableIndexType hoistableSlot,
                 physicalMembers = IntSet.singleton stackSlotID
               }
       (physicalSlot : physicalSlots, IntMap.insert stackSlotID stackSlotID slotAssignment)
@@ -225,23 +221,23 @@ rewriteComp slotAssignment physicalSlotIdentMap lowComp =
               LC.Let x (LC.Bitcast (LC.VarLocal physicalSlotIdent) LT.Pointer LT.Pointer) cont'
         _ ->
           LC.Let x op cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let cont' = rewriteComp slotAssignment physicalSlotIdentMap cont
       case op of
         LC.StackLifetimeStart stackSlotID
           | Just physicalSlotID' <- IntMap.lookup stackSlotID slotAssignment ->
-              LC.Cont (LC.StackLifetimeStart physicalSlotID') cont'
+              LC.Perform (LC.StackLifetimeStart physicalSlotID') cont'
         LC.StackLifetimeEnd stackSlotID
           | Just physicalSlotID' <- IntMap.lookup stackSlotID slotAssignment ->
-              LC.Cont (LC.StackLifetimeEnd physicalSlotID') cont'
+              LC.Perform (LC.StackLifetimeEnd physicalSlotID') cont'
         _ ->
-          LC.Cont op cont'
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
+          LC.Perform op cont'
+    LC.Switch d defaultBranch ces phiTargets cont -> do
       let defaultBranch' = rewriteComp slotAssignment physicalSlotIdentMap defaultBranch
       let (cs, es) = unzip ces
       let es' = map (rewriteComp slotAssignment physicalSlotIdentMap) es
       let cont' = rewriteComp slotAssignment physicalSlotIdentMap cont
-      LC.Switch d t defaultBranch' (zip cs es') phiTargets cont'
+      LC.Switch d defaultBranch' (zip cs es') phiTargets cont'
     LC.TailCall {} ->
       lowComp
     LC.Unreachable ->
@@ -260,7 +256,6 @@ prependPhysicalSlot physicalSlotIdentMap physicalSlot =
       LC.StackAllocInfo
         { stackSlotID = physicalSlotID physicalSlot,
           stackElemType = LT.PrimNum $ PT.Int IntSize8,
-          stackIndexType = physicalIndexType physicalSlot,
           stackSize = Left $ physicalByteSize physicalSlot
         }
   where

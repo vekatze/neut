@@ -29,5 +29,6 @@ data Magic lt ty a
   deriving (Show, Eq, Functor, Foldable, Traversable)
 
 newtype WeakMagic lt ty a = WeakMagic (Magic lt ty a)
+  deriving (Functor, Foldable, Traversable)
 
 deriveBinary [''Magic]

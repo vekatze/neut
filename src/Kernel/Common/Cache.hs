@@ -1,6 +1,6 @@
 module Kernel.Common.Cache
-  ( Cache (..),
-    LowCache (..),
+  ( DefinitionCache (..),
+    LowDefinitionCache (..),
     CompletionCache (..),
     LocationCache (..),
     compress,
@@ -25,23 +25,25 @@ import Language.Term.Compress qualified as TM
 import Language.Term.Extend qualified as TM
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Term qualified as Term
-import Language.Term.Trace qualified as Trace
+import Language.Term.Trace qualified as TermTrace
 import Logger.Log
 
-data Cache = Cache
+data DefinitionCache = DefinitionCache
   { stmtList :: [Stmt.Stmt],
+    instanceStmtList :: [Stmt.Stmt],
     knownTraceSiteIDs :: Maybe [IntSet.IntSet],
     remarkList :: [Log],
     topLevelReferences :: TopLevelReferences,
     countSnapshot :: Int
   }
 
-data LowCache = LowCache
+data LowDefinitionCache = LowDefinitionCache
   { stmtList' :: [Stmt.StrippedStmt],
+    instanceStmtList' :: [Stmt.StrippedStmt],
     remarkList' :: [Log],
     topLevelReferences' :: TopLevelReferences,
     countSnapshot' :: Int,
-    termTraceSnapshot' :: Trace.Snapshot
+    termTraceSnapshot' :: TermTrace.Snapshot
   }
 
 data CompletionCache = CompletionCache
@@ -54,27 +56,32 @@ newtype LocationCache = LocationCache
   { locationTree :: LT.LocationTree
   }
 
-compress :: Trace.Handle -> Cache -> IO LowCache
+compress :: TermTrace.Handle -> DefinitionCache -> IO LowDefinitionCache
 compress traceHandle cache = do
-  let (results, traceIDs) = runState (mapM compressStmt $ stmtList cache) IntSet.empty
+  let compression = (,) <$> mapM compressStmt (stmtList cache) <*> mapM compressStmt (instanceStmtList cache)
+  let ((results, instanceResults), traceIDs) = runState compression IntSet.empty
   let (stmtList', siteGroups) = unzip results
-  termTraceSnapshot' <- Trace.snapshot traceHandle traceIDs siteGroups
+  let (instanceStmtList', instanceSiteGroups) = unzip instanceResults
+  termTraceSnapshot' <- TermTrace.snapshot traceHandle traceIDs (siteGroups ++ instanceSiteGroups)
   return
-    LowCache
+    LowDefinitionCache
       { stmtList',
+        instanceStmtList',
         remarkList' = remarkList cache,
         topLevelReferences' = topLevelReferences cache,
         countSnapshot' = countSnapshot cache,
         termTraceSnapshot'
       }
 
-extend :: Trace.Handle -> LowCache -> IO Cache
+extend :: TermTrace.Handle -> LowDefinitionCache -> IO DefinitionCache
 extend traceHandle cache = do
-  (remapping, siteGroups) <- Trace.restore traceHandle $ termTraceSnapshot' cache
+  (remapping, siteGroups) <- TermTrace.restore traceHandle $ termTraceSnapshot' cache
   let stmtList = map (extendStmt remapping) (stmtList' cache)
+  let instanceStmtList = map (extendStmt remapping) (instanceStmtList' cache)
   return
-    Cache
+    DefinitionCache
       { stmtList,
+        instanceStmtList,
         knownTraceSiteIDs = Just siteGroups,
         remarkList = remarkList' cache,
         topLevelReferences = topLevelReferences' cache,
@@ -84,7 +91,7 @@ extend traceHandle cache = do
 compressStmt :: Stmt.Stmt -> State IntSet.IntSet (Stmt.StrippedStmt, IntSet.IntSet)
 compressStmt stmt = do
   case stmt of
-    Stmt.StmtDefine isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.compressStmtKindTerm stmtKind
       let impParams' = map TM.compressBinder impParams
       defaultParams' <- mapM compressDefaultParam defaultParams
@@ -96,7 +103,7 @@ compressStmt stmt = do
               else TM.compressCollect e
       let (e', bodySiteIDs) = runState bodyCompression IntSet.empty
       modify' $ IntSet.union bodySiteIDs
-      return (Stmt.StmtDefine isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
+      return (Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.compressStmtKindType stmtKind
       let impParams' = map TM.compressBinder impParams
@@ -114,8 +121,8 @@ compressStmt stmt = do
     Stmt.StmtTrope m name tropeEntryList -> do
       tropeEntryList' <- mapM compressTropeEntry tropeEntryList
       return (Stmt.StmtTrope m name tropeEntryList', IntSet.empty)
-    Stmt.StmtVariadic kind m name -> do
-      return (Stmt.StmtVariadic kind m name, IntSet.empty)
+    Stmt.StmtRule kind m name -> do
+      return (Stmt.StmtRule kind m name, IntSet.empty)
     Stmt.StmtForeign foreignList ->
       return (Stmt.StmtForeign foreignList, IntSet.empty)
     Stmt.StmtExpose exportList ->
@@ -130,17 +137,17 @@ compressDefaultParam (binder, value) = do
   value' <- TM.compressCollect value
   return (TM.compressBinder binder, value')
 
-extendStmt :: Trace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
+extendStmt :: TermTrace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
 extendStmt remapping stmt =
   case stmt of
-    Stmt.StmtDefine isConstLike isDestPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.extendStmtKindTerm stmtKind
       let impParams' = map TM.extendBinder impParams
       let defaultParams' = map (bimap TM.extendBinder (TM.extend remapping)) defaultParams
       let expParams' = map TM.extendBinder expParams
       let codType' = TM.extendType codType
       let e' = TM.extend remapping e
-      Stmt.StmtDefine isConstLike isDestPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
+      Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.extendStmtKindType stmtKind
       let impParams' = map TM.extendBinder impParams
@@ -157,8 +164,8 @@ extendStmt remapping stmt =
       Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
     Stmt.StmtTrope m name tropeEntryList -> do
       Stmt.StmtTrope m name $ map (extendTropeEntry remapping) tropeEntryList
-    Stmt.StmtVariadic kind m name -> do
-      Stmt.StmtVariadic kind m name
+    Stmt.StmtRule kind m name -> do
+      Stmt.StmtRule kind m name
     Stmt.StmtForeign foreignList ->
       Stmt.StmtForeign foreignList
     Stmt.StmtExpose exportList ->
@@ -181,7 +188,7 @@ compressTropeEntry tropeEntry = do
       }
 
 extendTropeEntry ::
-  Trace.Remapping ->
+  TermTrace.Remapping ->
   Stmt.TropeEntryF (Cofree Term.TypeF ()) (Cofree Term.TermF ()) ->
   Stmt.TropeEntryF Term.Type Term.Term
 extendTropeEntry remapping tropeEntry =
@@ -193,4 +200,4 @@ extendTropeEntry remapping tropeEntry =
       Stmt.tropeEntryBody = TM.extend remapping $ Stmt.tropeEntryBody tropeEntry
     }
 
-deriveBinary [''LowCache, ''CompletionCache, ''LocationCache]
+deriveBinary [''LowDefinitionCache, ''CompletionCache, ''LocationCache]

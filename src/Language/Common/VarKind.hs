@@ -3,13 +3,12 @@ module Language.Common.VarKind
     CopyKind (..),
     TypeAttr (..),
     normal,
-    exponential,
-    defined,
-    isExp,
+    markedCopy,
+    unmarkedCopy,
+    isMarkedCopy,
     canCopy,
     withSource,
     withAttr,
-    hasAttr,
     attrList,
     attrClosure,
     reifyAttr,
@@ -28,8 +27,8 @@ data TypeAttr
 
 data CopyKind
   = NoCopy
-  | DeclaredCopy
-  | DefinedCopy
+  | MarkedCopy
+  | UnmarkedCopy
   deriving (Eq, Ord, Show)
 
 data VarKind = VarKind
@@ -43,17 +42,17 @@ normal :: VarKind
 normal =
   VarKind {copyKind = NoCopy, isSource = False, typeAttrs = S.empty}
 
-exponential :: VarKind
-exponential =
-  VarKind {copyKind = DeclaredCopy, isSource = False, typeAttrs = S.empty}
+markedCopy :: VarKind
+markedCopy =
+  VarKind {copyKind = MarkedCopy, isSource = False, typeAttrs = S.empty}
 
-defined :: VarKind
-defined =
-  VarKind {copyKind = DefinedCopy, isSource = False, typeAttrs = S.empty}
+unmarkedCopy :: VarKind
+unmarkedCopy =
+  VarKind {copyKind = UnmarkedCopy, isSource = False, typeAttrs = S.empty}
 
-isExp :: VarKind -> Bool
-isExp k =
-  copyKind k == DeclaredCopy
+isMarkedCopy :: VarKind -> Bool
+isMarkedCopy k =
+  copyKind k == MarkedCopy
 
 canCopy :: VarKind -> Bool
 canCopy k =
@@ -66,10 +65,6 @@ withSource k =
 withAttr :: TypeAttr -> VarKind -> VarKind
 withAttr attr k =
   k {typeAttrs = S.insert attr (typeAttrs k)}
-
-hasAttr :: TypeAttr -> VarKind -> Bool
-hasAttr attr k =
-  S.member attr (typeAttrs k)
 
 attrList :: VarKind -> [TypeAttr]
 attrList k =

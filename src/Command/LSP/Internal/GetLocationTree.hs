@@ -13,7 +13,7 @@ import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.LocationTree qualified as LT
 import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Source
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 
 newtype Handle = Handle
   { pathHandle :: Path.Handle
@@ -28,5 +28,5 @@ getLocationTree ::
   Source ->
   App LT.LocationTree
 getLocationTree h src = do
-  cache <- Cache.loadLocationCache (pathHandle h) Peripheral src >>= liftMaybe
+  cache <- Cache.loadLocationCache (pathHandle h) WholeModule src >>= liftMaybe
   return $ Cache.locationTree cache

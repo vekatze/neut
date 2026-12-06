@@ -123,34 +123,8 @@ collectTraceID (TraceID rawID) = do
   when (rawID /= 0) $ modify' $ IntSet.insert rawID
 
 compressType :: TM.Type -> Cofree TM.TypeF ()
-compressType ty =
-  case ty of
-    _ :< TM.Tau ->
-      () :< TM.Tau
-    _ :< TM.TVar x ->
-      () :< TM.TVar x
-    _ :< TM.TVarGlobal attr g ->
-      () :< TM.TVarGlobal attr g
-    _ :< TM.TyApp t args ->
-      () :< TM.TyApp (compressType t) (map compressType args)
-    _ :< TM.Pi piKind impParams expParams defaultParams cod ->
-      () :< TM.Pi piKind (map compressBinder impParams) (map compressBinder expParams) (map compressBinder defaultParams) (compressType cod)
-    _ :< TM.Data attr name es ->
-      () :< TM.Data attr name (map compressType es)
-    _ :< TM.Box t ->
-      () :< TM.Box (compressType t)
-    _ :< TM.BoxNoema t ->
-      () :< TM.BoxNoema (compressType t)
-    _ :< TM.Embed t ->
-      () :< TM.Embed (compressType t)
-    _ :< TM.Code t ->
-      () :< TM.Code (compressType t)
-    _ :< TM.PrimType pt ->
-      () :< TM.PrimType pt
-    _ :< TM.Void ->
-      () :< TM.Void
-    _ :< TM.Resource dd resourceID ->
-      () :< TM.Resource dd resourceID
+compressType (_ :< ty) =
+  () :< fmap compressType ty
 
 compressBinder :: BinderF TM.Type -> BinderF (Cofree TM.TypeF ())
 compressBinder (m, k, x, t) =
@@ -208,16 +182,16 @@ compressStmtKindTerm stmtKind =
       DefineMeta
     Main t ->
       Main (compressType t)
-    DataIntro name dataParams consImpParams consParams disc ->
-      DataIntro name (map compressBinder dataParams) (map compressBinder consImpParams) (map compressBinder consParams) disc
+    DataIntro keys ->
+      DataIntro keys
 
 compressStmtKindType :: StmtKindType TM.Type -> StmtKindType (Cofree TM.TypeF ())
 compressStmtKindType stmtKind =
   case stmtKind of
     Alias ->
       Alias
-    Data name params consInfoList isNominal ->
-      Data name (map compressBinder params) (map (second compressConsInfo) consInfoList) isNominal
+    Data name params consInfoList ->
+      Data name (map compressBinder params) (map (second compressConsInfo) consInfoList)
 
 compressConsInfo ::
   DI.ConsInfo (BinderF TM.Type) ->

@@ -18,13 +18,13 @@ eqTypeWithEnv env (_ :< type1) (_ :< type2) =
   case (type1, type2) of
     (TM.Tau, TM.Tau) ->
       True
-    (TM.TVar x1, TM.TVar x2) ->
+    (TM.TyVar x1, TM.TyVar x2) ->
       case Map.lookup x1 env of
         Just x2' ->
           x2 == x2'
         Nothing ->
           x1 == x2
-    (TM.TVarGlobal _ dd1, TM.TVarGlobal _ dd2) ->
+    (TM.TyVarGlobal _ dd1, TM.TyVarGlobal _ dd2) ->
       dd1 == dd2
     (TM.TyApp t1 args1, TM.TyApp t2 args2) ->
       eqTypeWithEnv env t1 t2

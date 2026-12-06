@@ -10,8 +10,8 @@ import Binary.Derive (deriveBinary)
 import Data.Maybe (catMaybes)
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.GlobalLocator qualified as GL
-import Language.Common.LocalLocator qualified as LL
 import Language.RawTerm.RawStmt
 import Logger.Hint
 import SyntaxTree.Series qualified as SE
@@ -27,7 +27,7 @@ data SummaryEntry
   = SummaryEntry (Maybe T.Text) T.Text
 
 fromRawImport :: RawImport -> RawImportSummary
-fromRawImport (RawImport _ _ itemSeries loc) =
+fromRawImport (RawImport _ itemSeries loc) =
   (catMaybes $ SE.extract $ fmap fromRawImportItem itemSeries, loc)
 
 fromRawImportItem :: RawImportItem -> Maybe RawImportSummaryItem
@@ -47,8 +47,8 @@ fromRawImportEntry entry =
   case entry of
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
       SummaryEntry Nothing (BN.reify importAlias)
-    RawImportName _ ll asClauseOrNone -> do
-      let name = LL.reify ll
+    RawImportName _ bp asClauseOrNone -> do
+      let name = BP.reify bp
       SummaryEntry (Just name) $
         maybe name (\(RawAsClause _ _ _ importAlias) -> BN.reify importAlias) asClauseOrNone
 

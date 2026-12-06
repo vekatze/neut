@@ -10,7 +10,7 @@ import UnliftIO.Async
 type Handle =
   Maybe InnerHandle
 
-data InnerHandle = Handle
+data InnerHandle = InnerHandle
   { consoleHandle :: Console.Handle,
     loggerHandle :: Logger.Handle,
     progressBarRef :: IORef ProgressBar,

@@ -34,7 +34,6 @@ data Item
 
 data Switch = Switch
   { switchValue :: LC.Value,
-    switchType :: LT.LowType,
     switchDefault :: Segment,
     switchCases :: [(Integer, Segment)],
     switchPhiTargets :: IORef [(Ident, LT.LowType)]
@@ -43,7 +42,7 @@ data Switch = Switch
 data Terminal
   = TerminalReturn LC.Value
   | TerminalReturnVoid
-  | TerminalTailCall Bool LT.LowType LC.Value [(LT.LowType, LC.Value)]
+  | TerminalTailCall Bool LC.Value [LC.Value]
   | TerminalUnreachable
   | TerminalPhi (IORef [LC.Value])
 
@@ -100,14 +99,14 @@ collectItems pos acc lowComp =
           collectItems (pos + 1) ((pos, AllocItem x op (fromInteger knownSize) stateRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainLet x op) : acc) cont
-    LC.Cont op cont ->
+    LC.Perform op cont ->
       case op of
         LC.Free (LC.VarLocal ptr) (Just size) _ -> do
           droppedRef <- newIORef False
           collectItems (pos + 1) ((pos, FreeItem ptr size op droppedRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainCont op) : acc) cont
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces phiTargets cont -> do
       defaultSegment <- toSegment defaultBranch
       caseSegments <- forM ces $ \(c, e) -> do
         e' <- toSegment e
@@ -116,14 +115,13 @@ collectItems pos acc lowComp =
       let switch =
             Switch
               { switchValue = d,
-                switchType = t,
                 switchDefault = defaultSegment,
                 switchCases = caseSegments,
                 switchPhiTargets = phiTargetsRef
               }
       collectItems (pos + 1) ((pos, SwitchItem switch) : acc) cont
-    LC.TailCall mustTail t f args ->
-      return (reverse acc, TerminalTailCall mustTail t f args)
+    LC.TailCall mustTail f args ->
+      return (reverse acc, TerminalTailCall mustTail f args)
     LC.Unreachable ->
       return (reverse acc, TerminalUnreachable)
     LC.Phi values -> do
@@ -137,15 +135,15 @@ fromSegment segment = do
       return $ LC.Return v
     TerminalReturnVoid ->
       return LC.ReturnVoid
-    TerminalTailCall mustTail t f args ->
-      return $ LC.TailCall mustTail t f args
+    TerminalTailCall mustTail f args ->
+      return $ LC.TailCall mustTail f args
     TerminalUnreachable ->
       return LC.Unreachable
     TerminalPhi valuesRef ->
       LC.Phi <$> readIORef valuesRef
   body <- foldM prependItem terminal (reverse (IntMap.elems (segmentItems segment)))
   frees <- readIORef (sunkFrees segment)
-  return $ foldr LC.Cont body frees
+  return $ foldr LC.Perform body frees
 
 prependItem :: LC.Comp -> Item -> IO LC.Comp
 prependItem cont item =
@@ -153,7 +151,7 @@ prependItem cont item =
     PlainLet x op ->
       return $ LC.Let x op cont
     PlainCont op ->
-      return $ LC.Cont op cont
+      return $ LC.Perform op cont
     AllocItem x op _ stateRef -> do
       state <- readIORef stateRef
       case state of
@@ -167,14 +165,14 @@ prependItem cont item =
       dropped <- readIORef droppedRef
       if dropped
         then return cont
-        else return $ LC.Cont op cont
+        else return $ LC.Perform op cont
     SwitchItem switch -> do
       defaultBranch <- fromSegment (switchDefault switch)
       ces <- forM (switchCases switch) $ \(c, e) -> do
         e' <- fromSegment e
         return (c, e')
       phiTargets <- readIORef (switchPhiTargets switch)
-      return $ LC.Switch (switchValue switch) (switchType switch) defaultBranch ces phiTargets cont
+      return $ LC.Switch (switchValue switch) defaultBranch ces phiTargets cont
 
 process :: MatchMode -> Leftover -> GensymHandle.Handle -> Segment -> IO ()
 process matchMode leftover gensymHandle segment =

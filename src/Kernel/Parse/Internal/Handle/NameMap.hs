@@ -25,30 +25,32 @@ import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
-import Kernel.Common.GlobalName (getIsConstLike)
-import Kernel.Common.GlobalName qualified as GN
-import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
-import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.TopNameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseName qualified as BN
+import Language.Common.Binder (getBinderIdent, getBinderKind)
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.GlobalName (getIsConstLike)
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
 import Language.Common.NominalTag
+import Language.Common.NominalTag qualified as NT
 import Language.Common.PrimOp.FromText qualified as PrimOp
 import Language.Common.PrimType.FromText qualified as PT
 import Language.Common.StmtKind qualified as SK
 import Language.Common.StrictGlobalLocator qualified as SGL
+import Language.Common.VarKind qualified as VK
+import Language.RawTerm.RawBinder (getRawBinderKind, getRawBinderName)
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
 import Language.Term.Stmt
@@ -60,9 +62,7 @@ import SyntaxTree.Series qualified as SE
 import Prelude hiding (lookup)
 
 data Handle = Handle
-  { envHandle :: Env.Handle,
-    modulePathMap :: ModulePath.ModulePathMap,
-    platformHandle :: Platform.Handle,
+  { modulePathMap :: ModulePath.ModulePathMap,
     tagHandle :: Tag.Handle,
     unusedHandle :: Unused.Handle,
     topLevelReferenceLog :: UnusedTopLevelName.ReferenceLog,
@@ -104,13 +104,13 @@ registerGeist h tag RT.RawGeist {..} = do
   let defaultParams' = map fst $ SE.extract $ fst defaultParams
   let arity = Arity.fromInt $ length impParams' + length defaultParams' + length expParams'
   let name' = fst name
-  ensureGeistFreshness h loc name'
-  ensureDefFreshness h loc name' (Just tag) isConstLike
-  liftIO $ insertToGeistMap h name' loc isConstLike
-  liftIO $ insertToNameMap h name' loc (Just tag) $ do
+  ensureGeistFreshness h hint name'
+  ensureDefFreshness h hint name' (Just tag) isConstLike
+  liftIO $ insertToGeistMap h name' hint isConstLike
+  liftIO $ insertToNameMap h name' hint (Just tag) $ do
     if isTermTag tag
-      then tagToGlobalName tag arity isConstLike isDestPassing
-      else GN.TopLevelFuncType arity isConstLike False
+      then tagToGlobalName tag arity isConstLike isDestinationPassing
+      else GN.TopLevelFuncType arity isConstLike
 
 lookup ::
   Handle ->
@@ -163,9 +163,9 @@ ensureDefFreshness h m name mTag isConstLike = do
           "`"
             <> name'
             <> "` is declared as `"
-            <> nominalTagToText nominalTag
+            <> NT.toText nominalTag
             <> "`, but defined as `"
-            <> nominalTagToText actualTag
+            <> NT.toText actualTag
             <> "`"
       case (isConstLike', isConstLike) of
         (True, False) -> do
@@ -175,7 +175,7 @@ ensureDefFreshness h m name mTag isConstLike = do
         _ -> do
           liftIO $ removeFromGeistMap h name
           liftIO $ removeFromDefNameMap h name
-          liftIO $ Tag.insertGlobalVar (tagHandle h) mGeist name isConstLike m
+          liftIO $ Tag.insertGlobalVar (tagHandle h) mGeist name m
     (Nothing, Just _) -> do
       let name' = renderDD (modulePathMap h) name
       raiseError m $ "`" <> name' <> "` is already defined"
@@ -236,17 +236,17 @@ getGlobalNames stmtList = do
 _getGlobalNames :: PostRawStmt -> [NameEntry]
 _getGlobalNames stmt = do
   case stmt of
-    PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist}) ->
+    PostRawStmtDefineTerm stmtKind (RT.RawDef {geist}) ->
       getGlobalNamesFromDefTerm stmtKind geist
-    PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist}) ->
+    PostRawStmtDefineType stmtKind (RT.RawTypeDef {typeGeist}) ->
       getGlobalNamesFromDefType stmtKind typeGeist
-    PostRawStmtVariadic kind m name -> do
+    PostRawStmtRule kind m name -> do
       [(name, (m, Nothing, GN.Rule kind))]
     PostRawStmtNominal {} -> do
       []
-    PostRawStmtDefineResource _ m isActual (name, _) _ _ _ _ -> do
-      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True False))]
-    PostRawStmtTrope _ m (name, _) _ _ -> do
+    PostRawStmtDefineResource m isActual name _ _ _ -> do
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
+    PostRawStmtTrope m name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
       []
@@ -256,7 +256,7 @@ _getGlobalNames stmt = do
       (name, (m, Nothing, GN.Namespace)) : concatMap _getGlobalNames children
 
 getGlobalNamesFromDefTerm ::
-  RawStmtKindTerm DD.DefiniteDescription ->
+  RawStmtKindTerm ->
   RT.RawGeist DD.DefiniteDescription ->
   [NameEntry]
 getGlobalNamesFromDefTerm stmtKind geist = do
@@ -265,12 +265,12 @@ getGlobalNamesFromDefTerm stmtKind geist = do
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
-  let isDestPassing = RT.isDestPassing geist
-  let m = RT.loc geist
+  let isDestinationPassing = RT.isDestinationPassing geist
+  let m = RT.hint geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   case SK.toNominalTag stmtKind of
     Just tag -> do
-      let gn = tagToGlobalName tag arity isConstLike isDestPassing
+      let gn = tagToGlobalName tag arity isConstLike isDestinationPassing
       [(name, (m, Just tag, gn))]
     Nothing ->
       []
@@ -285,15 +285,15 @@ getGlobalNamesFromDefType stmtKind geist = do
   let defaultParams = map fst $ SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
   let isConstLike = RT.isConstLike geist
-  let m = RT.loc geist
+  let m = RT.hint geist
   let arity = Arity.fromInt $ length impParams + length defaultParams + length expParams
   let mTag = stmtKindTypeToNominalTag stmtKind
   case stmtKind of
     SK.Alias ->
-      [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
-    SK.Data dataName dataParams consInfoList _ -> do
+      [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
+    SK.Data dataName dataParams consInfoList -> do
       let dataArity = Arity.fromInt $ length dataParams
-      let consNameArrowList = map (toConsNameArrow (\(_, _, x, _, _, _) -> x) dataArity) consInfoList
+      let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataArity) consInfoList
       (dataName, (m, mTag, GN.Data dataArity (map stripTag consNameArrowList) isConstLike)) : consNameArrowList
 
 getGlobalNames' :: [Stmt] -> [NameEntry]
@@ -303,12 +303,12 @@ getGlobalNames' stmtList = do
 _getGlobalNames' :: Stmt -> [NameEntry]
 _getGlobalNames' stmt = do
   case stmt of
-    StmtDefine isConstLike isDestPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
       case SK.toNominalTag stmtKind of
         Just tag -> do
-          let gn = tagToGlobalName tag arity isConstLike isDestPassing
+          let gn = tagToGlobalName tag arity isConstLike isDestinationPassing
           [(name, (m, Just tag, gn))]
         Nothing ->
           []
@@ -318,17 +318,17 @@ _getGlobalNames' stmt = do
       let mTag = stmtKindTypeToNominalTag stmtKind
       case stmtKind of
         SK.Alias ->
-          [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike False))]
-        SK.Data dataName dataParams consInfoList _ -> do
+          [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
+        SK.Data dataName dataParams consInfoList -> do
           let dataArity = Arity.fromInt $ length dataParams
-          let consNameArrowList = map (toConsNameArrow (\(_, _, x, _) -> Ident.toText x) dataArity) consInfoList
+          let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
-    StmtDefineResource (SavedHint m) _ name _ _ _ _ _ -> do
-      [(name, (m, Nothing, GN.TopLevelFuncType Arity.arityS4 True False))]
+    StmtDefineResource (SavedHint m) isActual name _ _ _ _ _ -> do
+      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
-    StmtVariadic kind (SavedHint m) name -> do
+    StmtRule kind (SavedHint m) name -> do
       [(name, (m, Nothing, GN.Rule kind))]
     StmtForeign {} ->
       []
@@ -339,34 +339,34 @@ _getGlobalNames' stmt = do
 
 toConsNameArrow ::
   (a -> T.Text) ->
+  (a -> VK.VarKind) ->
   Arity.Arity ->
   DI.StmtConsInfo a ->
   NameEntry
-toConsNameArrow nameOf dataArity (SavedHint m, consInfo) = do
-  let consImpParamNames = map nameOf $ DI.consImpParams consInfo
-  let consArity = Arity.fromInt $ length $ DI.consParams consInfo
+toConsNameArrow getName getKind dataArity (SavedHint m, consInfo) = do
+  let consImpParamNames = map getName $ DI.consImpParams consInfo
+  let consSourceFlags = map (VK.isSource . getKind) $ DI.consParams consInfo
   let consDD = DI.consName consInfo
   let discriminant = DI.discriminant consInfo
   let isConstLikeCons = DI.isConstLike consInfo
-  let sourceFlags = map DI.isFieldMixed $ DI.consParamHints consInfo
-  let consGlobalName = GN.DataIntro dataArity consImpParamNames consArity discriminant isConstLikeCons sourceFlags
+  let consGlobalName = GN.DataIntro dataArity consImpParamNames consSourceFlags discriminant isConstLikeCons
   (consDD, (m, Nothing, consGlobalName))
 
 geistToRemark :: DD.DefiniteDescription -> (Hint, a) -> Log
 geistToRemark dd (m, _) =
   newLog m Error $ "This nominal definition of `" <> DD.localLocator dd <> "` lacks a real definition"
 
-stripTag :: NameEntry -> (DD.DefiniteDescription, (Hint, GN.GlobalName))
-stripTag (dd, (m, _tag, gn)) =
-  (dd, (m, gn))
+stripTag :: NameEntry -> (DD.DefiniteDescription, GN.GlobalName)
+stripTag (dd, (_, _, gn)) =
+  (dd, gn)
 
-tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestPassing -> GN.GlobalName
-tagToGlobalName tag arity isConstLike isDestPassing =
+tagToGlobalName :: NominalTag -> Arity.Arity -> IsConstLike -> IsDestinationPassing -> GN.GlobalName
+tagToGlobalName tag arity isConstLike isDestinationPassing =
   case tag of
     DefineMeta ->
       GN.TopLevelMetaTerm arity
     _ ->
-      GN.TopLevelFuncTerm arity isConstLike isDestPassing
+      GN.TopLevelFuncTerm arity isConstLike isDestinationPassing
 
 resourceTag :: IsActual -> NominalTag
 resourceTag isActual =
@@ -374,7 +374,7 @@ resourceTag isActual =
     then ResourceActual
     else Resource
 
-stmtKindTypeToNominalTag :: SK.BaseStmtKindType binder -> Maybe NominalTag
+stmtKindTypeToNominalTag :: SK.StmtKindTypeF binder -> Maybe NominalTag
 stmtKindTypeToNominalTag stmtKind =
   case stmtKind of
     SK.Alias ->

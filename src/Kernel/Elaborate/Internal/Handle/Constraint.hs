@@ -25,8 +25,8 @@ new = do
   return $ Handle {..}
 
 insert :: Handle -> WT.WeakType -> WT.WeakType -> IO ()
-insert h expected actual = do
-  modifyIORef' (constraintEnvRef h) $ (:) (C.Eq expected actual)
+insert h expected found = do
+  modifyIORef' (constraintEnvRef h) $ (:) (C.Eq expected found)
 
 get :: Handle -> IO [C.Constraint]
 get h = do

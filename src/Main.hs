@@ -27,6 +27,7 @@ import Control.Monad.IO.Class (MonadIO (liftIO))
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.ProcessContext (ProcessContext (..))
 import Logger.CreateHandle qualified as Logger
 import System.Exit (ExitCode (ExitFailure))
 import System.IO
@@ -38,22 +39,22 @@ main = do
   endOnTerminationSignals
   C.Command sharedConfig subcommand <- liftIO CommandParser.run
   let remarkConfig = Shared.remarkConfig sharedConfig
-  let shouldColorize = Remark.shouldColorize remarkConfig
-  consoleHandle <- Console.createHandle shouldColorize shouldColorize (Remark.reportMode remarkConfig)
+  consoleHandle <- Console.createHandle (Remark.shouldColorize remarkConfig) (Remark.reportMode remarkConfig)
   loggerHandle <- Logger.createHandle consoleHandle
   run loggerHandle $ do
     localArchiveMap <- maybe (return LocalArchive.empty) LocalArchive.load (Shared.localArchivesPath sharedConfig)
+    let processContext = ProcessContext {consoleHandle, loggerHandle, reuseHandle = Reuse.disabled, localArchiveMap}
     case subcommand of
       C.External cmd -> do
         case cmd of
           C.Create cfg -> do
             let saveModuleHandle = SaveModule.new loggerHandle
-            createHandle <- Create.new consoleHandle loggerHandle saveModuleHandle localArchiveMap
+            createHandle <- Create.new processContext saveModuleHandle
             Create.create createHandle cfg
           C.LSP -> do
             LSP.lsp consoleHandle loggerHandle localArchiveMap
-          C.ShowVersion cfg ->
-            liftIO $ Version.showVersion cfg
+          C.ShowVersion ->
+            liftIO Version.showVersion
       C.Internal cmd -> do
         let buildTargetName =
               case cmd of
@@ -65,7 +66,7 @@ main = do
                   Just $ DescribeConfig.targetName cfg
                 _ ->
                   Nothing
-        h <- Global.new consoleHandle loggerHandle localArchiveMap Reuse.disabled Nothing buildTargetName
+        h <- Global.new processContext Nothing buildTargetName
         case cmd of
           C.Build cfg -> do
             Build.build (Build.new h) cfg
@@ -73,7 +74,7 @@ main = do
             Check.check (Check.new h) cfg
           C.Describe cfg -> do
             Describe.describe (Describe.new h) cfg
-          C.Clean _ -> do
+          C.Clean -> do
             cleanHandle <- liftIO $ Clean.new h
             Clean.clean cleanHandle
           C.Archive cfg -> do

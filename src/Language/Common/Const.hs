@@ -14,13 +14,13 @@ doubleColon :: T.Text
 doubleColon =
   "::"
 
-holeVarPrefix :: T.Text
-holeVarPrefix =
+anonymousVarPrefix :: T.Text
+anonymousVarPrefix =
   "{}"
 
-isHoleName :: T.Text -> Bool
-isHoleName =
-  T.isPrefixOf holeVarPrefix
+isAnonymousName :: T.Text -> Bool
+isAnonymousName =
+  T.isPrefixOf anonymousVarPrefix
 
 expVarPrefix :: T.Text
 expVarPrefix =

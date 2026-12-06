@@ -7,9 +7,6 @@ module Language.RawTerm.RawTerm
     RawPiKind (..),
     DefInfo,
     FuncInfo,
-    TopDef,
-    TopGeist,
-    LetKind (..),
     RawMagic (..),
     MarkedArg,
     KeyValueArg (..),
@@ -17,7 +14,6 @@ module Language.RawTerm.RawTerm
     StaticItem (..),
     KeywordClause,
     EL,
-    MustIgnoreRelayedVars,
     Params,
     RawGeistF (..),
     RawGeist,
@@ -26,9 +22,8 @@ module Language.RawTerm.RawTerm
     getGeistKeys,
     RawDefF (..),
     RawDef,
-    RawNominalDef,
+    RawTropeEntryDef,
     RawTypeDef (..),
-    RawImpVar,
     VarArg,
     getDefName,
     emptyParams,
@@ -40,10 +35,8 @@ module Language.RawTerm.RawTerm
     pushCommentToKeywordClause,
     pushCommentToGeist,
     extractFromKeywordClause,
-    decodeLetKind,
     mapEL,
     mapKeywordClause,
-    letKindFromText,
     force,
   )
 where
@@ -51,23 +44,23 @@ where
 import Control.Comonad.Cofree
 import Data.Bifunctor
 import Data.Text qualified as T
-import Kernel.Common.GlobalName qualified as GN
 import Language.Common.Annotation qualified as Annot
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
-import Language.Common.BaseName qualified as BN
 import Language.Common.CallSite
 import Language.Common.CodeVariant (CodeVariant)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
+import Language.Common.GlobalName qualified as GN
 import Language.Common.HoleID
 import Language.Common.IsConstLike
-import Language.Common.IsDestPassing
+import Language.Common.IsDestinationPassing
+import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Noema qualified as N
 import Language.Common.Rune qualified as R
 import Language.Common.VarKind (VarKind)
-import Language.RawTerm.Key
+import Language.RawTerm.LetKind (LetKind)
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant (NecessityVariant)
 import Language.RawTerm.RawBinder
@@ -78,15 +71,12 @@ import Logger.LogLevel
 import SyntaxTree.C
 import SyntaxTree.Series qualified as SE
 
-type RawImpVar =
-  (Hint, RawIdent, C)
-
 type IntrospectClauseKey =
   (Hint, Maybe T.Text)
 
 data RawPiKind
   = PiNormal
-  | PiDestPass
+  | PiDestinationPassing
   | PiDataIntro
 
 data RawTypeF a
@@ -114,7 +104,7 @@ type RawTerm = Cofree RawTermF Hint
 type MarkedArg a = (a, IsSourceArg)
 
 data PrevValue = PrevValue
-  { prevValueLoc :: Hint,
+  { prevValueHint :: Hint,
     prevValueKind :: VarKind,
     prevValueName :: RawIdent,
     prevValueKeywordComment :: C,
@@ -122,7 +112,7 @@ data PrevValue = PrevValue
   }
 
 data KeyValueArg a = KeyValueArg
-  { kvLoc :: Hint,
+  { kvHint :: Hint,
     kvKey :: Key,
     kvKeyComment :: C,
     kvValueComment :: C,
@@ -135,9 +125,9 @@ data RawTermF a
   | VarGlobal DD.DefiniteDescription GN.GlobalName
   | PiIntro C FuncInfo
   | PiIntroFunction C FuncInfo
-  | PiElim a C (Maybe (SE.Series RawType)) IsDestCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
+  | PiElim a C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimImplicit Name C (SE.Series RawType)
-  | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
+  | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
   | PiElimRule Name C (SE.Series a)
   | PiElimMeta Name C (Maybe (SE.Series RawType)) C (SE.Series a) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimMetaByKey Name C (Maybe (SE.Series RawType)) C (SE.Series (Hint, Key, C, C, a))
@@ -214,10 +204,10 @@ extractFromKeywordClause ((_, (cond, _)), (_, (body, _))) =
   (cond, body)
 
 data RawGeistF v a = RawGeist
-  { loc :: Hint,
+  { hint :: Hint,
     name :: (a, C),
     isConstLike :: IsConstLike,
-    isDestPassing :: IsDestPassing,
+    isDestinationPassing :: IsDestinationPassing,
     impParams :: (SE.Series (RawBinder RawType), C),
     expParams :: Params RawType,
     defaultParams :: (SE.Series (RawBinder RawType, v), C),
@@ -249,7 +239,7 @@ data RawDefF v a = RawDef
 type RawDef =
   RawDefF RawTerm
 
-type RawNominalDef =
+type RawTropeEntryDef =
   RawDefF ()
 
 instance Functor (RawDefF v) where
@@ -273,12 +263,6 @@ type DefInfo =
 
 type FuncInfo =
   RawDef (Maybe T.Text)
-
-type TopGeist =
-  RawGeist BN.BaseName
-
-type TopDef =
-  RawDef BN.BaseName
 
 data GeistKeys = GeistKeys
   { geistImpKeys :: [Key],
@@ -315,10 +299,10 @@ lam loc m varList codType e =
       ( RawDef
           { geist =
               RawGeist
-                { loc = m,
+                { hint = m,
                   name = (Nothing, []),
                   isConstLike = False,
-                  isDestPassing = False,
+                  isDestinationPassing = False,
                   impParams = (SE.emptySeries (Just SE.Angle) SE.Comma, []),
                   defaultParams = (SE.emptySeries (Just SE.Bracket) SE.Comma, []),
                   expParams = (SE.assoc $ SE.fromList SE.Paren SE.Comma varList, []),
@@ -330,38 +314,6 @@ lam loc m varList codType e =
             endLoc = loc
           }
       )
-
-type MustIgnoreRelayedVars =
-  Bool
-
-data LetKind
-  = Plain MustIgnoreRelayedVars
-  | Noetic
-  | Try
-  | Bind
-
-{-# INLINE decodeLetKind #-}
-decodeLetKind :: LetKind -> T.Text
-decodeLetKind letKind =
-  case letKind of
-    Plain _ -> "let"
-    Noetic -> "tie"
-    Try -> "try"
-    Bind -> "bind"
-
-letKindFromText :: T.Text -> Maybe LetKind
-letKindFromText t =
-  case t of
-    "let" ->
-      return $ Plain False
-    "tie" ->
-      return Noetic
-    "try" ->
-      return Try
-    "bind" ->
-      return Bind
-    _ ->
-      Nothing
 
 type VarArg =
   (Hint, RawType, C, RawTerm)

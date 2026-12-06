@@ -5,7 +5,7 @@ import Control.Monad.State.Strict
 import Data.IntMap qualified as IntMap
 import Data.Text qualified as T
 import Language.Common.Binder (BinderF)
-import Language.Common.Const (holeVarPrefix)
+import Language.Common.Const (anonymousVarPrefix)
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Term.Term qualified as TM
@@ -27,10 +27,10 @@ normalizeType bound (m :< t) = do
   t' <- case t of
     TM.Tau ->
       return TM.Tau
-    TM.TVar x ->
-      TM.TVar <$> lookupName bound x
-    TM.TVarGlobal attr dd ->
-      return $ TM.TVarGlobal attr dd
+    TM.TyVar x ->
+      TM.TyVar <$> lookupName bound x
+    TM.TyVarGlobal attr dd ->
+      return $ TM.TyVarGlobal attr dd
     TM.TyApp t1 args ->
       TM.TyApp <$> normalizeType bound t1 <*> mapM (normalizeType bound) args
     TM.Pi piKind impParams expParams defaultParams cod -> do
@@ -94,4 +94,4 @@ makePositionalName x = do
 
 hideName :: Ident -> Ident
 hideName x =
-  I (holeVarPrefix, Ident.toInt x)
+  I (anonymousVarPrefix, Ident.toInt x)

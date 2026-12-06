@@ -1,12 +1,9 @@
 module Kernel.Common.Module
   ( Module (..),
     MainModule (..),
-    SomePath,
-    attachPrefixPath,
     getForeignList,
     selectForeign,
     selectZen,
-    findTargetConfig,
     LocatorName,
     AliasPresetMap,
     Foreign (..),
@@ -45,8 +42,11 @@ module Kernel.Common.Module
     getTargetPathList,
     getTargetPath,
     getArchiveDir,
+    getBaseBuildDir,
+    getDependencyDir,
+    getAliasDir,
+    ensureNotInDependencyDir,
     getAliasListWithEnabledPresets,
-    toDefaultEns,
     getDigestMap,
     getDigestFromModulePath,
     reifyPresetMap,
@@ -60,20 +60,20 @@ module Kernel.Common.Module
   )
 where
 
+import App.App (App)
 import App.Error
+import App.Run (raiseError')
 import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Catch
 import Data.HashMap.Strict qualified as Map
-import Data.List (sort)
 import Data.List.NonEmpty qualified as NE
-import Data.Maybe (catMaybes, fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
+import Data.Version qualified as V
 import Ens.Ens qualified as E
-import Kernel.Common.Allocator qualified as Allocator
-import Kernel.Common.ClangOption qualified as CL
-import Kernel.Common.Const
-import Kernel.Common.ModuleURL
+import Kernel.Common.Const (aliasRelDir, buildRelDir, dependencyRelDir)
+import Kernel.Common.ModuleURL (ModuleURL)
 import Kernel.Common.Platform qualified as P
 import Kernel.Common.PlatformPattern qualified as PP
 import Kernel.Common.PlatformRule
@@ -87,11 +87,10 @@ import Language.Common.ModuleID qualified as MID
 import Language.Common.SourceLocator qualified as SL
 import Logger.Hint (Hint, internalHint)
 import Path
+import Path.SomePath (SomePath)
+import Paths_neut (version)
 import SyntaxTree.Series qualified as SE
 import System.FilePath qualified as FP
-
-type SomePath a =
-  Either (Path a Dir) (Path a File)
 
 type LocatorName =
   T.Text
@@ -132,17 +131,13 @@ getForeignList :: Module -> [Foreign]
 getForeignList someModule =
   map ruleBody $ moduleForeign someModule
 
-selectForeign :: P.Platform -> Module -> Foreign
-selectForeign platform someModule =
-  maybe emptyForeign ruleBody $ selectRule (`PP.matches` platform) (moduleForeign someModule)
+selectForeign :: P.PlatformPair -> Module -> Foreign
+selectForeign pair someModule =
+  maybe emptyForeign ruleBody $ selectRule (`PP.matches` pair) (moduleForeign someModule)
 
-selectZen :: P.PlatformName -> Module -> PlatformRule TargetConfig
+selectZen :: P.Platform -> Module -> PlatformRule TargetConfig
 selectZen host someModule =
-  fromMaybe (PlatformRule defaultPlatform emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
-
-findTargetConfig :: Module -> TargetName -> Maybe TargetConfig
-findTargetConfig someModule name =
-  Target.targetConfig <$> Map.lookup name (moduleTarget someModule)
+  fromMaybe (PlatformRule defaultPlatformPattern emptyTargetConfig) $ selectRule (`PP.matchesHost` host) (moduleZen someModule)
 
 type TargetName =
   T.Text
@@ -150,7 +145,7 @@ type TargetName =
 data Module = Module
   { moduleID :: MID.ModuleID,
     moduleSourceDir :: Path Rel Dir,
-    moduleTarget :: Map.HashMap TargetName Target.TargetSummary,
+    moduleTarget :: Map.HashMap TargetName Target.TargetDefinition,
     moduleZen :: [PlatformRule TargetConfig],
     moduleArchiveDir :: Path Rel Dir,
     moduleCacheDir :: Path Rel Dir,
@@ -287,38 +282,68 @@ keyPreset =
   "preset"
 
 getSourceDir :: Module -> Path Abs Dir
-getSourceDir baseModule =
-  getModuleRootDir baseModule </> moduleSourceDir baseModule
+getSourceDir someModule =
+  getModuleRootDir someModule </> moduleSourceDir someModule
 
 getTargetPathList :: Module -> [Path Abs File]
-getTargetPathList baseModule = do
-  let moduleSourceDir = getSourceDir baseModule
-  let sourceLocatorList = Map.elems $ moduleTarget baseModule
+getTargetPathList someModule = do
+  let moduleSourceDir = getSourceDir someModule
+  let sourceLocatorList = Map.elems $ moduleTarget someModule
   map ((moduleSourceDir </>) . SL.reify . Target.entryPoint) sourceLocatorList
 
 getTargetPath :: Module -> T.Text -> Maybe (Path Abs File)
-getTargetPath baseModule target = do
-  let moduleSourceDir = getSourceDir baseModule
-  sourceLocator <- Map.lookup target (moduleTarget baseModule)
+getTargetPath someModule target = do
+  let moduleSourceDir = getSourceDir someModule
+  sourceLocator <- Map.lookup target (moduleTarget someModule)
   return $ moduleSourceDir </> SL.reify (Target.entryPoint sourceLocator)
 
 getArchiveDir :: Module -> Path Abs Dir
-getArchiveDir baseModule =
-  getModuleRootDir baseModule </> moduleArchiveDir baseModule
+getArchiveDir someModule =
+  getModuleRootDir someModule </> moduleArchiveDir someModule
 
 getModuleRootDir :: Module -> Path Abs Dir
-getModuleRootDir baseModule =
-  parent $ moduleLocation baseModule
+getModuleRootDir someModule =
+  parent $ moduleLocation someModule
+
+ensureNotInDependencyDir :: MainModule -> App ()
+ensureNotInDependencyDir mainModule = do
+  case moduleID (extractModule mainModule) of
+    MID.Library _ ->
+      raiseError' "This command cannot be used under a dependency directory"
+    _ ->
+      return ()
+
+getCacheDir :: Module -> Path Abs Dir
+getCacheDir someModule =
+  getModuleRootDir someModule </> moduleCacheDir someModule
+
+getBaseBuildDir :: (MonadThrow m) => P.Platform -> Module -> m (Path Abs Dir)
+getBaseBuildDir platform someModule = do
+  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName platform
+  versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
+  return $ getCacheDir someModule </> buildRelDir </> platformPrefix </> versionDir
+
+getDependencyDir :: Module -> Path Abs Dir
+getDependencyDir someModule = do
+  case moduleID someModule of
+    MID.Library _ ->
+      parent $ getModuleRootDir someModule
+    _ ->
+      getCacheDir someModule </> dependencyRelDir
+
+getAliasDir :: Module -> Path Abs Dir
+getAliasDir someModule =
+  getCacheDir someModule </> aliasRelDir
 
 getRelativePathFromModuleRoot :: Module -> Path Abs File -> T.Text
-getRelativePathFromModuleRoot baseModule path = do
-  let rootDirText = T.pack $ toFilePath $ getModuleRootDir baseModule
+getRelativePathFromModuleRoot someModule path = do
+  let rootDirText = T.pack $ toFilePath $ getModuleRootDir someModule
   let pathText = T.pack $ toFilePath path
   fromMaybe pathText $ T.stripPrefix rootDirText pathText
 
 getDigestMap :: Module -> Map.HashMap ModuleDigest (NE.NonEmpty MA.ModuleAlias)
-getDigestMap baseModule = do
-  let depMap = moduleDependency baseModule
+getDigestMap someModule = do
+  let depMap = moduleDependency someModule
   let depList = map (\(alias, dep) -> (dependencyDigest dep, alias)) $ Map.toList depMap
   let groupedDepList = NE.groupBy (\(c1, _) (c2, _) -> c1 == c2) depList
   Map.fromList $ flip map groupedDepList $ \depSummary -> do
@@ -329,175 +354,6 @@ getDigestMap baseModule = do
 _m :: Hint
 _m =
   internalHint
-
-toDefaultEns :: Module -> E.Ens
-toDefaultEns someModule =
-  E.dictFromList _m $
-    catMaybes
-      [ return $ getTargetInfo someModule,
-        getZenInfo someModule,
-        getSourceDirInfo someModule,
-        getCacheDirInfo someModule,
-        getArchiveDirInfo someModule,
-        getExtraContentInfo someModule,
-        getForeignInfo someModule,
-        getReductionLimitInfo someModule,
-        getPresetMapInfo someModule,
-        getAntecedentInfo someModule,
-        getDependencyInfo someModule
-      ]
-
-getArchiveDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getArchiveDirInfo someModule = do
-  let dir = moduleArchiveDir someModule
-  if dir == archiveRelDir
-    then Nothing
-    else return (keyArchive, _m :< E.ensPath dir)
-
-getSourceDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getSourceDirInfo someModule = do
-  let dir = moduleSourceDir someModule
-  if dir == sourceRelDir
-    then Nothing
-    else return (keySource, _m :< E.ensPath dir)
-
-getZenInfo :: Module -> Maybe (T.Text, E.Ens)
-getZenInfo someModule =
-  getRuleListInfo keyZen getTargetConfigFieldList (moduleZen someModule)
-
-getTargetConfigFieldList :: TargetConfig -> [(T.Text, E.Ens)]
-getTargetConfigFieldList targetConfig =
-  getAllocatorInfo (allocator targetConfig)
-    : maybeToList (getExecuteCommandInfo (executeCommand targetConfig))
-    ++ getClangOptionInfo (clangOption targetConfig)
-
-getRuleListInfo :: T.Text -> (a -> [(T.Text, E.Ens)]) -> [PlatformRule a] -> Maybe (T.Text, E.Ens)
-getRuleListInfo key getFieldList ruleList =
-  if null ruleList
-    then Nothing
-    else do
-      let ruleEnsList = flip map ruleList $ \rule -> do
-            let platformField = (keyPlatform, _m :< E.String (PP.reify (snd (rulePlatform rule))))
-            E.dictFromListVertical _m $ platformField : getFieldList (ruleBody rule)
-      return (key, _m :< E.List (seriesFromList ruleEnsList))
-
-getAllocatorInfo :: Allocator.Allocator -> (T.Text, E.Ens)
-getAllocatorInfo allocator =
-  (keyAllocator, _m :< E.String (Allocator.showAllocator allocator))
-
-getClangOptionInfo :: CL.ClangOption -> [(T.Text, E.Ens)]
-getClangOptionInfo clangOption = do
-  let compileOption = map (\x -> _m :< E.String x) $ CL.compileOption clangOption
-  let linkOption = map (\x -> _m :< E.String x) $ CL.linkOption clangOption
-  [(keyCompileOption, _m :< E.List (seriesFromList compileOption)) | not (null compileOption)]
-    ++ [(keyLinkOption, _m :< E.List (seriesFromList linkOption)) | not (null linkOption)]
-
-getExecuteCommandInfo :: Maybe (Hint, T.Text) -> Maybe (T.Text, E.Ens)
-getExecuteCommandInfo commandOrNone = do
-  (_, command) <- commandOrNone
-  return (keyExecute, _m :< E.String command)
-
-getCacheDirInfo :: Module -> Maybe (T.Text, E.Ens)
-getCacheDirInfo someModule = do
-  let dir = moduleCacheDir someModule
-  if dir == cacheRelDir
-    then Nothing
-    else return (keyCache, _m :< E.ensPath dir)
-
-getTargetInfo :: Module -> (T.Text, E.Ens)
-getTargetInfo someModule = do
-  let targetDict = flip Map.map (moduleTarget someModule) $ \summary -> do
-        let (_, platformPattern) = Target.targetPlatform summary
-        let platformField = (keyPlatform, _m :< E.String (PP.reify platformPattern))
-        let platformFields = [platformField | platformPattern /= snd defaultPlatform]
-        E.dictFromListVertical _m $
-          (keyMain, _m :< E.String (SL.getRelPathText (Target.entryPoint summary)))
-            : platformFields
-            ++ getTargetConfigFieldList (Target.targetConfig summary)
-  (keyTarget, E.dictFromListVertical _m (Map.toList targetDict))
-
-getDependencyInfo :: Module -> Maybe (T.Text, E.Ens)
-getDependencyInfo someModule = do
-  let dependency = flip Map.map (moduleDependency someModule) $ \dep -> do
-        let urlList = dependencyMirrorList dep
-        let ModuleDigest digest = dependencyDigest dep
-        let urlEnsList = map (\(ModuleURL url) -> _m :< E.String url) urlList
-        let digestEns = _m :< E.String digest
-        let mirrorEns = _m :< E.List (seriesFromList urlEnsList)
-        let enablePresetEns =
-              if dependencyPresetEnabled dep
-                then Just (keyEnablePreset, _m :< E.Bool True)
-                else Nothing
-        E.dictFromListVertical _m $
-          [(keyDigest, digestEns), (keyMirror, mirrorEns)]
-            ++ maybeToList enablePresetEns
-  let dependency' = Map.mapKeys (\(MA.ModuleAlias key) -> BN.reify key) dependency
-  if Map.null dependency'
-    then Nothing
-    else return (keyDependency, E.dictFromListVertical _m (Map.toList dependency'))
-
-getExtraContentInfo :: Module -> Maybe (T.Text, E.Ens)
-getExtraContentInfo someModule = do
-  let extraContentList = map (\(_, x) -> _m :< E.String (ppExtraContent x)) $ moduleExtraContents someModule
-  if null extraContentList
-    then Nothing
-    else return (keyExtraContent, _m :< E.List (seriesFromList extraContentList))
-
-getAntecedentInfo :: Module -> Maybe (T.Text, E.Ens)
-getAntecedentInfo someModule = do
-  let antecedentList = map (\x -> _m :< E.String (ppAntecedent x)) $ moduleAntecedents someModule
-  if null antecedentList
-    then Nothing
-    else return (keyAntecedent, _m :< E.List (seriesFromList antecedentList))
-
-getForeignInfo :: Module -> Maybe (T.Text, E.Ens)
-getForeignInfo someModule =
-  getRuleListInfo keyForeign getForeignEntryFieldList (moduleForeign someModule)
-
-getForeignEntryFieldList :: Foreign -> [(T.Text, E.Ens)]
-getForeignEntryFieldList foreignInfo = do
-  let textList xs = _m :< E.List (seriesFromList $ map (\x -> _m :< E.String x) xs)
-  let fieldList =
-        [ (keyForeignInput, map (ppExtraContent . snd) $ input foreignInfo),
-          (keyForeignOutput, map ppExtraContent $ output foreignInfo),
-          (keyForeignLink, map (T.pack . toFilePath) $ linkedOutput foreignInfo),
-          (keyForeignTransitiveLinkOption, transitiveLinkOption foreignInfo),
-          (keyForeignScript, map snd $ script foreignInfo)
-        ]
-  map (fmap textList) (filter (not . null . snd) fieldList)
-
-getPresetMapInfo :: Module -> Maybe (T.Text, E.Ens)
-getPresetMapInfo someModule = do
-  if Map.null (modulePresetMap someModule)
-    then Nothing
-    else do
-      let f bns = _m :< E.List (seriesFromList $ map (\bn -> _m :< E.String (BN.reify bn)) $ sort bns)
-      return (keyPreset, E.dictFromList _m (Map.toList (Map.map f (modulePresetMap someModule))))
-
-getReductionLimitInfo :: Module -> Maybe (T.Text, E.Ens)
-getReductionLimitInfo someModule = do
-  limit <- moduleReductionLimit someModule
-  return (keyReductionLimit, _m :< E.Int limit)
-
-ppAntecedent :: ModuleDigest -> T.Text
-ppAntecedent (ModuleDigest digest) =
-  digest
-
-ppExtraContent :: SomePath a -> T.Text
-ppExtraContent somePath =
-  case somePath of
-    Left dirPath ->
-      T.pack $ toFilePath dirPath
-    Right filePath ->
-      T.pack $ toFilePath filePath
-
-attachPrefixPath :: Path Abs Dir -> SomePath Rel -> SomePath Abs
-attachPrefixPath baseDirPath path =
-  case path of
-    Left dirPath ->
-      Left $ baseDirPath </> dirPath
-    Right filePath ->
-      Right $ baseDirPath </> filePath
 
 getDigestFromModulePath :: Path Abs File -> MID.ModuleID
 getDigestFromModulePath moduleFilePath =
@@ -528,8 +384,8 @@ stylize ens = do
       E.put keyDependency (m :< E.Dictionary depDict') ens
 
 getAliasListWithEnabledPresets :: Module -> [MA.ModuleAlias]
-getAliasListWithEnabledPresets baseModule = do
-  let depList = Map.toList $ moduleDependency baseModule
+getAliasListWithEnabledPresets someModule = do
+  let depList = Map.toList $ moduleDependency someModule
   map fst $ filter (\(_, dep) -> dependencyPresetEnabled dep) depList
 
 type PresetSummary =
@@ -542,8 +398,8 @@ reifyPresetMap moduleName presetMap = do
     (moduleName <> doubleColon <> loc, lls)
 
 getRelPathFromSourceDir :: (MonadThrow m) => Module -> Path Abs File -> m (Path Rel File)
-getRelPathFromSourceDir baseModule path = do
-  let sourceDir = getSourceDir baseModule
+getRelPathFromSourceDir someModule path = do
+  let sourceDir = getSourceDir someModule
   case stripProperPrefix sourceDir path of
     Just relPath ->
       return relPath
@@ -555,7 +411,3 @@ getRelPathFromSourceDir baseModule path = do
             <> "` is not located in the source directory `"
             <> toFilePath sourceDir
             <> "`"
-
-seriesFromList :: [a] -> SE.Series a
-seriesFromList =
-  SE.fromList SE.Bracket SE.Comma

@@ -20,7 +20,6 @@ import Command.LSP.Internal.DocumentState qualified as DocumentState
 import Command.LSP.Internal.DocumentStateStore (DocumentStateStore)
 import Command.LSP.Internal.DocumentStateStore qualified as DocumentStateStore
 import Command.LSP.Internal.LintWorker qualified as LintWorker
-import Console.Handle qualified as Console
 import Control.Lens hiding (Iso, List)
 import Control.Monad
 import Control.Monad.IO.Class
@@ -34,13 +33,11 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
-import Kernel.Common.Handle.Global.Reuse qualified as Reuse
-import Kernel.Common.LocalArchive qualified as LocalArchive
+import Kernel.Common.ProcessContext (ProcessContext)
 import Language.LSP.Diagnostics (partitionBySource)
 import Language.LSP.Protocol.Lens qualified as J
 import Language.LSP.Protocol.Types
 import Language.LSP.Server
-import Logger.Handle qualified as Logger
 import Logger.Hint
 import Logger.Log
 import Logger.Log qualified as L
@@ -52,11 +49,8 @@ type Lsp config =
 data LspState = LspState
   { documentStateStore :: DocumentStateStore,
     diagnosticStore :: DiagnosticStore,
-    consoleHandle :: Console.Handle,
-    loggerHandle :: Logger.Handle,
-    localArchiveMap :: LocalArchive.LocalArchiveMap,
-    lintWorker :: LintWorker.Handle,
-    reuseHandle :: Reuse.Handle
+    processContext :: ProcessContext,
+    lintWorker :: LintWorker.Handle
   }
 
 run :: LspState -> Global.Handle -> App a -> Lsp b (Maybe a)
@@ -72,7 +66,7 @@ run lspState h comp = do
 
 report :: LspState -> [L.Log] -> Lsp b ()
 report lspState logList = do
-  let uriDiagList = mapMaybe remarkToDignostic logList
+  let uriDiagList = mapMaybe logToDiagnostic logList
   let diagGroupList' = NE.groupBy ((==) `on` fst) $ sortBy (compare `on` fst) uriDiagList
   let diagGroups = map (\g -> (fst $ NE.head g, NE.map snd g)) diagGroupList'
   forM_ diagGroups $ \(uri, diags) -> do
@@ -80,7 +74,7 @@ report lspState logList = do
 
 reportForFile :: LspState -> NormalizedUri -> [L.Log] -> Lsp b ()
 reportForFile lspState uri logList = do
-  let diags = [diag | (uri', diag) <- mapMaybe remarkToDignostic logList, uri' == uri]
+  let diags = [diag | (uri', diag) <- mapMaybe logToDiagnostic logList, uri' == uri]
   publishForFile lspState uri diags
 
 publishForFile :: LspState -> NormalizedUri -> [Diagnostic] -> Lsp b ()
@@ -110,9 +104,9 @@ maxDiagNum :: Int
 maxDiagNum =
   100
 
-remarkToDignostic :: Log -> Maybe (NormalizedUri, Diagnostic)
-remarkToDignostic Log {position, logLevel, content} = do
-  SavedHint (Hint {metaFileName = path, metaLocation = (line, col)}) <- position
+logToDiagnostic :: Log -> Maybe (NormalizedUri, Diagnostic)
+logToDiagnostic Log {position, logLevel, content} = do
+  SavedHint (Hint {hintFilePath = path, hintLocation = (line, col)}) <- position
   let pos = Position {_line = fromIntegral $ line - 1, _character = fromIntegral $ col - 1}
   let range = Range {_start = pos, _end = pos}
   let uri = toNormalizedUri $ filePathToUri path

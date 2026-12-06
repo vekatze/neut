@@ -31,7 +31,7 @@ import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Handle.AuxEnv qualified as AuxEnv
 import Kernel.Clarify.Internal.Linearize qualified as Linearize
 import Kernel.Clarify.Internal.Sigma qualified as Sigma
-import Kernel.Clarify.Internal.Utility (toRelevantAppWith)
+import Kernel.Clarify.Internal.Utility (toCopyAppWith)
 import Kernel.Clarify.Internal.Utility qualified as Utility
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Data qualified as Data
@@ -41,10 +41,10 @@ import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.Resource qualified as Resource
 import Kernel.Common.Handle.Global.Type qualified as Type
+import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Common.StorageWidth qualified as StorageWidth
 import Kernel.Common.Trace qualified as Trace
-import Kernel.Elaborate.Internal.Handle.TypeDef qualified as TypeDef
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
@@ -59,7 +59,6 @@ import Language.Common.DataSize qualified as DS
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.LamKind qualified as LK
@@ -80,8 +79,8 @@ import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase qualified as EC
 import Language.Comp.Reduce qualified as Reduce
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as CompSubst
-import Language.Comp.Switcher qualified as Switcher
 import Language.Term.Chain (nubFreeVariables)
 import Language.Term.Chain qualified as TM
 import Language.Term.DataInfo qualified as DataInfo
@@ -106,8 +105,6 @@ data Handle = Handle
     sigmaHandle :: Sigma.Handle,
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
-    resourceHandle :: Resource.Handle,
-    reduceHandle :: Reduce.Handle,
     substHandle :: Subst.Handle,
     typeHandle :: Type.Handle,
     typeDefHandle :: TypeDef.Handle,
@@ -142,7 +139,6 @@ new gensymHandle (Global.Handle {..}) traceConfig = do
   let dataSize = Platform.getDataSize platformHandle
   let substHandle = Subst.new gensymHandle
   let compSubstHandle = CompSubst.new gensymHandle
-  let reduceHandle = Reduce.new compSubstHandle gensymHandle mempty
   let utilityHandle = Utility.new gensymHandle compSubstHandle auxEnvHandle
   let linearizeHandle = Linearize.new gensymHandle utilityHandle
   let sigmaHandle = Sigma.new gensymHandle linearizeHandle utilityHandle dataSize
@@ -157,7 +153,6 @@ newReduceOnlyHandle h = do
   let utilityHandle' = Utility.new gensymHandle' compSubstHandle auxEnvHandle'
   let linearizeHandle' = Linearize.new gensymHandle' utilityHandle'
   let sigmaHandle' = Sigma.new gensymHandle' linearizeHandle' utilityHandle' (dataSize h)
-  let reduceHandle' = Reduce.new compSubstHandle gensymHandle' mempty
   return $
     Handle
       { gensymHandle = gensymHandle',
@@ -168,8 +163,6 @@ newReduceOnlyHandle h = do
         sigmaHandle = sigmaHandle',
         dataHandle = dataHandle h,
         optDataHandle = optDataHandle h,
-        resourceHandle = resourceHandle h,
-        reduceHandle = reduceHandle',
         substHandle = substHandle h,
         typeHandle = typeHandle h,
         typeDefHandle = typeDefHandle h,
@@ -183,7 +176,7 @@ newReduceOnlyHandle h = do
 newAuxReduceHandle :: Gensym.Handle -> C.DefMap -> IO Reduce.Handle
 newAuxReduceHandle gensymHandle defMap = do
   let compSubstHandle = CompSubst.new gensymHandle
-  return $ Reduce.new compSubstHandle gensymHandle defMap
+  return $ Reduce.new compSubstHandle defMap
 
 clarify :: Handle -> [Stmt] -> App ([C.CompStmt], [C.CompStmt], C.DefMap)
 clarify h stmtList = do
@@ -256,7 +249,7 @@ inlineableTypeDef (sourceStmt, compStmt) = do
   case sourceStmt of
     StmtDefineType {} -> do
       (opacity, _, _) <- C.fromCompStmt compStmt
-      if opacity == O.Clear
+      if opacity == O.Transparent
         then return compStmt
         else Nothing
     _ ->
@@ -264,7 +257,7 @@ inlineableTypeDef (sourceStmt, compStmt) = do
 
 clarifyImportedTypeDefList :: Handle -> [Stmt] -> App [C.CompStmt]
 clarifyImportedTypeDefList h stmtList = do
-  typeDefMap <- liftIO $ TypeDef.get' (typeDefHandle h)
+  typeDefMap <- liftIO $ TypeDef.get (typeDefHandle h)
   let currentTypeNameList = mapMaybe stmtTypeDefName stmtList
   let typeDefList = filter (not . isCurrentTypeDef currentTypeNameList) $ Map.toList typeDefMap
   stmtList' <- mapM (uncurry $ clarifyImportedTypeDefCached h) typeDefList
@@ -350,19 +343,18 @@ clarifyAliasTypeDef h name typeDefInfo = do
   switchParam <- liftIO $ makeSwitchParam h
   let params'' = params' ++ [envParam, switchParam]
   body' <- clarifyStmtDefineTypeBody h (extendContext params context) params'' body
-  return $ C.Def name O.Clear (map fst params'') body'
+  return $ C.Def name O.Transparent (map fst params'') body'
 
 data MainHandle = MainHandle
-  { mainAuxEnvHandle :: AuxEnv.Handle,
-    mainSigmaHandle :: Sigma.Handle,
+  { mainSigmaHandle :: Sigma.Handle,
     mainGensymHandle :: Gensym.Handle
   }
 
 newMain :: Gensym.Handle -> DS.DataSize -> IO MainHandle
 newMain gensymHandle dataSize = do
-  mainAuxEnvHandle <- AuxEnv.new
+  auxEnvHandle <- AuxEnv.new
   let compSubstHandle = CompSubst.new gensymHandle
-  let utilityHandle = Utility.new gensymHandle compSubstHandle mainAuxEnvHandle
+  let utilityHandle = Utility.new gensymHandle compSubstHandle auxEnvHandle
   let linearizeHandle = Linearize.new gensymHandle utilityHandle
   let mainSigmaHandle = Sigma.new gensymHandle linearizeHandle utilityHandle dataSize
   let mainGensymHandle = gensymHandle
@@ -373,7 +365,7 @@ clarifyEntryPoint h = do
   baseAuxEnv <- makeBaseAuxEnv (mainSigmaHandle h)
   let defMap = C.toDefMap baseAuxEnv
   let compSubstHandle = CompSubst.new (mainGensymHandle h)
-  let reduceHandle = Reduce.new compSubstHandle (mainGensymHandle h) defMap
+  let reduceHandle = Reduce.new compSubstHandle defMap
   stmtList <- forM baseAuxEnv $ \stmt -> do
     case stmt of
       C.Def x opacity params e -> do
@@ -387,20 +379,20 @@ clarifyEntryPoint h = do
 
 makeBaseAuxEnv :: Sigma.Handle -> IO [C.CompStmt]
 makeBaseAuxEnv sigmaHandle = do
-  immS4 <- Sigma.makeImmediateS4 sigmaHandle
-  clsS4 <- Sigma.makeClosureS4 sigmaHandle
-  return [immS4, clsS4]
+  immediateMux <- Sigma.makeImmediateMux sigmaHandle
+  closureMux <- Sigma.makeClosureMux sigmaHandle
+  return [immediateMux, closureMux]
 
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
   case stmt of
-    StmtDefine _ isDestPassing stmtKind _ f impParams expParams defaultParams codType e -> do
+    StmtDefineTerm _ isDestinationPassing stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues
       let xts = impParams ++ expParams ++ map fst defaultParams
       xts' <- dropFst <$> clarifyBinder h context xts
-      let slots = sourceSlotsOf xts
+      let sourceFlags = getSourceFlags xts
       envParam <- liftIO $ makeEnvParam h
       switchParam <- liftIO $ makeSwitchParam h
       let xts'' = xts' ++ [envParam, switchParam]
@@ -408,19 +400,19 @@ clarifyStmt h stmt =
       let opacity = SK.toLowOpacityTerm stmtKind
       e' <- clarifyTerm h context' e
       (destParam, e'') <-
-        if isDestPassing
+        if isDestinationPassing
           then do
             codType' <- clarifyType h context' codType
-            liftIO $ toDestPassing h codType' e'
+            liftIO $ toDestinationPassing h codType' e'
           else return (Nothing, e')
-      liftIO $ defineWithSourceEntries h f opacity destParam slots xts' xts'' [fst envParam, fst switchParam] id e''
+      liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' xts'' [fst envParam, fst switchParam] id e''
     StmtDefineType _ stmtKind (SavedHint _) f impParams expParams defaultParams _ body -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues
       let xts = impParams ++ expParams ++ map fst defaultParams
       case stmtKind of
-        SK.Data name dataParams consInfoList _ -> do
+        SK.Data name dataParams consInfoList -> do
           let consInfoList' = map snd consInfoList
           clarifyDataTypeDef h name dataParams consInfoList'
         _ -> do
@@ -434,30 +426,30 @@ clarifyStmt h stmt =
     StmtDefineResource (SavedHint m) _ dd resourceID _ discarder copier resourceSize -> do
       let liftedName = DD.makeResourceName dd resourceID
       let context = newContext liftedName
-      switch <- liftIO $ Gensym.createVar (gensymHandle h) "switch"
-      arg@(argVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
-      extra@(extraVarName, _) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
+      selector <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "selector"
+      arg <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "arg"
+      extra <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "extra"
       size <- clarifyResourceSize resourceSize
-      let resourceArgs = [m :< TM.Var argVarName, m :< TM.Var extraVarName]
+      let resourceArgs = [m :< TM.Var arg, m :< TM.Var extra]
       discard <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal discarder [] resourceArgs [])
       copy <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal copier [] resourceArgs [])
-      let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues = []}
-      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Clear liftedName resourceSpec
-      return $ C.Def dd O.Clear [] (C.UpIntro $ C.VarGlobal liftedName Arity.arityS4 (FCT.Cod BLT.Pointer))
+      let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
+      liftIO $ Utility.registerMux (utilityHandle h) O.Transparent liftedName muxSpec
+      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.muxArity)
     StmtTrope {} -> do
       return $ C.Foreign [] -- nop
-    StmtVariadic {} -> do
+    StmtRule {} -> do
       return $ C.Foreign [] -- nop
     StmtForeign foreignList ->
       return $ C.Foreign foreignList
     StmtExpose exportList ->
-      return $ C.Expose $ map (\(SavedHint m, dd, extName, signature) -> (m, dd, extName, signature)) exportList
+      return $ C.Expose $ map (\(_, dd, extName, signature) -> (dd, extName, signature)) exportList
     StmtNamespace {} -> do
       return $ C.Foreign [] -- nop
 
-sourceSlotsOf :: [BinderF TM.Type] -> [Bool]
-sourceSlotsOf =
-  map $ \(_, k, _, _) -> VK.isSource k
+getSourceFlags :: [BinderF TM.Type] -> [Bool]
+getSourceFlags =
+  map $ VK.isSource . getBinderKind
 
 defineWithSourceEntries ::
   Handle ->
@@ -471,8 +463,8 @@ defineWithSourceEntries ::
   (C.Comp -> C.Comp) ->
   C.Comp ->
   IO C.CompStmt
-defineWithSourceEntries h f opacity destParam slots params linearBinders suffixParams wrapEntryBody body = do
-  (entryParams, claimBindings) <- newEntryLayout h slots params
+defineWithSourceEntries h f opacity destParam sourceFlags params linearBinders suffixParams wrapEntryBody body = do
+  (entryParams, claimBindings) <- newEntryLayout h sourceFlags params
   body' <- Linearize.linearizeUser (linearizeHandle h) linearBinders body
   let entryParamList = maybeToList destParam ++ entryParams ++ suffixParams
   return $ C.Def f opacity entryParamList (wrapEntryBody (Utility.bindLet claimBindings body'))
@@ -482,9 +474,9 @@ newEntryLayout ::
   [Bool] ->
   [(Ident, C.Comp)] ->
   IO ([Ident], [(Ident, C.Comp)])
-newEntryLayout h slots params = do
-  entries <- forM (zip slots params) $ \(isSourceSlot, (x, t')) ->
-    if isSourceSlot
+newEntryLayout h sourceFlags params = do
+  entries <- forM (zip sourceFlags params) $ \(isSource, (x, t')) ->
+    if isSource
       then do
         sourceName <- Gensym.newIdentFromText (gensymHandle h) (Ident.toText x <> "-source")
         sizeComp <- getSizeComp h t'
@@ -508,24 +500,24 @@ claimSource h sizeComp sourceName = do
 makeEnvParam :: Handle -> IO (Ident, C.Comp)
 makeEnvParam h = do
   x <- Gensym.newIdentFromText (gensymHandle h) "env"
-  return (x, Sigma.returnImmediateS4) -- top-level function's env is always null
+  return (x, Sigma.returnImmediateMux) -- top-level function's env is always null
 
 makeSwitchParam :: Handle -> IO (Ident, C.Comp)
 makeSwitchParam h = do
   x <- Gensym.newIdentFromText (gensymHandle h) "sw"
-  return (x, Sigma.returnImmediateS4)
+  return (x, Sigma.returnImmediateMux)
 
 getSizeComp :: Handle -> C.Comp -> IO C.Comp
 getSizeComp h codType = do
   (typeName, typeVar) <- Gensym.createVar (gensymHandle h) "type"
-  let sizeQuery = C.PiElimDownElim True typeVar [Switcher.switchValue Switcher.sizeSwitch, C.null, C.null]
+  let sizeQuery = C.PiElimDownElim True typeVar [Selector.selectorValue Selector.sizeSelector, C.null, C.null]
   return $ C.UpElim True typeName codType sizeQuery
 
-toDestPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
-toDestPassing h codType e = do
+toDestinationPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
+toDestinationPassing h codType e = do
   dest <- Gensym.newIdentFromText (gensymHandle h) "dest"
   sizeComp <- getSizeComp h codType
-  return (Just dest, C.OutputProvide (C.VarLocal dest) sizeComp e)
+  return (Just dest, C.DestinationReturn (C.VarLocal dest) sizeComp e)
 
 defaultEnvTypeName :: DD.DefiniteDescription -> DD.DefiniteDescription
 defaultEnvTypeName dd =
@@ -533,7 +525,7 @@ defaultEnvTypeName dd =
 
 hasDefaultParams :: Handle -> DD.DefiniteDescription -> IO Bool
 hasDefaultParams h name = do
-  mType <- Type.lookupMaybe' (typeHandle h) name
+  mType <- Type.lookup (typeHandle h) name
   return $ case mType of
     Just (_ :< WT.Pi _ _ _ defaultParams _) ->
       not (null defaultParams)
@@ -547,13 +539,13 @@ envTypeForGlobal h name = do
   useImmediate <- not <$> hasDefaultParams h name
   return $
     if useImmediate
-      then Sigma.immediateS4
-      else C.VarGlobal (defaultEnvTypeName name) Arity.arityS4 (FCT.Cod BLT.Pointer)
+      then Sigma.immediateMux
+      else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity
 
-getGlobalRefInfo :: AttrVG.Attr -> (Arity.Arity, FCT.ForeignCodType BLT.BaseLowType)
-getGlobalRefInfo AttrVG.Attr {arity, isDestPassing} = do
-  let extraArity = if isDestPassing then 3 else 2
-  (Arity.add arity (Arity.fromInt extraArity), FCT.Cod BLT.Pointer)
+getGlobalArity :: AttrVG.Attr -> Arity.Arity
+getGlobalArity AttrVG.Attr {arity, isDestinationPassing} = do
+  let extraArity = if isDestinationPassing then 3 else 2
+  Arity.add arity (Arity.fromInt extraArity)
 
 defaultLabelName :: DD.DefiniteDescription -> Int -> DD.DefiniteDescription
 defaultLabelName dd index =
@@ -565,14 +557,14 @@ registerDefaultEnvType h name defaultValues = do
     let envTypeName = defaultEnvTypeName name
     isAlreadyRegistered <- AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) envTypeName
     unless isAlreadyRegistered $ do
-      switch <- Gensym.createVar (gensymHandle h) "switch"
-      arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-      extra <- Gensym.createVar (gensymHandle h) "extra"
+      selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+      (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+      extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
       let discard = C.UpIntro C.null
       let copy = C.UpIntro argVar
-      let size = Utility.returnIntComp Switcher.directSize
-      let resourceSpec = Utility.ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues}
-      Utility.registerSwitcher (utilityHandle h) O.Clear envTypeName resourceSpec
+      let size = Utility.returnIntComp Selector.directSize
+      let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues}
+      Utility.registerMux (utilityHandle h) O.Transparent envTypeName muxSpec
 
 registerDefaultFunctions ::
   Handle ->
@@ -616,10 +608,10 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
       isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) labelName
       unless isAlreadyRegistered $ do
         body <- clarifyTerm h labelContext value
-        let slots = map (const False) params
-        liftIO $ registerClosure h labelName O.Clear False codType' slots params envLayout fvs body
+        let sourceFlags = map (const False) params
+        liftIO $ registerClosure h labelName O.Transparent False codType' sourceFlags params envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
-      let labelValue = C.VarGlobal labelName arity (FCT.Cod BLT.Pointer)
+      let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context
       let params' = params ++ [(x, codType')]
       restValues <- registerDefaultFunctions' h context' name envLayout fvs params' (index + 1) rest
@@ -659,7 +651,7 @@ clarifyStmtDefineBody' ::
   App C.CompStmt
 clarifyStmtDefineBody' h name xts' dataType = do
   dataType' <- liftIO $ Linearize.linearize (linearizeHandle h) xts' dataType
-  return $ C.Def name O.Clear (map fst xts') dataType'
+  return $ C.Def name O.Transparent (map fst xts') dataType'
 
 clarifyTerm :: Handle -> Context -> TM.Term -> App C.Comp
 clarifyTerm h context term =
@@ -668,14 +660,14 @@ clarifyTerm h context term =
       return $ C.UpIntro $ C.VarLocal x
     _ :< TM.VarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
-      let (globalArity, globalCodType) = getGlobalRefInfo AttrVG.Attr {..}
+      let globalArity = getGlobalArity AttrVG.Attr {..}
       return $
         C.UpIntro $
           C.SigmaIntro
             (DI.closureLayout (dataSize h))
             [ envType,
               C.null,
-              C.VarGlobal x globalArity globalCodType
+              C.VarGlobal x globalArity
             ]
     _ :< TM.PiIntro attr impParams expParams defaultParams e -> do
       clarifyLambda h context attr (TM.chainOf (typeEnv context) [term]) impParams expParams defaultParams e
@@ -773,31 +765,31 @@ clarifyType :: Handle -> Context -> TM.Type -> App C.Comp
 clarifyType h context ty =
   case ty of
     _ :< TM.Tau -> do
-      return Sigma.returnImmediateS4
-    _ :< TM.TVar x -> do
+      return Sigma.returnImmediateMux
+    _ :< TM.TyVar x -> do
       return $ C.UpIntro $ C.VarLocal x
-    _ :< TM.TVarGlobal (AttrVG.Attr {..}) x -> do
+    _ :< TM.TyVarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
-      let (globalArity, globalCodType) = getGlobalRefInfo AttrVG.Attr {..}
+      let globalArity = getGlobalArity AttrVG.Attr {..}
       return $
         C.UpIntro $
           C.SigmaIntro
             (DI.closureLayout (dataSize h))
             [ envType,
               C.null,
-              C.VarGlobal x globalArity globalCodType
+              C.VarGlobal x globalArity
             ]
     _ :< TM.TyApp t args -> do
       t' <- clarifyType h context t
       args' <- mapM (clarifyTypePlus h context) args
       liftIO $ callClosure h CC.normal t' args' [] []
     _ :< TM.Pi {} ->
-      return Sigma.returnClosureS4
+      return Sigma.returnClosureMux
     m :< TM.Data _ name dataArgs -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
         Just OD.Enum ->
-          return Sigma.returnImmediateS4
+          return Sigma.returnImmediateMux
         Just OD.Unary -> do
           specializedArgType <- specializeUnaryDataType h m name dataArgs
           clarifyType h context specializedArgType
@@ -810,24 +802,24 @@ clarifyType h context ty =
                     (DI.closureLayout (dataSize h))
                     [ envType,
                       C.null,
-                      C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+                      C.VarGlobal name arity
                     ]
           dataArgs' <- mapM (clarifyTypePlus h context) dataArgs
           liftIO $ callClosure h CC.normal cls dataArgs' [] []
     _ :< TM.Box t -> do
       clarifyType h context t
     _ :< TM.BoxNoema {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Embed {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Code t -> do
       clarifyType h context t
     _ :< TM.PrimType {} ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
     _ :< TM.Resource dd resourceID -> do
-      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.arityS4 (FCT.Cod BLT.Pointer)
+      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity
     _ :< TM.Void ->
-      return Sigma.returnImmediateS4
+      return Sigma.returnImmediateMux
 
 embody :: Handle -> Context -> [(BinderF TM.Type, TM.Term)] -> TM.Term -> App C.Comp
 embody h context xets cont =
@@ -837,10 +829,10 @@ embody h context xets cont =
     (mxt@(_, _, x, t), e) : rest -> do
       t' <- clarifyType h context t
       (valueVarName, value, valueVar) <- clarifyPlus h context e
-      relApp <- liftIO $ toRelevantAppWith (utilityHandle h) True valueVar t'
+      copyApp <- liftIO $ toCopyAppWith (utilityHandle h) True valueVar t'
       cont' <- embody h (extendContext [mxt] context) rest cont
       cont'' <- liftIO $ Linearize.linearizeUser (linearizeHandle h) [(x, t')] cont'
-      return $ Utility.bindLet [(valueVarName, value), (x, relApp)] cont''
+      return $ Utility.bindLet [(valueVarName, value), (x, copyApp)] cont''
 
 data TermBinding = TermBinding
   { termBindingIsReducible :: C.IsReducible,
@@ -923,7 +915,7 @@ clarifyStaticValue h context term =
           | otherwise ->
               raiseCritical m "Found a malformed unary data in Clarify.clarifyStaticValue"
         _ -> do
-          typeArgSlots <- mapM (staticTypeRep h context) (dataArgs ++ consImpArgs)
+          typeArgSlots <- mapM (staticMux h context) (dataArgs ++ consImpArgs)
           consArgSlots <- mapM (clarifyStaticValue h context) consArgs
           dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
           consInfo <- getConsInfoByDiscriminant h m discriminant (DI.consInfoList dataInfo)
@@ -952,7 +944,7 @@ clarifyStaticValue h context term =
     _ :< TM.Magic _ (M.LowMagic (LM.OpaqueValue e)) ->
       clarifyStaticValue h context e
     _ :< TM.TauIntro ty ->
-      staticTypeRep h context ty
+      staticMux h context ty
     m :< TM.Prim primValue ->
       case primValue of
         PV.Int _ size l ->
@@ -1038,42 +1030,42 @@ discriminantEntries shape discriminant =
     Just width ->
       [(CL.StoredDirect width, C.Int slotIntSize (D.reify discriminant))]
 
-staticTypeRep :: Handle -> Context -> TM.Type -> App C.Value
-staticTypeRep h context ty =
+staticMux :: Handle -> Context -> TM.Type -> App C.Value
+staticMux h context ty =
   case ty of
     _ :< TM.Tau ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Pi {} ->
-      return Sigma.closureS4
+      return Sigma.closureMux
     m :< TM.Data _ name dataArgs -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
         Just OD.Enum ->
-          return Sigma.immediateS4
+          return Sigma.immediateMux
         Just OD.Unary -> do
           specializedArgType <- specializeUnaryDataType h m name dataArgs
-          staticTypeRep h context specializedArgType
+          staticMux h context specializedArgType
         _ ->
-          return $ C.VarGlobal (DD.getFormDD name) Arity.arityS4 (FCT.Cod BLT.Pointer)
+          return $ C.VarGlobal (DD.getFormDD name) Arity.muxArity
     _ :< TM.Box t ->
-      staticTypeRep h context t
+      staticMux h context t
     _ :< TM.BoxNoema {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Embed {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Code t ->
-      staticTypeRep h context t
+      staticMux h context t
     _ :< TM.PrimType {} ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Void ->
-      return Sigma.immediateS4
+      return Sigma.immediateMux
     _ :< TM.Resource dd resourceID ->
-      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.arityS4 (FCT.Cod BLT.Pointer)
-    m :< TM.TVarGlobal {} ->
+      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity
+    m :< TM.TyVarGlobal {} ->
       clarifyType h context ty >>= staticClosureOf h m
     _ :< TM.TyApp {} ->
       registerTypeStub h context ty
-    m :< TM.TVar {} ->
+    m :< TM.TyVar {} ->
       raiseCritical m "Found a type variable inside an embedded value"
 
 registerTypeStub :: Handle -> Context -> TM.Type -> App C.Value
@@ -1081,13 +1073,13 @@ registerTypeStub h context ty = do
   stubID <- liftIO $ freshLocalNameID h (currentFunction context)
   let name = DD.appendText (currentFunction context) ("#type-stub." <> T.pack (show stubID))
   typeValue <- clarifyType h context ty
-  (switchName, switchVar) <- liftIO $ Gensym.createVar (gensymHandle h) "switch"
+  (selectorName, selectorVar) <- liftIO $ Gensym.createVar (gensymHandle h) "selector"
   (argName, argVar) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
   (extraName, extraVar) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
   (typeName, typeVar) <- liftIO $ Gensym.createVar (gensymHandle h) "type"
-  let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [switchVar, argVar, extraVar])
-  liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [switchName, argName, extraName] body)
-  return $ C.VarGlobal name Arity.arityS4 (FCT.Cod BLT.Pointer)
+  let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [selectorVar, argVar, extraVar])
+  liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [selectorName, argName, extraName] body)
+  return $ C.VarGlobal name Arity.muxArity
 
 newStaticDataLabel :: Handle -> IO T.Text
 newStaticDataLabel h = do
@@ -1113,7 +1105,7 @@ clarifyDataTypeDef h name dataParams consInfoList = do
   od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
   case od of
     Just OD.Enum ->
-      liftIO (Sigma.returnSigmaEnumS4 (sigmaHandle h) name O.Clear)
+      liftIO (Sigma.returnSigmaEnumMux (sigmaHandle h) name O.Transparent)
         >>= clarifyStmtDefineBody' h name xts
     Just OD.Unary -> do
       case consInfoList of
@@ -1125,7 +1117,7 @@ clarifyDataTypeDef h name dataParams consInfoList = do
     _ -> do
       let shape = DI.cellShapeOf (dataSize h) dataParams consInfoList
       dataInfo' <- mapM (clarifyDataClause h context shape dataParams) consInfoList
-      liftIO (Sigma.returnSigmaDataS4 (sigmaHandle h) name O.Opaque shape dataInfo')
+      liftIO (Sigma.returnSigmaDataMux (sigmaHandle h) name O.Opaque shape dataInfo')
         >>= clarifyStmtDefineBody' h name xts
 
 getDataCellByteSizeFromType :: Handle -> TM.Type -> App Int
@@ -1136,11 +1128,11 @@ getDataCellByteSizeFromType h t =
       return $ DI.shapeByteSize $ DI.cellShape (dataSize h) dataInfo
     _ :< TM.TyApp t' _ ->
       getDataCellByteSizeFromType h t'
-    m :< TM.TVarGlobal _ dataName -> do
+    m :< TM.TyVarGlobal _ dataName -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return $ DI.shapeByteSize $ DI.cellShape (dataSize h) dataInfo
     m :< _ ->
-      raiseCritical m "Clarify.getDataCellByteSizeFromType"
+      raiseCritical m "Kernel.Clarify.Clarify.getDataCellByteSizeFromType"
 
 clarifyDataClause ::
   Handle ->
@@ -1207,7 +1199,7 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
         Just OD.Unary -> do
           return (getFirstClause fallbackClause'' clauseList'', newChain)
         _ -> do
-          (_, dataInfo) <- lookupDataEntryFromType h m cursorType
+          (_, dataInfo) <- lookupDataEntryFromTypeOrCritical h m cursorType
           let shape = DI.cellShape (dataSize h) dataInfo
           case DI.shapeHeader shape of
             Nothing ->
@@ -1235,14 +1227,14 @@ getClauseDataGroup h term =
       liftIO $ OptimizableData.lookup (optDataHandle h) dataName
     _ :< TM.TyApp t _ -> do
       getClauseDataGroup h t
-    _ :< TM.TVarGlobal _ dataName -> do
+    _ :< TM.TyVarGlobal _ dataName -> do
       liftIO $ OptimizableData.lookup (optDataHandle h) dataName
     _ :< TM.PrimType (PT.Int _) -> do
       return $ Just OD.Enum
     _ :< TM.PrimType PT.Rune -> do
       return $ Just OD.Enum
     _ ->
-      raiseCritical' "Clarify.isEnumType"
+      raiseCritical' "Kernel.Clarify.Clarify.getClauseDataGroup"
 
 getConsInfoByDiscriminant ::
   Handle ->
@@ -1259,19 +1251,19 @@ getConsInfoByDiscriminant h m discriminant consInfoList = do
         then return consInfo
         else getConsInfoByDiscriminant h m discriminant rest
 
-lookupDataEntryFromType ::
+lookupDataEntryFromTypeOrCritical ::
   Handle ->
   Hint ->
   TM.Type ->
   App (DD.DefiniteDescription, DI.DataInfo (BinderF TM.Type))
-lookupDataEntryFromType h m t =
+lookupDataEntryFromTypeOrCritical h m t =
   case t of
     _ :< TM.Data _ dataName _ -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return (dataName, dataInfo)
     _ :< TM.TyApp t' _ ->
-      lookupDataEntryFromType h m t'
-    _ :< TM.TVarGlobal _ dataName -> do
+      lookupDataEntryFromTypeOrCritical h m t'
+    _ :< TM.TyVarGlobal _ dataName -> do
       dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
       return (dataName, dataInfo)
     _ ->
@@ -1366,7 +1358,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
           | otherwise ->
               raiseCritical' "Found a non-unary consArgs for unary ADT"
         _ -> do
-          (_, dataInfo) <- lookupDataEntryFromType h mCons cursorType
+          (_, dataInfo) <- lookupDataEntryFromTypeOrCritical h mCons cursorType
           layoutConsInfo <- getConsInfoByDiscriminant h mCons disc (DI.consInfoList dataInfo)
           when (length (DI.consParams layoutConsInfo) /= length consBinders) $
             raiseCritical mCons "Found a constructor layout arity mismatch"
@@ -1404,20 +1396,17 @@ clarifyMagic h context der = do
   case der of
     M.LowMagic magic -> do
       case magic of
-        LM.Cast from to value -> do
-          (fromVarName, from', fromVar) <- clarifyTypePlus h context from
-          (toVarName, to', toVar) <- clarifyTypePlus h context to
+        LM.Cast _ _ value -> do
           (valueVarName, value', valueVar) <- clarifyPlus h context value
           return $
-            Utility.bindLet [(fromVarName, from'), (toVarName, to'), (valueVarName, value')] $
-              C.Primitive (C.Magic (LM.Cast fromVar toVar valueVar))
-        LM.Store lt unit value pointer -> do
-          (unitVarName, unit', unitVar) <- clarifyTypePlus h context unit
+            Utility.bindLet [(valueVarName, value')] $
+              C.Primitive (C.Magic (LM.Cast () () valueVar))
+        LM.Store lt _ value pointer -> do
           (valueVarName, value', valueVar) <- clarifyPlus h context value
           (pointerVarName, pointer', pointerVar) <- clarifyPlus h context pointer
           return $
-            Utility.bindLet [(unitVarName, unit'), (valueVarName, value'), (pointerVarName, pointer')] $
-              C.Primitive (C.Magic (LM.Store lt unitVar valueVar pointerVar))
+            Utility.bindLet [(valueVarName, value'), (pointerVarName, pointer')] $
+              C.Primitive (C.Magic (LM.Store lt () valueVar pointerVar))
         LM.Load lt pointer -> do
           (pointerVarName, pointer', pointerVar) <- clarifyPlus h context pointer
           return $
@@ -1517,19 +1506,19 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
   let mxts = impParams ++ expParams ++ map fst defaultParams
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   case lamKind of
-    LK.Fix _ isDestPassing (_, _k, recFuncName, codType) -> do
+    LK.Fix _ isDestinationPassing (_, _k, recFuncName, codType) -> do
       let liftedName = DD.getMuDD (currentFunction context) recFuncName closureID
       let appParams = fvs ++ mxts
       let appArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) appParams
       let argumentConventions = map argumentConventionOfBinder appParams
-      let baseConv = if isDestPassing then CC.destination codType else CC.normal
+      let baseConv = if isDestinationPassing then CC.destination codType else CC.normal
       let conv = CC.withArguments argumentConventions baseConv
       let arity = Arity.fromInt $ length appArgs
-      let attr = AttrVG.Attr {arity, isConstLike = False, isDestPassing}
+      let attr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing}
       lamAttr <- do
         c <- liftIO $ Gensym.newCount (gensymHandle h)
         return $
-          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestPassing codType, identity = c}
+          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, identity = c}
       let lamApp =
             m
               :< TM.PiIntro
@@ -1542,29 +1531,29 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
       unless isAlreadyRegistered $ do
         let recFuncSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue lamApp)
         liftedBody <- liftIO $ Subst.subst (substHandle h) recFuncSubst e
-        let liftedSlots = sourceSlotsOf appParams
+        let liftedSourceFlags = getSourceFlags appParams
         (liftedParams, liftedBody') <- clarifyBinderBody h (newContext liftedName) appParams liftedBody
         envParam <- liftIO $ makeEnvParam h
         switchParam <- liftIO $ makeSwitchParam h
         let suffixParams = [fst envParam, fst switchParam]
         (destParam, liftedBody'') <-
-          if isDestPassing
+          if isDestinationPassing
             then do
               codType' <- clarifyType h (extendContext appParams $ newContext liftedName) codType
-              liftIO $ toDestPassing h codType' liftedBody'
+              liftIO $ toDestinationPassing h codType' liftedBody'
             else return (Nothing, liftedBody')
-        stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSlots liftedParams liftedParams suffixParams id liftedBody''
+        stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSourceFlags liftedParams liftedParams suffixParams id liftedBody''
         liftIO $ AuxEnv.insert (auxEnvHandle h) liftedName stmt
       liftIO $ registerDefaultEnvType h liftedName []
       clarifyTerm h context lamApp
-    LK.Normal mName isDestPassing codType -> do
+    LK.Normal mName isDestinationPassing codType -> do
       let name = DD.getLambdaDD (currentFunction context) mName closureID
       defaultValues <- registerDefaultFunctions h context name fvs impParams expParams defaultParams
-      let slots = sourceSlotsOf mxts
+      let sourceFlags = getSourceFlags mxts
       let lambdaContext =
             setCurrentFunction name $ extendContext (catMaybes [AttrL.fromAttr attrL] ++ mxts) context
       e' <- clarifyTerm h lambdaContext e
-      returnClosure h context closureID mName O.Clear isDestPassing codType fvs mxts slots defaultValues e'
+      returnClosure h context closureID mName O.Transparent isDestinationPassing codType fvs mxts sourceFlags defaultValues e'
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
 argumentConventionOfBinder (_, k, _, t) =
@@ -1582,7 +1571,7 @@ clarifyResourceSize :: TM.Term -> App C.Comp
 clarifyResourceSize resourceSize@(m :< _) = do
   case Resource.layoutOf resourceSize of
     Just Resource.Direct ->
-      return $ Utility.returnIntComp Switcher.directSize
+      return $ Utility.returnIntComp Selector.directSize
     Just (Resource.Flattened byteSize) ->
       return $ Utility.returnIntComp (toInteger byteSize)
     Nothing ->
@@ -1612,9 +1601,9 @@ clarifyPrimOp h context op m = do
   let mxts = zipWith (\x t -> (m, VK.normal, x, t)) xs paramTypeList
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   let codType' = fromPrimNum m codType
-  let slots = map (const False) mxts
+  let sourceFlags = map (const False) mxts
   let body = C.Primitive (C.PrimOp op varList)
-  returnClosure h context closureID (Just "primOp") O.Clear False codType' [] mxts slots [] body
+  returnClosure h context closureID (Just "primOp") O.Transparent False codType' [] mxts sourceFlags [] body
 
 freshLocalNameID :: Handle -> DD.DefiniteDescription -> IO Int
 freshLocalNameID h owner = do
@@ -1634,30 +1623,30 @@ returnClosure ::
   TM.Type ->
   [BinderF TM.Type] -> -- list of free variables in `lam (x1, ..., xn). e` (this must be a closed chain)
   [BinderF TM.Type] -> -- the `(x1 : A1, ..., xn : An)` in `lam (x1 : A1, ..., xn : An). e`
-  [Bool] -> -- which parameters are source-passing slots
+  [Bool] -> -- which parameters are source-passing
   [C.Value] -> -- default argument labels
   C.Comp -> -- the `e` in `lam (x1, ..., xn). e`
   App C.Comp
-returnClosure h context lamID mName opacity isDestPassing codType fvs xts slots defaultValues e = do
+returnClosure h context lamID mName opacity isDestinationPassing codType fvs xts sourceFlags defaultValues e = do
   fvs'' <- dropFst <$> clarifyBinder h context fvs
   xts'' <- dropFst <$> clarifyBinder h context xts
   envLayout <- closureEnvLayout h fvs
   let name = DD.getLambdaDD (currentFunction context) mName lamID
-  fvEnvSigma <- liftIO $ Sigma.closureEnvS4 (sigmaHandle h) name envLayout fvs'' defaultValues
+  fvEnvSigma <- liftIO $ Sigma.closureEnvMux (sigmaHandle h) name envLayout fvs'' defaultValues
   let fvEnv = C.SigmaIntro envLayout (map (C.VarLocal . fst) fvs'')
-  let arity = Arity.fromInt $ length xts'' + if isDestPassing then 3 else 2
+  let arity = Arity.fromInt $ length xts'' + if isDestinationPassing then 3 else 2
   isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
   unless isAlreadyRegistered $ do
     let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
     codType' <- clarifyType h codTypeContext codType
-    liftIO $ registerClosure h name opacity isDestPassing codType' slots xts'' envLayout fvs'' e
+    liftIO $ registerClosure h name opacity isDestinationPassing codType' sourceFlags xts'' envLayout fvs'' e
   return $
     C.UpIntro $
       C.SigmaIntro
         (DI.closureLayout (dataSize h))
         [ fvEnvSigma,
           fvEnv,
-          C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+          C.VarGlobal name arity
         ]
 
 closureEnvLayout :: Handle -> [BinderF TM.Type] -> App CL.CellLayout
@@ -1678,15 +1667,15 @@ registerClosure ::
   [(Ident, C.Comp)] ->
   C.Comp ->
   IO ()
-registerClosure h name opacity isDestPassing codType slots xts envLayout fvs e = do
+registerClosure h name opacity isDestinationPassing codType sourceFlags xts envLayout fvs e = do
   (envVarName, envVar) <- Gensym.createVar (gensymHandle h) "env"
   (switchVarName, switchVar) <- Gensym.createVar (gensymHandle h) "switch"
   let envEntries = fvs
   (slotNameList, slotVarList) <- mapAndUnzipM (const $ Gensym.createVar (gensymHandle h) "slot") envEntries
   hole <- Gensym.newIdentFromText (gensymHandle h) "_"
   (destParam, e') <-
-    if isDestPassing
-      then toDestPassing h codType e
+    if isDestinationPassing
+      then toDestinationPassing h codType e
       else return (Nothing, e)
   normalPrefix <- lambdaPrefixNormal h envLayout envEntries slotVarList envVar
   noeticPrefix <- lambdaPrefixNoetic h envLayout envEntries slotVarList envVar
@@ -1698,7 +1687,7 @@ registerClosure h name opacity isDestPassing codType slots xts envLayout fvs e =
         zipWith (\(x, _) slotVar -> (x, C.Primitive (C.Magic (LM.Load BLT.slot slotVar)))) envEntries slotVarList
   let unpackEnv = Utility.bindLet (allocList ++ [(hole, enumElim)] ++ loadList)
   let suffixParams = [envVarName, switchVarName]
-  stmt <- defineWithSourceEntries h name opacity destParam slots xts (fvs ++ xts) suffixParams unpackEnv e'
+  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts (fvs ++ xts) suffixParams unpackEnv e'
   AuxEnv.insert (auxEnvHandle h) name stmt
 
 callClosure ::
@@ -1710,7 +1699,7 @@ callClosure ::
   [(CC.Argument C.Comp, Maybe (Ident, C.Comp, C.Value))] ->
   IO C.Comp
 callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
-  let flag = if CC.isNoetic kind then C.intValue1 else C.intValue0
+  let flag = if CC.isNoetic kind then C.true else C.false
   let (passings, expArgs) = unzip expArgsWithPassings
   let (impNames, impComps, impVals) = unzip3 impArgs
   let (expNames, expComps, expVals) = unzip3 expArgs
@@ -1718,18 +1707,18 @@ callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
   defaultTriples <-
     resolveDefaultTriples h envTypeVarName envVar (impVals ++ expVals) defaultArgsWithPassings
   let (defNames, defComps, defVals) = unzip3 defaultTriples
-  (slotVals, slotBindings) <- mapAndUnzipM (passSlotArg h) (zip passings expVals)
-  let args = impVals ++ slotVals ++ defVals ++ [envVar, flag]
+  (expArgVals, expArgBindings) <- mapAndUnzipM (passExpArg h) (zip passings expVals)
+  let args = impVals ++ expArgVals ++ defVals ++ [envVar, flag]
   callComp <- buildCall h kind lamVar args
   let closureLayout = DI.closureLayout (dataSize h)
   return $
     Utility.bindLet [(closureVarName, e)] $
       C.SigmaElim (not $ CC.isNoetic kind) 0 closureLayout [envTypeVarName, envVarName, lamVarName] closureVar $
         Utility.bindLet (zip (impNames ++ expNames ++ defNames) (impComps ++ expComps ++ defComps)) $
-          foldr ($) callComp slotBindings
+          foldr ($) callComp expArgBindings
 
-passSlotArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)
-passSlotArg h (argumentConvention, v) =
+passExpArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)
+passExpArg h (argumentConvention, v) =
   case argumentConvention of
     CC.Plain ->
       return (v, id)
@@ -1755,8 +1744,8 @@ resolveDefaultTriple h envTypeVarName envVar prefixVals (i, mOverride) =
       return triple
     Nothing -> do
       (labelName, labelVar) <- Gensym.createVar (gensymHandle h) "label"
-      let labelSwitch = Switcher.switchValue (Switcher.defaultLabelSwitch i)
-      let labelComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [labelSwitch, C.null, C.null]
+      let labelSelector = Selector.selectorValue (Selector.defaultLabelSelector i)
+      let labelComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [labelSelector, C.null, C.null]
       defaultComp <-
         Utility.bindLet [(labelName, labelComp)]
           <$> callDefaultLabel h envTypeVarName envVar prefixVals labelVar
@@ -1803,7 +1792,7 @@ buildCall h kind lamVar args =
   case CC.destinationType kind of
     Just codType -> do
       sizeComp <- getSizeComp h codType
-      return $ C.OutputRequest sizeComp lamVar args
+      return $ C.DestinationCall sizeComp lamVar args
     Nothing ->
       return $ C.PiElimDownElim False lamVar args
 
@@ -1820,16 +1809,16 @@ callDefaultLabel ::
   IO C.Comp
 callDefaultLabel h envTypeVarName envVar prefixVals labelVar = do
   (envCopyName, envCopyVar) <- Gensym.createVar (gensymHandle h) "env"
-  let copySwitch = Switcher.switchValue Switcher.copySwitch
-  let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySwitch, envVar, C.null]
+  let copySelector = Selector.selectorValue Selector.copySelector
+  let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySelector, envVar, C.null]
   return $
     Utility.bindLet [(envCopyName, envCopyComp)] $
-      C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.intValue0])
+      C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.false])
 
 newClosureNames :: Handle -> IO ((Ident, C.Value), Ident, (Ident, C.Value), (Ident, C.Value))
 newClosureNames h = do
   closureVarInfo <- Gensym.createVar (gensymHandle h) "closure"
-  envTypeVarName <- Gensym.newIdentFromText (gensymHandle h) "exp"
+  envTypeVarName <- Gensym.newIdentFromText (gensymHandle h) "env-type"
   envVarInfo <- Gensym.createVar (gensymHandle h) "env"
   lamVarInfo <- Gensym.createVar (gensymHandle h) "thunk"
   return (closureVarInfo, envTypeVarName, envVarInfo, lamVarInfo)
@@ -1864,7 +1853,7 @@ lambdaPrefixNoetic ::
   IO C.Comp
 lambdaPrefixNoetic h envLayout fvs slotVarList envVar = do
   -- as == [APP-1, ..., APP-n]
-  as <- forM fvs $ \(x, t) -> Utility.toRelevantApp (utilityHandle h) (C.VarLocal x) t
+  as <- forM fvs $ \(x, t) -> Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
   (varNameList, varList) <- mapAndUnzipM (const $ Gensym.createVar (gensymHandle h) "pair") fvs
   storeBody <- storeValuesInSlots h varList slotVarList
   body <- Linearize.linearize (linearizeHandle h) fvs $ Utility.bindLet (zip varNameList as) storeBody
@@ -1880,7 +1869,7 @@ storeValuesInSlots h valueList slotVarList = do
   let storeBinderList =
         zip ignoredVarList $
           zipWith
-            (\value slotVar -> C.Primitive (C.Magic (LM.Store BLT.slot C.null value slotVar)))
+            (\value slotVar -> C.Primitive (C.Magic (LM.Store BLT.slot () value slotVar)))
             valueList
             slotVarList
   return $ Utility.bindLet storeBinderList (C.UpIntro C.null)

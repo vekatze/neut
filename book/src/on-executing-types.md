@@ -57,7 +57,7 @@ ptr
 Using the procedures above, we can construct a closed function that discards, copies, and reports the size of values of the type `item`. The copy operation either returns an owned copy or writes into caller-supplied storage:
 
 ```neut
-define exp-item(selector, v, extra) {
+define item(selector, v, extra) {
   if selector == 0 {
     // discard
     if extra == 1 {
@@ -81,16 +81,16 @@ define exp-item(selector, v, extra) {
 }
 ```
 
-`exp-item(selector, v, extra)` discards `v` if `selector` is 0, copies `v` if `selector` is 1, and reports the size of `item` if `selector` is 2. The `extra` argument controls whether discard releases outer storage and whether copy allocates owned storage or writes into caller-supplied storage. The return value of non-null-destination copy is ignored.
+`item(selector, v, extra)` discards `v` if `selector` is 0, copies `v` if `selector` is 1, and reports the size of `item` if `selector` is 2. The `extra` argument controls whether discard releases outer storage and whether copy allocates owned storage or writes into caller-supplied storage. The return value of non-null-destination copy is ignored.
 
 The type `item` is compiled into a pointer to this function.
 
 More generally, a type `a` is translated into a pointer to a closed function like the following:
 
 ```neut
-define exp-a(selector, v, extra) {
+define a(selector, v, extra) {
   if selector == 0 {
-    // a procedure that destroys `v`; `extra` decides whether to release outer storage
+    // a procedure that discards `v`; `extra` decides whether to release outer storage
   } else if selector == 1 {
     // a procedure that copies `v`; `extra` selects owned or caller-supplied storage
   } else {
@@ -99,11 +99,9 @@ define exp-a(selector, v, extra) {
 }
 ```
 
-We'll call such a closed function a resource exponential of `a`.
-
 ## Example Behavior of Types
 
-This `exp-item` is called when a variable isn't used:
+The function `item` is called when a variable isn't used:
 
 ```neut
 let x = New(10, 20);
@@ -112,11 +110,11 @@ print("hello") // `x` isn't used
 // ↓ (compile)
 
 let x = New(10, 20);
-let _ = exp-item(0, x, 1); // discard `x` by passing 0 as `selector`
+let _ = item(0, x, 1); // discard `x` by passing 0 as `selector`
 print("hello")
 ```
 
-This `exp-item` is also called when a variable is used more than once:
+The function `item` is also called when a variable is used more than once:
 
 ```neut
 let x = New(10, 20);
@@ -127,7 +125,7 @@ cont(a, b)
 // ↓ (compile)
 
 let x = New(10, 20);
-let x-copy = exp-item(1, x, null); // copy `x` by passing 1 as `selector`
+let x-copy = item(1, x, null); // copy `x` by passing 1 as `selector`
 let a = foo(x-copy);
 let b = bar(x);
 cont(a, b)
@@ -192,7 +190,7 @@ Thus, we can discard and copy values of polymorphic types.
 
 ## Algebraic Data Types
 
-ADTs also have resource exponentials, of course. Consider the following type:
+ADTs are also compiled into such functions, of course. Consider the following type:
 
 ```neut
 data list(a) {
@@ -201,7 +199,7 @@ data list(a) {
 }
 ```
 
-For `list(a)`, every value occupies the same number of bytes: a discriminant, a type descriptor for `a`, and the two fields of the largest payload (`Cons(a, list(a))`). For example, `Nil` and `Cons(10, xs)` are represented as follows:
+For `list(a)`, every value occupies the same number of bytes: a discriminant, the type `a`, and the two fields of the largest payload (`Cons(a, list(a))`). For example, `Nil` and `Cons(10, xs)` are represented as follows:
 
 ```neut
 (0, a, _, _)   // Nil: `0` is the discriminant; the trailing bytes are unused
@@ -211,7 +209,7 @@ For `list(a)`, every value occupies the same number of bytes: a discriminant, a 
 `list(a)` is therefore compiled into something like the following (a bit lengthy; you can skip to the following note if you prefer):
 
 ```neut
-define exp-list(selector, v, extra) {
+define list(selector, v, extra) {
   if selector == 0 {
     let d = get-discriminant(v);
     if d == 0 {
@@ -228,7 +226,7 @@ define exp-list(selector, v, extra) {
         free(v)
       };
       let _ = a(0, cons-head, 1); // ← discard the head of cons using v[1]
-      exp-list(0, cons-tail, 1)
+      list(0, cons-tail, 1)
     }
   } else if selector == 1 {
     let d = get-discriminant(v);
@@ -249,7 +247,7 @@ define exp-list(selector, v, extra) {
       // copy Cons
       let a = v[1];
       let cons-head-copy = a(1, v[2], null); // ← copy the head of cons using v[1]
-      let cons-tail-copy = exp-list(1, v[3], null);
+      let cons-tail-copy = list(1, v[3], null);
       store(ptr[0], d);
       store(ptr[1], a);
       store(ptr[2], cons-head-copy);
@@ -262,7 +260,7 @@ define exp-list(selector, v, extra) {
 }
 ```
 
-The point is that the type information in a value is loaded at runtime and used to discard/copy values. The same resource exponential also reports the fixed size used by the type. Even when a constructor carries fewer fields, the resource exponential still works on the fixed-size layout, leaving the unused bytes untouched.
+The point is that the type information in a value is loaded at runtime and used to discard/copy values. The same function also reports the fixed size used by the type. Even when a constructor carries fewer fields, the function still works on the fixed-size layout, leaving the unused bytes untouched.
 
 ## Advanced: Function Types
 

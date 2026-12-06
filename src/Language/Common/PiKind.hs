@@ -8,12 +8,12 @@ where
 
 import Binary.Derive (deriveBinary)
 import Language.Common.IsConstLike (IsConstLike)
-import Language.Common.IsDestPassing (IsDestPassing)
+import Language.Common.IsDestinationPassing (IsDestinationPassing)
 import Language.Common.StmtKind qualified as SK
 
 data PiKind
   = Normal IsConstLike
-  | DestPass IsConstLike
+  | DestinationPassing IsConstLike
   | DataIntro IsConstLike
   deriving (Show, Eq, Ord)
 
@@ -21,18 +21,18 @@ normal :: PiKind
 normal =
   Normal False
 
-fromStmtKind :: SK.BaseStmtKindTerm name binder t -> IsConstLike -> IsDestPassing -> PiKind
-fromStmtKind stmtKind isConstLike isDestPassing =
+fromStmtKind :: SK.StmtKindTerm t -> IsConstLike -> IsDestinationPassing -> PiKind
+fromStmtKind stmtKind isConstLike isDestinationPassing =
   case stmtKind of
     SK.DataIntro {} ->
       DataIntro isConstLike
     _ ->
-      makeFunctionKind isConstLike isDestPassing
+      makeFunctionKind isConstLike isDestinationPassing
 
-makeFunctionKind :: IsConstLike -> IsDestPassing -> PiKind
-makeFunctionKind isConstLike isDestPassing =
-  if isDestPassing
-    then DestPass isConstLike
+makeFunctionKind :: IsConstLike -> IsDestinationPassing -> PiKind
+makeFunctionKind isConstLike isDestinationPassing =
+  if isDestinationPassing
+    then DestinationPassing isConstLike
     else Normal isConstLike
 
 deriveBinary [''PiKind]

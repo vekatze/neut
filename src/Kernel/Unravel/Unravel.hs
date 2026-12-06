@@ -3,12 +3,10 @@ module Kernel.Unravel.Unravel
     Result (..),
     new,
     unravel,
-    unravelFromFile,
     checkTargetCapabilities,
     registerShiftMap,
     getSourceDependencyMap,
     getVisitedMainSourceList,
-    unravel',
     unravelModule,
     getModuleList,
   )
@@ -30,7 +28,6 @@ import Data.Sequence as Seq (Seq, empty, (><), (|>))
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Time
-import Gensym.CreateHandle qualified as Gensym
 import Kernel.Common.Artifact qualified as A
 import Kernel.Common.Capability qualified as Capability
 import Kernel.Common.CreateGlobalHandle qualified as Global
@@ -64,7 +61,7 @@ import Language.RawTerm.RawStmt (RawRequire (..), RawRequireItem (..))
 import Logger.Debug qualified as Logger
 import Logger.Hint
 import Path
-import Path.EnsureFileExistence (ensureFileExistence)
+import Path.Ensure (ensureFileExistence)
 import Path.IO
 import Path.Read (readTextFromPath)
 import SyntaxTree.Series qualified as SE
@@ -80,7 +77,7 @@ type PublicReachabilityMap =
 data Handle = Handle
   { globalHandle :: Global.Handle,
     visitEnvRef :: IORef (Map.HashMap (Path Abs File) VI.VisitInfo),
-    traceSourceListRef :: IORef [Source.Source],
+    activeSourceListRef :: IORef [Source.Source],
     sourceChildrenMapRef :: IORef (Map.HashMap (Path Abs File) [ImportItem]),
     sourceRequireMapRef :: IORef (Map.HashMap (Path Abs File) [(Hint, Capability.Capability)]),
     baseArtifactTimeMapRef :: IORef (Map.HashMap (Path Abs File) A.ArtifactTime),
@@ -99,7 +96,7 @@ data Demand
 new :: Global.Handle -> IO Handle
 new globalHandle = do
   visitEnvRef <- newIORef Map.empty
-  traceSourceListRef <- newIORef []
+  activeSourceListRef <- newIORef []
   sourceChildrenMapRef <- newIORef Map.empty
   sourceRequireMapRef <- newIORef Map.empty
   baseArtifactTimeMapRef <- newIORef Map.empty
@@ -111,35 +108,35 @@ getVisitedMainSourceList h =
   S.toList <$> readIORef (visitedMainSourceSetRef h)
 
 unravel :: Handle -> Module -> Target -> App Result
-unravel h baseModule t = do
+unravel h someModule t = do
   liftIO $ Logger.report (Global.loggerHandle (globalHandle h)) "Resolving file dependencies"
   case t of
     Main t' -> do
-      path <- entryPointPath baseModule t'
-      unravelFromFile h t baseModule path
-    Peripheral -> do
+      path <- entryPointPath someModule t'
+      unravelFromFile h t someModule path
+    WholeModule -> do
       registerShiftMap h
-      unravelFoundational h t baseModule
-    PeripheralSingle path -> do
-      unravelFromFile h t baseModule path
+      unravelFoundational h t someModule
+    SingleSource path -> do
+      unravelFromFile h t someModule path
 
 entryPointPath :: Module -> MainTarget -> App (Path Abs File)
-entryPointPath baseModule mainTarget =
+entryPointPath someModule mainTarget =
   case mainTarget of
     Zen path _ ->
       return path
     Named targetName _ ->
-      case getTargetPath baseModule targetName of
+      case getTargetPath someModule targetName of
         Just path ->
           return path
         Nothing ->
           raiseError' $ "No such target is defined: `" <> targetName <> "`"
 
 checkTargetCapabilities :: Handle -> Module -> MainTarget -> App ()
-checkTargetCapabilities h baseModule mainTarget = do
-  path <- entryPointPath baseModule mainTarget
-  source <- Module.sourceFromPath baseModule path
-  void $ checkCapabilities h (Main mainTarget) baseModule [source]
+checkTargetCapabilities h someModule mainTarget = do
+  path <- entryPointPath someModule mainTarget
+  source <- Module.sourceFromPath someModule path
+  void $ checkCapabilities h (Main mainTarget) someModule [source]
 
 unravelFromFile ::
   Handle ->
@@ -147,18 +144,18 @@ unravelFromFile ::
   Module ->
   Path Abs File ->
   App Result
-unravelFromFile h t baseModule path = do
-  Module.sourceFromPath baseModule path >>= unravel' h t baseModule
+unravelFromFile h t someModule path = do
+  Module.sourceFromPath someModule path >>= unravel' h t someModule
 
 unravel' :: Handle -> Target -> Module -> Source.Source -> App Result
-unravel' h t baseModule source = do
+unravel' h t someModule source = do
   registerShiftMap h
   prefetchSources h t [source]
   (_, sourceSeq) <- unravel'' h t source
   let sourceList = toList sourceSeq
   forM_ sourceSeq Source.ensureSourceExistence
   reportResolvedSources h sourceList
-  liveSourceSet <- checkCapabilities h t baseModule [source]
+  liveSourceSet <- checkCapabilities h t someModule [source]
   return $ Result sourceList liveSourceSet
 
 reportResolvedSources ::
@@ -198,8 +195,7 @@ registerShiftMap h = do
   unless isRegistered $ do
     axis <- liftIO newAxis
     let mainModule = getMainModule (Global.envHandle (globalHandle h))
-    let m = extractModule mainModule
-    arrowList <- unravelAntecedentArrow h axis m
+    arrowList <- unravelAntecedentArrow h axis (extractModule mainModule)
     moduleList <- liftIO $ readIORef $ moduleListRef axis
     cAxis <- liftIO newCAxis
     compressedMap <- compressMap cAxis (Map.fromList arrowList) arrowList
@@ -303,13 +299,13 @@ type VisitMap =
 newAxis :: IO Axis
 newAxis = do
   visitMapRef <- liftIO $ newIORef Map.empty
-  traceListRef <- liftIO $ newIORef []
+  activePathListRef <- liftIO $ newIORef []
   moduleListRef <- liftIO $ newIORef []
   return Axis {..}
 
 data Axis = Axis
   { visitMapRef :: IORef VisitMap,
-    traceListRef :: IORef [Path Abs File],
+    activePathListRef :: IORef [Path Abs File],
     moduleListRef :: IORef [Module]
   }
 
@@ -320,20 +316,20 @@ unravelAntecedentArrow h axis currentModule = do
   path <- Module.getModuleFilePath moduleHandle Nothing (moduleID currentModule)
   case Map.lookup path visitMap of
     Just VI.Active -> do
-      pathList <- liftIO $ readIORef $ traceListRef axis
+      pathList <- liftIO $ readIORef $ activePathListRef axis
       raiseCyclicPath path pathList
     Just VI.Finish ->
       return []
     Nothing -> do
       liftIO $ modifyIORef' (visitMapRef axis) $ Map.insert path VI.Active
-      liftIO $ modifyIORef' (traceListRef axis) $ (:) path
+      liftIO $ modifyIORef' (activePathListRef axis) $ (:) path
       liftIO $ modifyIORef' (moduleListRef axis) $ (:) currentModule
       let children = map (MID.Library . dependencyDigest . snd) $ Map.toList $ moduleDependency currentModule
       arrows <- fmap concat $ forM children $ \moduleID -> do
         path' <- Module.getModuleFilePath moduleHandle Nothing moduleID
         Module.readModule moduleHandle path' >>= unravelAntecedentArrow h axis
       liftIO $ modifyIORef' (visitMapRef axis) $ Map.insert path VI.Finish
-      liftIO $ modifyIORef' (traceListRef axis) (drop 1)
+      liftIO $ modifyIORef' (activePathListRef axis) (drop 1)
       return $ getAntecedentArrow currentModule ++ arrows
 
 unravelModule :: Handle -> Module -> App [Module]
@@ -348,13 +344,13 @@ unravelModule' h axis currentModule = do
   path <- Module.getModuleFilePath moduleHandle Nothing (moduleID currentModule)
   case Map.lookup path visitMap of
     Just VI.Active -> do
-      pathList <- liftIO $ readIORef $ traceListRef axis
+      pathList <- liftIO $ readIORef $ activePathListRef axis
       raiseCyclicPath path pathList
     Just VI.Finish ->
       return []
     Nothing -> do
       liftIO $ modifyIORef' (visitMapRef axis) $ Map.insert path VI.Active
-      liftIO $ modifyIORef' (traceListRef axis) $ (:) path
+      liftIO $ modifyIORef' (activePathListRef axis) $ (:) path
       let children = map (MID.Library . dependencyDigest . snd) $ Map.toList $ moduleDependency currentModule
       arrows <- fmap concat $ forM children $ \moduleID -> do
         path' <- Module.getModuleFilePath moduleHandle Nothing moduleID
@@ -363,15 +359,15 @@ unravelModule' h axis currentModule = do
           then Module.readModule moduleHandle path' >>= unravelModule' h axis
           else return []
       liftIO $ modifyIORef' (visitMapRef axis) $ Map.insert path VI.Finish
-      liftIO $ modifyIORef' (traceListRef axis) (drop 1)
+      liftIO $ modifyIORef' (activePathListRef axis) (drop 1)
       return $ currentModule : arrows
 
 getModuleList :: Handle -> [Source.Source] -> App [Module]
 getModuleList h sourceList = do
   let moduleList = map Source.sourceModule sourceList
-  let mainModule = getMainModule (Global.envHandle (globalHandle h))
+  let mainModule = extractModule $ getMainModule (Global.envHandle (globalHandle h))
   compressedMap <- liftIO $ Antecedent.get (Global.antecedentHandle (globalHandle h))
-  (_, reversedIDList) <- collectDependedFirst (Global.moduleHandle (globalHandle h)) compressedMap (S.empty, []) (extractModule mainModule)
+  (_, reversedIDList) <- collectDependedFirst (Global.moduleHandle (globalHandle h)) compressedMap (S.empty, []) mainModule
   let moduleMap = Map.fromList $ map (\m -> (moduleID m, m)) moduleList
   return $ mapMaybe (`Map.lookup` moduleMap) $ reverse reversedIDList
 
@@ -407,21 +403,21 @@ unravel'' h t source = do
   let path = Source.sourceFilePath source
   case Map.lookup path visitEnv of
     Just VI.Active -> do
-      traceSourceList <- liftIO $ readIORef (traceSourceListRef h)
-      raiseCyclicPath path (map Source.sourceFilePath traceSourceList)
+      activeSourceList <- liftIO $ readIORef (activeSourceListRef h)
+      raiseCyclicPath path (map Source.sourceFilePath activeSourceList)
     Just VI.Finish -> do
-      artifactTime <- Artifact.lookup (Global.artifactHandle (globalHandle h)) path
+      artifactTime <- Artifact.lookupOrCritical (Global.artifactHandle (globalHandle h)) path
       return (artifactTime, Seq.empty)
     Nothing -> do
       when (M.moduleID (Source.sourceModule source) == MID.Main) $ do
         liftIO $ modifyIORef' (visitedMainSourceSetRef h) $ S.insert path
       liftIO $ insertToVisitEnv h path VI.Active
-      liftIO $ pushToTraceSourceList h source
+      liftIO $ pushActiveSource h source
       children <- getChildren h source
       results <- forM children $ \item -> do
         (childArtifactTimeOrNone, childSeq) <- unravelImportItem h t item
         return (item, childArtifactTimeOrNone, childSeq)
-      _ <- liftIO $ popFromTraceSourceList h
+      _ <- liftIO $ popActiveSource h
       liftIO $ insertToVisitEnv h path VI.Finish
       baseArtifactTime <- getBaseArtifactTime h t source
       let artifactTimeList = [childTime | (_, Just childTime, _) <- results]
@@ -435,13 +431,13 @@ insertToVisitEnv :: Handle -> Path Abs File -> VI.VisitInfo -> IO ()
 insertToVisitEnv h k v =
   modifyIORef' (visitEnvRef h) $ Map.insert k v
 
-pushToTraceSourceList :: Handle -> Source.Source -> IO ()
-pushToTraceSourceList h source =
-  modifyIORef' (traceSourceListRef h) $ (:) source
+pushActiveSource :: Handle -> Source.Source -> IO ()
+pushActiveSource h source =
+  modifyIORef' (activeSourceListRef h) $ (:) source
 
-popFromTraceSourceList :: Handle -> IO ()
-popFromTraceSourceList h =
-  modifyIORef' (traceSourceListRef h) (drop 1)
+popActiveSource :: Handle -> IO ()
+popActiveSource h =
+  modifyIORef' (activeSourceListRef h) (drop 1)
 
 unravelImportItem :: Handle -> Target -> ImportItem -> App (Maybe A.ArtifactTime, Seq Source.Source)
 unravelImportItem h t importItem = do
@@ -453,23 +449,23 @@ unravelImportItem h t importItem = do
       return (Nothing, Seq.empty)
 
 unravelFoundational :: Handle -> Target -> Module -> App Result
-unravelFoundational h t baseModule = do
+unravelFoundational h t someModule = do
   let shiftToLatestHandle = STL.new (Global.antecedentHandle (globalHandle h))
-  children <- Module.getAllSourceInModule baseModule
+  children <- Module.getAllSourceInModule someModule
   children' <- mapM (STL.shiftToLatest shiftToLatestHandle) children
   prefetchSources h t children'
   seqList <- mapM (fmap snd . unravel'' h t) children'
   let sourceList = toList $ foldl' (><) Seq.empty seqList
   reportResolvedSources h sourceList
-  liveSourceSet <- checkCapabilities h t baseModule children'
+  liveSourceSet <- checkCapabilities h t someModule children'
   return $ Result sourceList liveSourceSet
 
 getArtifactTime :: [A.ArtifactTime] -> [A.ArtifactTime] -> A.ArtifactTime -> A.ArtifactTime
 getArtifactTime artifactTimeList liveArtifactTimeList artifactTime = do
-  let cacheTime = getItemTime' (map A.cacheTime artifactTimeList) $ A.cacheTime artifactTime
+  let definitionCacheTime = getItemTime' (map A.definitionCacheTime artifactTimeList) $ A.definitionCacheTime artifactTime
   let llvmTime = getItemTime' (map A.llvmTime liveArtifactTimeList) $ A.llvmTime artifactTime
   let objectTime = getItemTime' (map A.objectTime liveArtifactTimeList) $ A.objectTime artifactTime
-  A.ArtifactTime {cacheTime, llvmTime, objectTime}
+  A.ArtifactTime {definitionCacheTime, llvmTime, objectTime}
 
 prefetchSources :: Handle -> Target -> [Source.Source] -> App ()
 prefetchSources h t roots =
@@ -517,17 +513,17 @@ readBaseArtifactTime gh t source staticFilePathList = do
   liftIO $
     Artifact.insertInputModTimes (Global.artifactHandle gh) (Source.sourceFilePath source) $
       map ManageCache.toRecordedModTime inputModTimeList
-  cachePath <- Path.getSourceCachePath h t source
-  cacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
+  cachePath <- Path.getDefinitionCachePath h t source
+  definitionCacheTime <- liftIO $ getFreshCacheTime inputModTimeList cachePath
   case t of
     Main {} -> do
-      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime cacheTime
-      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime cacheTime
-      return A.ArtifactTime {cacheTime, llvmTime, objectTime}
-    Peripheral ->
-      return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
-    PeripheralSingle {} ->
-      return A.ArtifactTime {cacheTime, llvmTime = Nothing, objectTime = Nothing}
+      llvmTime <- Path.sourceToOutputPath h t OK.LLVM source >>= liftIO . getFreshDerivedTime definitionCacheTime
+      objectTime <- Path.sourceToOutputPath h t OK.Object source >>= liftIO . getFreshDerivedTime definitionCacheTime
+      return A.ArtifactTime {definitionCacheTime, llvmTime, objectTime}
+    WholeModule ->
+      return A.ArtifactTime {definitionCacheTime, llvmTime = Nothing, objectTime = Nothing}
+    SingleSource {} ->
+      return A.ArtifactTime {definitionCacheTime, llvmTime = Nothing, objectTime = Nothing}
 
 getItemTime' ::
   [Maybe UTCTime] ->
@@ -557,8 +553,8 @@ getFreshCacheTime inputModTimeList cachePath = do
         else return Nothing
 
 getFreshDerivedTime :: Maybe UTCTime -> Path Abs File -> IO (Maybe UTCTime)
-getFreshDerivedTime cacheTime itemPath = do
-  case cacheTime of
+getFreshDerivedTime definitionCacheTime itemPath = do
+  case definitionCacheTime of
     Nothing ->
       return Nothing
     Just cacheModTime -> do
@@ -613,12 +609,11 @@ parseSourceHeader h localHandle currentSource = do
   requiredList <- mapM interpretRequireItem $ concatMap (SE.extract . requireItemsOf . fst) requireList
   liftIO $ insertAtomically (sourceRequireMapRef h) filePath requiredList
   let m = newSourceHint filePath
-  gensymHandle <- liftIO Gensym.createHandle
-  let importHandle = Import.new gensymHandle (globalHandle h) localHandle
+  let importHandle = Import.new (globalHandle h) localHandle
   Import.interpretImport importHandle m currentSource importList
 
 requireItemsOf :: RawRequire -> SE.Series RawRequireItem
-requireItemsOf (RawRequire _ _ requireItems _) =
+requireItemsOf (RawRequire _ requireItems) =
   requireItems
 
 interpretRequireItem :: RawRequireItem -> App (Hint, Capability.Capability)
@@ -634,8 +629,8 @@ targetEnvironment h =
   Capability.providedBy $ Platform.getTargetPlatform $ Global.platformHandle $ globalHandle h
 
 demandList :: Handle -> Target -> Module -> [(Demand, S.Set Capability.Capability)]
-demandList h t baseModule =
-  if moduleUniversal baseModule
+demandList h t someModule =
+  if moduleUniversal someModule
     then map ((,) ByUniversality) Capability.everyProvidedSet
     else case t of
       Main _ ->
@@ -644,10 +639,10 @@ demandList h t baseModule =
         []
 
 checkCapabilities :: Handle -> Target -> Module -> [Source.Source] -> App (S.Set (Path Abs File))
-checkCapabilities h t baseModule roots = do
+checkCapabilities h t someModule roots = do
   sourceChildrenMap <- liftIO $ getSourceChildrenMap h
   let (graph, rootNodes) = buildSourceGraph sourceChildrenMap roots
-  forM_ (demandList h t baseModule) $ \(demand, environment) ->
+  forM_ (demandList h t someModule) $ \(demand, environment) ->
     void $ walkReachable graph environment (ensureCapabilitiesAreProvided h demand environment) rootNodes
   reachable <- walkReachable graph (targetEnvironment h) (\_ _ -> return ()) rootNodes
   return $ S.fromList $ map (graphPaths graph IntMap.!) $ IntSet.toList reachable
@@ -718,14 +713,14 @@ walkReachable ::
   App IntSet.IntSet
 walkReachable graph environment visit roots = do
   visitedRef <- liftIO $ newIORef IntSet.empty
-  let go trace (source, i) = do
+  let go reversedChain (source, i) = do
         visited <- liftIO $ readIORef visitedRef
         unless (IntSet.member i visited) $ do
           liftIO $ modifyIORef' visitedRef $ IntSet.insert i
-          visit (reverse trace) source
+          visit (reverse reversedChain) source
           forM_ (IntMap.findWithDefault [] i (graphEdges graph)) $ \(liveness, childSource, j) ->
             when (isLiveIn environment liveness) $
-              go (source : trace) (childSource, j)
+              go (source : reversedChain) (childSource, j)
   mapM_ (go []) roots
   liftIO $ readIORef visitedRef
 
@@ -741,29 +736,29 @@ ensureCapabilitiesAreProvided h demand environment importChain source = do
   let requiredList = Map.lookupDefault [] (Source.sourceFilePath source) requireMap
   forM_ requiredList $ \(m, capability) -> do
     unless (S.member capability environment) $ do
-      let (blamed, trace) = blame h m $ importChain ++ [source]
+      let (blamed, blamedChain) = blame h m $ importChain ++ [source]
       modulePathMap <- liftIO $ ModulePath.get (Global.modulePathHandle (globalHandle h))
-      traceText <- liftIO $ mapM (ModulePath.renderCanonicalSource modulePathMap) trace
+      chainText <- liftIO $ mapM (ModulePath.renderCanonicalSource modulePathMap) blamedChain
       raiseError blamed $
         renderUnavailable demand (Global.platformHandle (globalHandle h)) capability
-          <> renderTrace traceText
+          <> renderImportChain chainText
 
 blame :: Handle -> Hint -> [Source.Source] -> (Hint, [Source.Source])
-blame h m trace = do
+blame h m importChain = do
   let mainModuleID = moduleID $ extractModule $ getMainModule (Global.envHandle (globalHandle h))
   let isInside source = moduleID (Source.sourceModule source) == mainModuleID
-  case span isInside trace of
+  case span isInside importChain of
     (inside@(_ : _), outside@(firstOutside : _))
       | Just importHint <- Source.sourceHint firstOutside ->
           (importHint, last inside : outside)
     _ ->
       (m, [])
 
-renderTrace :: [T.Text] -> T.Text
-renderTrace traceText =
-  if null traceText
+renderImportChain :: [T.Text] -> T.Text
+renderImportChain chainText =
+  if null chainText
     then ""
-    else ":\n" <> showCycle traceText
+    else ":\n" <> showCycle chainText
 
 renderUnavailable :: Demand -> Platform.Handle -> Capability.Capability -> T.Text
 renderUnavailable demand platformHandle capability =
@@ -793,9 +788,9 @@ insertAtomically ref k v =
   atomicModifyIORef' ref $ \m -> (Map.insert k v m, ())
 
 getAntecedentArrow :: Module -> [(MID.ModuleID, Module)]
-getAntecedentArrow baseModule = do
-  let antecedents = moduleAntecedents baseModule
-  map (\antecedent -> (MID.Library antecedent, baseModule)) antecedents
+getAntecedentArrow someModule = do
+  let antecedents = moduleAntecedents someModule
+  map (\antecedent -> (MID.Library antecedent, someModule)) antecedents
 
 newtype CAxis = CAxis
   { cacheMapRef :: IORef STL.ShiftMap

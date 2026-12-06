@@ -1,12 +1,11 @@
 module Kernel.Common.Target
   ( Target (..),
-    TargetSummary (..),
+    TargetDefinition (..),
     MainTarget (..),
     emptyZen,
     getEntryPointName,
     getTargetConfig,
-    getCompileOption,
-    getLinkOption,
+    getClangOption,
     getExecuteCommand,
     getTargetName,
   )
@@ -23,19 +22,19 @@ import Path
 
 data Target
   = Main MainTarget
-  | Peripheral
-  | PeripheralSingle (Path Abs File)
+  | WholeModule
+  | SingleSource (Path Abs File)
   deriving (Show, Eq)
 
-data TargetSummary = TargetSummary
+data TargetDefinition = TargetDefinition
   { entryPoint :: SL.SourceLocator,
-    targetPlatform :: (Hint, PlatformPattern),
+    targetPlatformPattern :: (Hint, PlatformPattern),
     targetConfig :: TargetConfig
   }
   deriving (Show, Eq)
 
 data MainTarget
-  = Named T.Text TargetSummary
+  = Named T.Text TargetDefinition
   | Zen (Path Abs File) TargetConfig
   deriving (Show, Eq)
 
@@ -54,24 +53,20 @@ getEntryPointName target =
 getTargetConfig :: MainTarget -> TargetConfig
 getTargetConfig target =
   case target of
-    Named _ targetSummary ->
-      targetConfig targetSummary
+    Named _ targetDefinition ->
+      targetConfig targetDefinition
     Zen _ zenConfig ->
       zenConfig
 
-getCompileOption :: Target -> [String]
-getCompileOption target =
+getClangOption :: Target -> CL.ClangOption
+getClangOption target =
   case target of
-    Peripheral {} ->
-      []
-    PeripheralSingle {} ->
-      []
+    WholeModule {} ->
+      CL.empty
+    SingleSource {} ->
+      CL.empty
     Main mainTarget ->
-      map T.unpack $ CL.compileOption $ clangOption $ getTargetConfig mainTarget
-
-getLinkOption :: MainTarget -> [String]
-getLinkOption =
-  map T.unpack . CL.linkOption . clangOption . getTargetConfig
+      clangOption $ getTargetConfig mainTarget
 
 getTargetName :: MainTarget -> Maybe T.Text
 getTargetName target =

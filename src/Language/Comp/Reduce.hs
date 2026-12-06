@@ -8,7 +8,6 @@ where
 import Data.HashMap.Strict qualified as Map
 import Data.IntMap qualified as IntMap
 import Data.Set qualified as S
-import Gensym.Handle qualified as Gensym
 import Language.Common.CellLayout qualified as CL
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
@@ -21,14 +20,13 @@ import Language.Comp.Subst qualified as Subst
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
-    gensymHandle :: Gensym.Handle,
     defMap :: C.DefMap,
     subst :: C.SubstValue,
     unfolding :: S.Set DD.DefiniteDescription
   }
 
-new :: Subst.Handle -> Gensym.Handle -> C.DefMap -> Handle
-new substHandle gensymHandle defMap = do
+new :: Subst.Handle -> C.DefMap -> Handle
+new substHandle defMap = do
   let subst = IntMap.empty
   let unfolding = S.empty
   Handle {..}
@@ -49,10 +47,10 @@ reduce h term = do
       let v' = Subst.substValue (subst h) v
       let ds' = map (Subst.substValue (subst h)) ds
       case v' of
-        C.VarGlobal x _ _ -> do
+        C.VarGlobal x _ -> do
           case Map.lookup x (defMap h) of
             Just (opacity, xs, body)
-              | (forceInline || opacity == O.Clear) && S.notMember x (unfolding h) -> do
+              | (forceInline || opacity == O.Transparent) && S.notMember x (unfolding h) -> do
                   instantiate (h {unfolding = S.insert x (unfolding h)}) xs ds' body
             _ ->
               return $ C.PiElimDownElim forceInline v' ds'
@@ -83,16 +81,16 @@ reduce h term = do
           defaultBranch' <- reduce h defaultBranch
           es' <- mapM (reduce h) es
           return $ C.EnumElim fvInfo' v' defaultBranch' (zip cs es')
-    C.OutputProvide dest sizeComp result -> do
+    C.DestinationReturn dest sizeComp result -> do
       let dest' = Subst.substValue (subst h) dest
       sizeComp' <- reduce h sizeComp
       result' <- reduce h result
-      reduceOutputProvide h dest' sizeComp' result'
-    C.OutputRequest sizeComp f vs -> do
+      reduceDestinationReturn h dest' sizeComp' result'
+    C.DestinationCall sizeComp f vs -> do
       sizeComp' <- reduce h sizeComp
       let f' = Subst.substValue (subst h) f
       let vs' = map (Subst.substValue (subst h)) vs
-      return $ C.OutputRequest sizeComp' f' vs'
+      return $ C.DestinationCall sizeComp' f' vs'
     C.Primitive prim -> do
       case prim of
         C.Magic (LM.Cast _ _ value) ->
@@ -141,28 +139,28 @@ reduceSigmaElim h shouldDeallocate slotIndex layout xs v e = do
             _ ->
               return $ C.SigmaElim shouldDeallocate slotIndex layout xs v e'
 
-reduceOutputProvide :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
-reduceOutputProvide h dest sizeComp result = do
+reduceDestinationReturn :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
+reduceDestinationReturn h dest sizeComp result = do
   case result of
-    C.OutputRequest _ f args ->
+    C.DestinationCall _ f args ->
       reduce h $ C.PiElimDownElim False f (dest : args)
     C.UpElim flag x e1 e2 -> do
-      e2' <- reduceOutputProvide h dest sizeComp e2
+      e2' <- reduceDestinationReturn h dest sizeComp e2
       return $ C.UpElim flag x e1 e2'
     C.SigmaElim shouldDeallocate slotIndex layout ys v e -> do
-      e' <- reduceOutputProvide h dest sizeComp e
+      e' <- reduceDestinationReturn h dest sizeComp e
       return $ C.SigmaElim shouldDeallocate slotIndex layout ys v e'
     C.Free x size e -> do
-      e' <- reduceOutputProvide h dest sizeComp e
+      e' <- reduceDestinationReturn h dest sizeComp e
       return $ C.Free x size e'
     C.EnumElim fvInfo disc defaultBranch caseList -> do
-      defaultBranch' <- reduceOutputProvide h dest sizeComp defaultBranch
-      caseList' <- mapM (traverse (reduceOutputProvide h dest sizeComp)) caseList
+      defaultBranch' <- reduceDestinationReturn h dest sizeComp defaultBranch
+      caseList' <- mapM (traverse (reduceDestinationReturn h dest sizeComp)) caseList
       Subst.refresh (substHandle h) $ C.EnumElim fvInfo disc defaultBranch' caseList'
     C.Unreachable ->
       return C.Unreachable
     _ ->
-      return $ C.OutputProvide dest sizeComp result
+      return $ C.DestinationReturn dest sizeComp result
 
 reduceUpElim :: Handle -> C.IsReducible -> Ident -> C.Comp -> C.Comp -> IO C.Comp
 reduceUpElim h isReducible x e1 e2 = do

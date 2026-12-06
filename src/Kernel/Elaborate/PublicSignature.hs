@@ -27,20 +27,20 @@ import Language.Term.Term qualified as TM
 import Logger.Hint
 
 checkStmt :: Global.Handle -> Module.Module -> Stmt.Stmt -> App ()
-checkStmt globalHandle baseModule stmt =
+checkStmt globalHandle currentModule stmt =
   case stmt of
-    Stmt.StmtDefine _ _ _ _ name impParams expParams defaultParams codType _ -> do
+    Stmt.StmtDefineTerm _ _ _ _ name impParams expParams defaultParams codType _ -> do
       let binderList = impParams ++ expParams ++ map fst defaultParams
-      checkSignatureTypeList globalHandle baseModule name $ collectBinderTypes binderList ++ [codType]
+      checkSignatureTypeList globalHandle currentModule name $ collectBinderTypes binderList ++ [codType]
     Stmt.StmtDefineType _ stmtKind _ name impParams expParams defaultParams codType body -> do
       let binderList = impParams ++ expParams ++ map fst defaultParams
-      checkSignatureTypeList globalHandle baseModule name $
+      checkSignatureTypeList globalHandle currentModule name $
         collectBinderTypes binderList ++ [codType] ++ collectTypeBody stmtKind body
     Stmt.StmtDefineResource {} ->
       return ()
     Stmt.StmtTrope {} ->
       return ()
-    Stmt.StmtVariadic {} ->
+    Stmt.StmtRule {} ->
       return ()
     Stmt.StmtForeign _ ->
       return ()
@@ -50,14 +50,14 @@ checkStmt globalHandle baseModule stmt =
       return ()
 
 checkGeist :: Global.Handle -> Module.Module -> G.Geist TM.Type -> App ()
-checkGeist globalHandle baseModule geist = do
-  checkSignatureTypeList globalHandle baseModule (G.name geist) $
+checkGeist globalHandle currentModule geist = do
+  checkSignatureTypeList globalHandle currentModule (G.name geist) $
     collectBinderTypes (G.impParams geist ++ G.expParams geist ++ G.defaultParams geist)
       ++ [G.cod geist]
 
 checkTropeEntry :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> Stmt.TropeEntry -> App ()
-checkTropeEntry globalHandle baseModule name tropeEntry =
-  checkSignatureTypeList globalHandle baseModule name $
+checkTropeEntry globalHandle currentModule name tropeEntry =
+  checkSignatureTypeList globalHandle currentModule name $
     Stmt.tropeEntryTargetArgs tropeEntry
       ++ collectBinderTypes (Stmt.tropeEntryExpParams tropeEntry ++ Stmt.tropeEntryDefaultParams tropeEntry)
       ++ [Stmt.tropeEntryCodType tropeEntry]
@@ -75,12 +75,12 @@ collectBinderTypes binderList =
   flip map binderList $ \(_, _, _, t) -> t
 
 checkSignatureTypeList :: Global.Handle -> Module.Module -> DD.DefiniteDescription -> [TM.Type] -> App ()
-checkSignatureTypeList globalHandle baseModule ownerName typeList = do
+checkSignatureTypeList globalHandle currentModule ownerName typeList = do
   unless (DD.isCompilerGenerated ownerName) $
     forM_ (concatMap collectTypeDDs typeList) $ \(m, depName) -> do
       unless (AV.allowsAsSignatureDependency ownerName depName) $
         raiseSignatureVisibilityError globalHandle m ownerName depName
-      isReachable <- isPubliclyReachableFrom globalHandle m baseModule depName
+      isReachable <- isPubliclyReachableFrom globalHandle m currentModule depName
       unless isReachable $
         raiseSignatureVisibilityError globalHandle m ownerName depName
 
@@ -120,9 +120,9 @@ collectTypeDDs typ =
   case typ of
     _ :< TM.Tau ->
       []
-    _ :< TM.TVar {} ->
+    _ :< TM.TyVar {} ->
       []
-    m :< TM.TVarGlobal _ name ->
+    m :< TM.TyVarGlobal _ name ->
       [(m, name)]
     _ :< TM.TyApp t args ->
       concatMap collectTypeDDs (t : args)

@@ -1,11 +1,9 @@
 module CodeParser.Parser
   ( Parser,
-    createParseError,
     nonSymbolCharSet,
     asTokens,
     asLabel,
     runParser,
-    spaceConsumer,
     lexeme,
     delimiter,
     string,

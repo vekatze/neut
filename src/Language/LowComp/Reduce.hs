@@ -37,11 +37,11 @@ reduce' h sub lowComp = do
       let sub' = IntMap.insert (Ident.toInt x) (LC.VarLocal x') sub
       cont' <- reduce' h sub' cont
       return $ LC.Let x' op' cont'
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let op' = substOp sub op
       cont' <- reduce' h sub cont
-      return $ LC.Cont op' cont'
-    LC.Switch d t defaultBranch ces phiList cont -> do
+      return $ LC.Perform op' cont'
+    LC.Switch d defaultBranch ces phiList cont -> do
       let d' = substLowValue sub d
       let (cs, es) = unzip ces
       es' <- mapM (reduce' h sub) es
@@ -50,12 +50,11 @@ reduce' h sub lowComp = do
       let newSub = IntMap.fromList $ zipWith (\(x, _) (y, _) -> (Ident.toInt x, LC.VarLocal y)) phiList phiList'
       let sub' = IntMap.union newSub sub
       cont' <- reduce' h sub' cont
-      return $ LC.Switch d' t defaultBranch' (zip cs es') phiList' cont'
-    LC.TailCall mustTail codType d tds -> do
+      return $ LC.Switch d' defaultBranch' (zip cs es') phiList' cont'
+    LC.TailCall mustTail d ds -> do
       let d' = substLowValue sub d
-      let (ts, ds) = unzip tds
       let ds' = map (substLowValue sub) ds
-      return $ LC.TailCall mustTail codType d' (zip ts ds')
+      return $ LC.TailCall mustTail d' ds'
     LC.Unreachable ->
       return LC.Unreachable
     LC.Phi ds -> do

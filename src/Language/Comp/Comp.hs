@@ -9,12 +9,10 @@ module Language.Comp.Comp
     IsReducible,
     DefMap,
     toDefMap,
-    Label,
     fromCompStmt,
     getCompStmtName,
-    intValue0,
-    intValue1,
-    mulInt64,
+    false,
+    true,
     isUnreachable,
     null,
   )
@@ -34,22 +32,18 @@ import Language.Common.CellLayout qualified as CL
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify
 import Language.Common.LowMagic
 import Language.Common.Opacity
 import Language.Common.PrimNumSize
 import Language.Common.PrimOp
-import Language.Common.PrimOp.BinaryOp qualified as BOp
-import Language.Common.PrimType qualified as PT
 import Language.Comp.EnumCase hiding (Int)
-import Logger.Hint (Hint)
 import Prelude hiding (null)
 
 data Value
   = VarLocal Ident
-  | VarGlobal DD.DefiniteDescription Arity (FCT.ForeignCodType BaseLowType)
+  | VarGlobal DD.DefiniteDescription Arity
   | VarStaticBytes BS.ByteString
   | SigmaIntro CL.CellLayout [Value]
   | StaticSigmaIntro T.Text CL.CellLayout [Value]
@@ -62,7 +56,7 @@ instance Show Value where
     case v of
       VarLocal x ->
         T.unpack $ toText' x
-      VarGlobal dd _ _ ->
+      VarGlobal dd _ ->
         T.unpack $ DD.reify dd
       VarStaticBytes bytes ->
         show $ BS.unpack bytes
@@ -81,17 +75,14 @@ type ForceInline = Bool
 
 type ShouldDeallocate = Bool
 
-type Label =
-  Ident
-
 data Comp
   = PiElimDownElim ForceInline Value [Value] -- ((force v) v1 ... vn)
   | SigmaElim ShouldDeallocate Int CL.CellLayout [Ident] Value Comp
   | UpIntro Value
   | UpElim IsReducible Ident Comp Comp
   | EnumElim [(Int, Value)] Value Comp [(EnumCase, Comp)]
-  | OutputProvide Value Comp Comp -- dest, size, result
-  | OutputRequest Comp Value [Value] -- size, callee, args
+  | DestinationReturn Value Comp Comp -- dest, size, result
+  | DestinationCall Comp Value [Value] -- size, callee, args
   | Primitive Primitive
   | Free Value (Maybe Int) Comp -- pointer, number of bytes to deallocate
   | Unreachable
@@ -150,18 +141,18 @@ renderCompBuilder level comp =
         <> btext "\n"
         <> indent level
         <> btext "}"
-    OutputProvide dest sizeComp result ->
+    DestinationReturn dest sizeComp result ->
       indent level
-        <> btext "output-provide "
+        <> btext "destination-return "
         <> bshow dest
         <> btext " {\n"
         <> renderCompSection (level + 1) "size-comp" sizeComp
         <> renderCompSection (level + 1) "result" result
         <> indent level
         <> btext "}"
-    OutputRequest sizeComp f vs ->
+    DestinationCall sizeComp f vs ->
       indent level
-        <> btext "output-request "
+        <> btext "destination-call "
         <> bshow f
         <> btext "("
         <> bintercalate (map bshow vs)
@@ -264,7 +255,7 @@ renderValueBuilder value =
   case value of
     VarLocal x ->
       B.fromText $ toText' x
-    VarGlobal dd _ _ ->
+    VarGlobal dd _ ->
       B.fromText $ DD.reify dd
     VarStaticBytes bytes ->
       B.fromString $ show $ BS.unpack bytes
@@ -297,7 +288,7 @@ data Primitive
   | AllocOpaque Value -- number of bytes to allocate; never canceled
   | Realloc Value Value -- ptr, size-in-bytes
   | Memcpy Value Value Value -- (dest, src, size-in-bytes)
-  | Magic (LowMagic BaseLowType Value Value)
+  | Magic (LowMagic BaseLowType () Value)
   deriving (Show)
 
 type SubstValue =
@@ -306,7 +297,7 @@ type SubstValue =
 data CompStmt
   = Def DD.DefiniteDescription Opacity [Ident] Comp
   | Foreign [F.Foreign]
-  | Expose [(Hint, DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
+  | Expose [(DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
 
 fromCompStmt :: CompStmt -> Maybe (Opacity, [Ident], Comp)
 fromCompStmt cs =
@@ -336,17 +327,13 @@ toDefMap stmtList =
   Map.fromList $
     mapMaybe (\stmt -> (,) <$> getCompStmtName stmt <*> fromCompStmt stmt) stmtList
 
-intValue0 :: Value
-intValue0 =
+false :: Value
+false =
   Int IntSize1 0
 
-intValue1 :: Value
-intValue1 =
+true :: Value
+true =
   Int IntSize1 1
-
-mulInt64 :: Value -> Value -> Primitive
-mulInt64 x y =
-  PrimOp (PrimBinaryOp BOp.Mul (PT.Int IntSize64) (PT.Int IntSize64)) [x, y]
 
 isUnreachable :: Comp -> Bool
 isUnreachable comp =
@@ -361,9 +348,9 @@ isUnreachable comp =
       isUnreachable e1 || isUnreachable e2
     EnumElim _ _ defaultBranch branchList ->
       isUnreachable defaultBranch && all (isUnreachable . snd) branchList
-    OutputProvide _ _ result ->
+    DestinationReturn _ _ result ->
       isUnreachable result
-    OutputRequest {} ->
+    DestinationCall {} ->
       False
     Primitive {} ->
       False

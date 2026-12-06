@@ -3,15 +3,15 @@ module Kernel.Clarify.Internal.Sigma
     DataConstructorInfo (..),
     FieldLayout (..),
     new,
-    makeImmediateS4,
-    makeClosureS4,
-    immediateS4,
-    closureS4,
-    returnImmediateS4,
-    returnClosureS4,
-    closureEnvS4,
-    returnSigmaDataS4,
-    returnSigmaEnumS4,
+    makeImmediateMux,
+    makeClosureMux,
+    immediateMux,
+    closureMux,
+    returnImmediateMux,
+    returnClosureMux,
+    closureEnvMux,
+    returnSigmaDataMux,
+    returnSigmaEnumMux,
     introCell,
     bindFieldsInPlace,
     materializeInlineField,
@@ -24,17 +24,15 @@ import Data.IntMap qualified as IntMap
 import Data.Maybe (mapMaybe)
 import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Linearize qualified as Linearize
-import Kernel.Clarify.Internal.Utility (ResourceSpec (..))
+import Kernel.Clarify.Internal.Utility (MuxSpec (..))
 import Kernel.Clarify.Internal.Utility qualified as Utility
 import Language.Common.Arity qualified as Arity
-import Language.Common.BaseLowType qualified as BLT
 import Language.Common.CellLayout qualified as CL
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DataSize qualified as DS
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify (toInt)
 import Language.Common.LowMagic qualified as LM
@@ -42,8 +40,8 @@ import Language.Common.Opacity qualified as O
 import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar qualified as Gensym
 import Language.Comp.EnumCase qualified as EC
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as Subst
-import Language.Comp.Switcher qualified as Switcher
 
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
@@ -70,83 +68,83 @@ new gensymHandle linearizeHandle utilityHandle dataSize = do
 
 globalPointer :: DD.DefiniteDescription -> Arity.Arity -> C.Value
 globalPointer name arity =
-  C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+  C.VarGlobal name arity
 
-makeImmediateS4 :: Handle -> IO C.CompStmt
-makeImmediateS4 h = do
-  switch <- Gensym.createVar (gensymHandle h) "switch"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra <- Gensym.createVar (gensymHandle h) "extra"
+makeImmediateMux :: Handle -> IO C.CompStmt
+makeImmediateMux h = do
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
   let discard = C.UpIntro C.null
   let copy = C.UpIntro argVar
-  Utility.makeSwitcherStmt (utilityHandle h) O.Clear DD.imm $
-    ResourceSpec
-      { switch,
+  Utility.makeMuxStmt (utilityHandle h) O.Transparent DD.imm $
+    MuxSpec
+      { selector,
         arg,
         extra,
         discard,
         copy,
-        size = Utility.returnIntComp Switcher.directSize,
+        size = Utility.returnIntComp Selector.directSize,
         defaultValues = []
       }
 
-makeClosureS4 :: Handle -> IO C.CompStmt
-makeClosureS4 h = do
+makeClosureMux :: Handle -> IO C.CompStmt
+makeClosureMux h = do
   (env, envVar) <- Gensym.createVar (gensymHandle h) "env"
   hole1 <- Gensym.newIdentFromText (gensymHandle h) "unused-sigarg"
   hole2 <- Gensym.newIdentFromText (gensymHandle h) "unused-sigarg"
-  let xts = [(env, returnImmediateS4), (hole1, C.UpIntro envVar), (hole2, returnImmediateS4)]
-  resourceSpec <- makeResourceSpecWithLayout h (DI.closureLayout (dataSize h)) xts
-  Utility.makeSwitcherStmt (utilityHandle h) O.Clear DD.cls resourceSpec
+  let xts = [(env, returnImmediateMux), (hole1, C.UpIntro envVar), (hole2, returnImmediateMux)]
+  muxSpec <- makeMuxSpecWithLayout h (DI.closureLayout (dataSize h)) xts
+  Utility.makeMuxStmt (utilityHandle h) O.Transparent DD.cls muxSpec
 
-returnImmediateS4 :: C.Comp
-returnImmediateS4 =
-  C.UpIntro immediateS4
+returnImmediateMux :: C.Comp
+returnImmediateMux =
+  C.UpIntro immediateMux
 
-returnClosureS4 :: C.Comp
-returnClosureS4 = do
-  C.UpIntro $ globalPointer DD.cls Arity.arityS4
+returnClosureMux :: C.Comp
+returnClosureMux = do
+  C.UpIntro $ globalPointer DD.cls Arity.muxArity
 
-immediateS4 :: C.Value
-immediateS4 =
-  globalPointer DD.imm Arity.arityS4
+immediateMux :: C.Value
+immediateMux =
+  globalPointer DD.imm Arity.muxArity
 
-closureS4 :: C.Value
-closureS4 =
-  globalPointer DD.cls Arity.arityS4
+closureMux :: C.Value
+closureMux =
+  globalPointer DD.cls Arity.muxArity
 
-makeResourceSpecWithLayout :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> IO ResourceSpec
-makeResourceSpecWithLayout h layout xts = do
-  switch <- Gensym.createVar (gensymHandle h) "switch"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra@(_, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
-  discard <- sigmaT h layout xts argVar extraVar
-  copy <- sigma4 h layout xts argVar extraVar
+makeMuxSpecWithLayout :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> IO MuxSpec
+makeMuxSpecWithLayout h layout xts = do
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  (extra, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
+  discard <- sigmaDiscard h layout xts argVar extraVar
+  copy <- sigmaCopy h layout xts argVar extraVar
   let size = Utility.returnIntComp (toInteger $ CL.cellByteSize layout)
-  return $ ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues = []}
+  return $ MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
 
--- sigmaT [(x1, t1), ..., (xn, tn)] arg shouldRelease   ~>
+-- sigmaDiscard [(x1, t1), ..., (xn, tn)] arg shouldRelease   ~>
 --   let-without-free (x1, ..., xn) = arg;
 --   <linearize x1, ..., xn>;
 --   if shouldRelease == 1 { free arg };  -- free the outer storage only when requested
---   bind _ = t1 @ (0, x1, 1);           -- drop each field (owned drop)
+--   bind _ = t1 @ (0, x1, 1);           -- discard each field (owned discard)
 --   ...
---   tn @ (0, xn, 1)                     -- the last drop is a tail call
-sigmaT ::
+--   tn @ (0, xn, 1)                     -- the last discard is a tail call
+sigmaDiscard ::
   Handle ->
   CL.CellLayout ->
   [(Ident, C.Comp)] ->
   C.Value ->
   C.Value ->
   IO C.Comp
-sigmaT h layout xts argVar shouldRelease = do
+sigmaDiscard h layout xts argVar shouldRelease = do
   unitList <- forM xts $ \(x, t) -> do
-    Utility.toAffineApp (utilityHandle h) (C.VarLocal x) t
-  body <- releaseThenDrop h shouldRelease argVar layout unitList
+    Utility.toDiscardApp (utilityHandle h) (C.VarLocal x) t
+  body <- releaseThenDiscard h shouldRelease argVar layout unitList
   body' <- Linearize.linearize (linearizeHandle h) xts body
   return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
 
--- sigma4 [(x1, t1), ..., (xn, tn)] arg dest   ~>
+-- sigmaCopy [(x1, t1), ..., (xn, tn)] arg dest   ~>
 --   bind target = (dest == null) ? malloc(n words) : dest;
 --   let-without-free (x1, ..., xn) = arg;
 --   <linearize x1, ..., xn>;
@@ -154,8 +152,8 @@ sigmaT h layout xts argVar shouldRelease = do
 --   ...
 --   bind _ = store (tn @ (1, xn, null)) into target[n-1];
 --   return target     -- owned: the freshly-allocated target; placed: the given dest (ignored by caller)
-sigma4 :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> C.Value -> C.Value -> IO C.Comp
-sigma4 h layout xts argVar dest = do
+sigmaCopy :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> C.Value -> C.Value -> IO C.Comp
+sigmaCopy h layout xts argVar dest = do
   copyWithDestination h layout dest $ \target -> do
     copyEntries <- copyFieldsInto h target layout 0 (directEntries layout xts)
     holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "_") copyEntries
@@ -163,22 +161,22 @@ sigma4 h layout xts argVar dest = do
     body' <- Linearize.linearize (linearizeHandle h) xts bodyBase
     return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
 
-releaseThenDrop :: Handle -> C.Value -> C.Value -> CL.CellLayout -> [C.Comp] -> IO C.Comp
-releaseThenDrop h shouldRelease v layout drops = do
+releaseThenDiscard :: Handle -> C.Value -> C.Value -> CL.CellLayout -> [C.Comp] -> IO C.Comp
+releaseThenDiscard h shouldRelease v layout discards = do
   releaseHole <- Gensym.newIdentFromText (gensymHandle h) "_"
-  holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") drops
+  holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") discards
   let release = freeOuterStorageIfRequested shouldRelease v layout (C.UpIntro C.null)
-  return $ C.UpElim True releaseHole release $ sequenceDrops (zip holes drops)
+  return $ C.UpElim True releaseHole release $ sequenceDiscards (zip holes discards)
 
-sequenceDrops :: [(Ident, C.Comp)] -> C.Comp
-sequenceDrops drops =
-  case drops of
+sequenceDiscards :: [(Ident, C.Comp)] -> C.Comp
+sequenceDiscards discards =
+  case discards of
     [] ->
       C.UpIntro C.null
-    [(_, lastDrop)] ->
-      lastDrop
-    (hole, drop') : rest ->
-      C.UpElim True hole drop' $ sequenceDrops rest
+    [(_, lastDiscard)] ->
+      lastDiscard
+    (hole, discard') : rest ->
+      C.UpElim True hole discard' $ sequenceDiscards rest
 
 freeOuterStorageIfRequested :: C.Value -> C.Value -> CL.CellLayout -> C.Comp -> C.Comp
 freeOuterStorageIfRequested shouldRelease value layout cont = do
@@ -231,77 +229,77 @@ copyDirectValueIntoField h dest layout slotIndex width x t = do
   destSlotName <- Gensym.newIdentFromText (gensymHandle h) "dest-slot"
   copiedName <- Gensym.newIdentFromText (gensymHandle h) "copied"
   storeName <- Gensym.newIdentFromText (gensymHandle h) "_"
-  copy <- Utility.toRelevantApp (utilityHandle h) (C.VarLocal x) t
+  copy <- Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
   let destSlot = fieldAddress dest layout slotIndex
   let lowType = CL.widthBaseLowType width
-  let store = C.Primitive $ C.Magic $ LM.Store lowType C.null (C.VarLocal copiedName) (C.VarLocal destSlotName)
+  let store = C.Primitive $ C.Magic $ LM.Store lowType () (C.VarLocal copiedName) (C.VarLocal destSlotName)
   return $
     C.UpElim True destSlotName destSlot $
       C.UpElim True copiedName copy $
         C.UpElim True storeName store $
           C.UpIntro C.null
 
-closureEnvS4 ::
+closureEnvMux ::
   Handle ->
   DD.DefiniteDescription ->
   CL.CellLayout ->
   [(Ident, C.Comp)] ->
   [C.Value] ->
   IO C.Value
-closureEnvS4 h closureName layout mxts defaultValues =
+closureEnvMux h closureName layout mxts defaultValues =
   case mxts of
     []
       | null defaultValues ->
-          return immediateS4 -- performance optimization; not necessary for correctness
+          return immediateMux -- performance optimization; not necessary for correctness
     _ -> do
       let name = DD.getClosureEnvDD closureName
-      resourceSpec <- makeResourceSpecWithLayout h layout mxts
-      let resourceSpec' = resourceSpec {defaultValues}
-      liftIO $ Utility.registerSwitcher (utilityHandle h) O.Clear name resourceSpec'
-      return $ globalPointer name Arity.arityS4
+      muxSpec <- makeMuxSpecWithLayout h layout mxts
+      let muxSpec' = muxSpec {defaultValues}
+      liftIO $ Utility.registerMux (utilityHandle h) O.Transparent name muxSpec'
+      return $ globalPointer name Arity.muxArity
 
-returnSigmaDataS4 ::
+returnSigmaDataMux ::
   Handle ->
   DD.DefiniteDescription ->
   O.Opacity ->
   DI.CellShape ->
   [DataConstructorInfo] ->
   IO C.Comp
-returnSigmaDataS4 h dataName opacity shape dataInfo = do
-  switch <- Gensym.createVar (gensymHandle h) "switch"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra@(_, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
-  discard <- sigmaDataT h shape dataInfo argVar extraVar
-  copy <- sigmaData4 h shape dataInfo argVar extraVar
+returnSigmaDataMux h dataName opacity shape dataInfo = do
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  (extra, extraVar) <- Gensym.createVar (gensymHandle h) "extra"
+  discard <- sigmaDataDiscard h shape dataInfo argVar extraVar
+  copy <- sigmaDataCopy h shape dataInfo argVar extraVar
   let dataName' = DD.getFormDD dataName
-  Utility.registerSwitcher (utilityHandle h) opacity dataName' $ do
+  Utility.registerMux (utilityHandle h) opacity dataName' $ do
     let size = Utility.returnIntComp (toInteger $ DI.shapeByteSize shape)
-    ResourceSpec {switch, arg, extra, discard, copy, size, defaultValues = []}
-  return $ C.UpIntro $ globalPointer dataName' Arity.arityS4
+    MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
+  return $ C.UpIntro $ globalPointer dataName' Arity.muxArity
 
-returnSigmaEnumS4 ::
+returnSigmaEnumMux ::
   Handle ->
   DD.DefiniteDescription ->
   O.Opacity ->
   IO C.Comp
-returnSigmaEnumS4 h dataName opacity = do
-  switch <- Gensym.createVar (gensymHandle h) "switch"
-  arg@(_, argVar) <- Gensym.createVar (gensymHandle h) "arg"
-  extra <- Gensym.createVar (gensymHandle h) "extra"
+returnSigmaEnumMux h dataName opacity = do
+  selector <- Gensym.newIdentFromText (gensymHandle h) "selector"
+  (arg, argVar) <- Gensym.createVar (gensymHandle h) "arg"
+  extra <- Gensym.newIdentFromText (gensymHandle h) "extra"
   let discard = C.UpIntro C.null
   let copy = C.UpIntro argVar
   let dataName' = DD.getFormDD dataName
-  Utility.registerSwitcher (utilityHandle h) opacity dataName' $
-    ResourceSpec
-      { switch,
+  Utility.registerMux (utilityHandle h) opacity dataName' $
+    MuxSpec
+      { selector,
         arg,
         extra,
         discard,
         copy,
-        size = Utility.returnIntComp Switcher.directSize,
+        size = Utility.returnIntComp Selector.directSize,
         defaultValues = []
       }
-  return $ C.UpIntro $ globalPointer dataName' Arity.arityS4
+  return $ C.UpIntro $ globalPointer dataName' Arity.muxArity
 
 sigmaData ::
   Handle ->
@@ -330,47 +328,47 @@ sigmaData h shape resourceHandler dataInfo arg = do
         C.UpElim False localName (C.UpIntro arg) $
           C.UpElim True disc loadDiscriminant enumElim
 
-sigmaDataT :: Handle -> DI.CellShape -> [DataConstructorInfo] -> C.Value -> C.Value -> IO C.Comp
-sigmaDataT h shape dataInfo arg shouldRelease = do
-  sigmaData h shape (\info -> sigmaBinderT h shape info shouldRelease) dataInfo arg
+sigmaDataDiscard :: Handle -> DI.CellShape -> [DataConstructorInfo] -> C.Value -> C.Value -> IO C.Comp
+sigmaDataDiscard h shape dataInfo arg shouldRelease = do
+  sigmaData h shape (\info -> sigmaBinderDiscard h shape info shouldRelease) dataInfo arg
 
-sigmaData4 :: Handle -> DI.CellShape -> [DataConstructorInfo] -> C.Value -> C.Value -> IO C.Comp
-sigmaData4 h shape dataInfo arg dest = do
+sigmaDataCopy :: Handle -> DI.CellShape -> [DataConstructorInfo] -> C.Value -> C.Value -> IO C.Comp
+sigmaDataCopy h shape dataInfo arg dest = do
   case dataInfo of
     [] ->
       return $ C.UpIntro arg
     info : _ -> do
       copyWithDestination h (cellLayout info) dest $ \target -> do
-        sigmaData h shape (\info' -> sigmaBinder4 h shape info' target) dataInfo arg
+        sigmaData h shape (\info' -> sigmaBinderCopy h shape info' target) dataInfo arg
 
 -- discarder of one data constructor (layout: [disc | a1..ak | field1..fieldm]).
--- sigmaBinderT info shouldRelease v   ~>
+-- sigmaBinderDiscard info shouldRelease v   ~>
 --   let-without-free (disc, a1..ak, <field slots>) = v;
 --   <linearize ...>;
---   bind _ = disc @ (0, _, 1);                -- owned-drop the header
---   bind _ = a_i @ (0, _, 1);                 -- owned-drop the type args
---   bind _ = <drop inline field_j in place>;
+--   bind _ = disc @ (0, _, 1);                -- owned-discard the header
+--   bind _ = a_i @ (0, _, 1);                 -- owned-discard the type args
+--   bind _ = <discard inline field_j in place>;
 --   if shouldRelease == 1 { free v };         -- free the outer storage only when requested
---   bind _ = <drop direct field_k>;
+--   bind _ = <discard direct field_k>;
 --   ...
---   <drop the last direct field>              -- a tail call
-sigmaBinderT :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
-sigmaBinderT h shape info shouldRelease v = do
+--   <discard the last direct field>              -- a tail call
+sigmaBinderDiscard :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
+sigmaBinderDiscard h shape info shouldRelease v = do
   headerEntries <- makeHeaderEntries h shape
   let typeArgEntries = typeParams info
   let fields = consParams info
   let readEntries = headerEntries ++ typeArgEntries
   readApps <- forM readEntries $ \(x, t) -> do
-    Utility.toAffineApp (utilityHandle h) (C.VarLocal x) t
+    Utility.toDiscardApp (utilityHandle h) (C.VarLocal x) t
   let inlineFields = [(x, field) | (x, field@FieldLayout {fieldShape = CL.StoredFlat _}) <- fields]
   let directFields = [(x, field) | (x, field@FieldLayout {fieldShape = CL.StoredDirect _}) <- fields]
-  inlineDrops <- forM inlineFields $ \(x, field) -> do
-    Utility.toDropInPlaceAppWith (utilityHandle h) True (C.VarLocal x) (fieldType field)
-  directDrops <- forM directFields $ \(x, field) -> do
-    Utility.toAffineApp (utilityHandle h) (C.VarLocal x) (fieldType field)
-  let as = readApps ++ inlineDrops
+  inlineDiscards <- forM inlineFields $ \(x, field) -> do
+    Utility.toDiscardInPlaceAppWith (utilityHandle h) True (C.VarLocal x) (fieldType field)
+  directDiscards <- forM directFields $ \(x, field) -> do
+    Utility.toDiscardApp (utilityHandle h) (C.VarLocal x) (fieldType field)
+  let as = readApps ++ inlineDiscards
   holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "arg") as
-  afterRelease <- releaseThenDrop h shouldRelease v (cellLayout info) directDrops
+  afterRelease <- releaseThenDiscard h shouldRelease v (cellLayout info) directDiscards
   let bodyBase = Utility.bindLet (zip holes as) afterRelease
   let fieldStart = length headerEntries + length typeArgEntries
   bodyWithFields <- bindFieldsInPlace h v (cellLayout info) fieldStart (map (fmap fieldShape) fields) bodyBase
@@ -378,15 +376,15 @@ sigmaBinderT h shape info shouldRelease v = do
   return $ C.SigmaElim False 0 (cellLayout info) (map fst readEntries) v body'
 
 -- copier of one data constructor into dest (layout: [disc | a1..ak | field1..fieldm]).
--- sigmaBinder4 info dest v   ~>
+-- sigmaBinderCopy info dest v   ~>
 --   let-without-free (disc, a1..ak, <field slots>) = v;
 --   <linearize ...>;
 --   bind _ = store (disc @ (1, _, null)) into dest[slot];   -- owned-copy the header, store into slot
 --   bind _ = store (a_i @ (1, _, null)) into dest[slot];    -- owned-copy the type args, store into slot
 --   bind _ = <copy field_j into dest>;
 --   return ()
-sigmaBinder4 :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
-sigmaBinder4 h shape info dest v = do
+sigmaBinderCopy :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
+sigmaBinderCopy h shape info dest v = do
   headerEntries <- makeHeaderEntries h shape
   let n = length headerEntries
   let typeArgEntries = typeParams info
@@ -407,7 +405,7 @@ makeHeaderEntries h shape =
       return []
     Just _ -> do
       disc <- Gensym.newIdentFromText (gensymHandle h) "unused-sigarg"
-      return [(disc, returnImmediateS4)]
+      return [(disc, returnImmediateMux)]
 
 copyFieldsInto :: Handle -> C.Value -> CL.CellLayout -> Int -> [(Ident, FieldLayout)] -> IO [C.Comp]
 copyFieldsInto h dest layout slotIndex fields = do

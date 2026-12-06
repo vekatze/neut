@@ -6,30 +6,24 @@ module Command.Get.Get
 where
 
 import App.App (App)
+import App.Run (raiseError')
 import Command.Common.Check qualified as Check
 import Command.Common.Clean qualified as Clean
 import Command.Common.Fetch qualified as Fetch
 import CommandParser.Config.Get
-import Console.Handle qualified as Console
 import Control.Monad
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Handle.Global.Path qualified as Path
-import Kernel.Common.Handle.Global.Reuse qualified as Reuse
-import Kernel.Common.LocalArchive qualified as LocalArchive
-import Kernel.Common.ModuleURL (ModuleURL (ModuleURL))
-import Logger.Handle qualified as Logger
+import Kernel.Common.Module qualified as M
+import Kernel.Common.ModuleURL qualified as MU
+import Kernel.Common.ProcessContext (ProcessContext)
 import Prelude hiding (log)
 
 data Handle = Handle
   { fetchHandle :: Fetch.Handle,
     envHandle :: Env.Handle,
     cleanHandle :: Clean.Handle,
-    checkHandle :: Check.Handle,
-    consoleHandle :: Console.Handle,
-    loggerHandle :: Logger.Handle,
-    localArchiveMap :: LocalArchive.LocalArchiveMap,
-    reuseHandle :: Reuse.Handle
+    processContext :: ProcessContext
   }
 
 new ::
@@ -38,19 +32,15 @@ new ::
 new globalHandle = do
   let envHandle = Global.envHandle globalHandle
   let fetchHandle = Fetch.new globalHandle
-  let checkHandle = Check.new globalHandle
   cleanHandle <- Clean.new globalHandle
-  let consoleHandle = Global.consoleHandle globalHandle
-  let loggerHandle = Global.loggerHandle globalHandle
-  let localArchiveMap = Global.localArchiveMap globalHandle
-  let reuseHandle = Global.reuseHandle globalHandle
+  let processContext = Global.getProcessContext globalHandle
   return $ Handle {..}
 
 get :: Handle -> Config -> App ()
 get h cfg = do
-  let mainModule = Env.getMainModule (envHandle h)
-  Path.ensureNotInDependencyDir mainModule
+  M.ensureNotInDependencyDir (Env.getMainModule (envHandle h))
+  url <- either raiseError' return $ MU.fromText $ moduleURLText cfg
   Clean.clean (cleanHandle h)
-  Fetch.insertDependency (fetchHandle h) (moduleAliasText cfg) (ModuleURL $ moduleURLText cfg)
-  h' <- Global.new (consoleHandle h) (loggerHandle h) (localArchiveMap h) (reuseHandle h) Nothing Nothing
+  Fetch.insertDependency (fetchHandle h) (moduleAliasText cfg) url
+  h' <- Global.new (processContext h) Nothing Nothing
   void $ Check.checkAllOrFail (Check.new h') Nothing

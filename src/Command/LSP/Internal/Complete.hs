@@ -28,17 +28,18 @@ import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Antecedent qualified as Antecedent
 import Kernel.Common.Handle.Global.Path qualified as Path
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.LocalVarTree qualified as LVT
 import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module
+import Kernel.Common.Module.GetDependency qualified as GetDependency
 import Kernel.Common.Module.GetModule qualified as GetModule
 import Kernel.Common.RawImportSummary
 import Kernel.Common.Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
 import Kernel.Common.Target
 import Kernel.Common.TopCandidate
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
 import Kernel.Unravel.Unravel qualified as Unravel
 import Language.Common.Availability qualified as AV
 import Language.Common.BaseName qualified as BN
@@ -63,6 +64,7 @@ data Handle = Handle
     pathHandle :: Path.Handle,
     antecedentHandle :: Antecedent.Handle,
     getModuleHandle :: GetModule.Handle,
+    getDependencyHandle :: GetDependency.Handle,
     sourceReflectHandle :: SourceReflect.Handle,
     gacHandle :: GAC.Handle
   }
@@ -71,6 +73,7 @@ new :: Global.Handle -> IO Handle
 new globalHandle@(Global.Handle {..}) = do
   unravelHandle <- liftIO $ Unravel.new globalHandle
   let getModuleHandle = GetModule.new moduleHandle
+  let getDependencyHandle = GetDependency.new moduleHandle antecedentHandle
   let sourceReflectHandle = SourceReflect.new globalHandle
   let gacHandle = GAC.new globalHandle
   return $ Handle {..}
@@ -94,7 +97,7 @@ itemGetterList h =
 
 getLocalCompletionItems :: Handle -> Source -> Loc -> App [CompletionItem]
 getLocalCompletionItems h source loc = do
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral source
+  cachePath <- Path.getCompletionCachePath (pathHandle h) WholeModule source
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   case cacheOrNone of
     Nothing ->
@@ -106,10 +109,10 @@ getLocalCompletionItems h source loc = do
 
 getGlobalCompletionItems :: Handle -> Source -> Loc -> App [CompletionItem]
 getGlobalCompletionItems h currentSource loc = do
-  let baseModule = sourceModule currentSource
-  (globalVarList, aliasPresetMap) <- getAllTopCandidate h baseModule
+  let currentModule = sourceModule currentSource
+  (globalVarList, aliasPresetMap) <- getAllTopCandidate h currentModule
   baseCacheOrNone <-
-    Path.getSourceCompletionCachePath (pathHandle h) Peripheral currentSource
+    Path.getCompletionCachePath (pathHandle h) WholeModule currentSource
       >>= Cache.loadCompletionCacheOptimistically
   let importSummaryOrNone = baseCacheOrNone >>= Cache.rawImportSummary
   let impLoc = getImportLoc importSummaryOrNone
@@ -236,7 +239,7 @@ resolveImportedSource h aliasHandle currentSource locatorText = do
 
 loadTopCandidates :: Handle -> Source -> App (Maybe [TopCandidate])
 loadTopCandidates h candSource = do
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral candSource
+  cachePath <- Path.getCompletionCachePath (pathHandle h) WholeModule candSource
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   return $ fmap Cache.topCandidate cacheOrNone
 
@@ -470,9 +473,9 @@ isInPresetImport :: FastPresetSummary -> Cand -> Bool
 isInPresetImport presetSummary cand =
   case cand of
     Qualified qualifier _ ->
-      S.member (qualifierText qualifier) (aliasSet presetSummary)
+      Map.member (qualifierText qualifier) (presetMap presetSummary)
     LocallyShadowed qualifier _ ->
-      S.member (qualifierText qualifier) (aliasSet presetSummary)
+      Map.member (qualifierText qualifier) (presetMap presetSummary)
     Bare locator ll ->
       case Map.lookup locator (presetMap presetSummary) of
         Nothing ->
@@ -583,11 +586,11 @@ positionToLoc Position {_line, _character} =
   (fromIntegral $ _line + 1, fromIntegral $ _character + 1)
 
 getAllTopCandidate :: Handle -> Module -> App ([(Source, [TopCandidate])], FastPresetSummary)
-getAllTopCandidate h baseModule = do
-  dependencies <- GetModule.getAllDependencies (getModuleHandle h) baseModule
-  baseCandList <- getModuleTopCandidates h baseModule
+getAllTopCandidate h currentModule = do
+  dependencies <- GetDependency.getAllDependencies (getDependencyHandle h) currentModule
+  currentCandList <- getModuleTopCandidates h currentModule
   (candListList, aliasPresetInfo) <- unzip <$> forP dependencies (getAllTopCandidate' h)
-  let aliasList = getAliasListWithEnabledPresets baseModule
+  let aliasList = getAliasListWithEnabledPresets currentModule
   let aliasPresetMap = constructAliasPresetMap aliasPresetInfo
   let presetSummary =
         concat $ flip map aliasList $ \alias -> do
@@ -597,18 +600,16 @@ getAllTopCandidate h baseModule = do
               []
             Just presetMap ->
               reifyPresetMap (MA.reify alias) presetMap
-  return (baseCandList ++ concat candListList, fromPresetSummary presetSummary)
+  return (currentCandList ++ concat candListList, fromPresetSummary presetSummary)
 
 data FastPresetSummary = FastPresetSummary
-  { presetMap :: Map.HashMap T.Text (S.Set T.Text),
-    aliasSet :: S.Set T.Text
+  { presetMap :: Map.HashMap T.Text (S.Set T.Text)
   }
 
 fromPresetSummary :: PresetSummary -> FastPresetSummary
 fromPresetSummary summary =
   FastPresetSummary
-    { presetMap = Map.fromList $ map (second $ S.fromList . map BN.reify) summary,
-      aliasSet = S.fromList $ map fst summary
+    { presetMap = Map.fromList $ map (second $ S.fromList . map BN.reify) summary
     }
 
 constructAliasPresetMap :: [(T.Text, Module)] -> AliasPresetMap
@@ -636,25 +637,25 @@ fromCandidateKind candidateKind =
       CompletionItemKind_Function
 
 getHumanReadableLocator :: Antecedent.RevMap -> Module -> Source -> App (Maybe T.Text)
-getHumanReadableLocator revMap baseModule source = do
+getHumanReadableLocator revMap currentModule source = do
   let sourceModuleID = moduleID $ sourceModule source
   baseReadableLocator <- getBaseReadableLocator source
-  return $ _getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator
+  return $ _getHumanReadableLocator revMap currentModule sourceModuleID baseReadableLocator
 
 _getHumanReadableLocator :: Antecedent.RevMap -> Module -> MID.ModuleID -> T.Text -> Maybe T.Text
-_getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator = do
+_getHumanReadableLocator revMap currentModule sourceModuleID baseReadableLocator = do
   case sourceModuleID of
     MID.Main -> do
       Just $ MA.reify MA.thisModuleAlias <> doubleColon <> baseReadableLocator
     MID.Base -> do
       Just $ "base" <> doubleColon <> baseReadableLocator
     MID.Library digest -> do
-      let digestMap = getDigestMap baseModule
+      let digestMap = getDigestMap currentModule
       case Map.lookup digest digestMap of
         Nothing -> do
           case Map.lookup sourceModuleID revMap of
             Just midSet ->
-              _getHumanReadableLocator' revMap baseModule (S.toList midSet) baseReadableLocator
+              _getHumanReadableLocator' revMap currentModule (S.toList midSet) baseReadableLocator
             Nothing ->
               Nothing
         Just aliasList -> do
@@ -662,16 +663,16 @@ _getHumanReadableLocator revMap baseModule sourceModuleID baseReadableLocator = 
           Just $ alias <> doubleColon <> baseReadableLocator
 
 _getHumanReadableLocator' :: Antecedent.RevMap -> Module -> [MID.ModuleID] -> T.Text -> Maybe T.Text
-_getHumanReadableLocator' revMap baseModule midList baseReadableLocator = do
+_getHumanReadableLocator' revMap currentModule midList baseReadableLocator = do
   case midList of
     [] ->
       Nothing
     mid : rest -> do
-      case _getHumanReadableLocator revMap baseModule mid baseReadableLocator of
+      case _getHumanReadableLocator revMap currentModule mid baseReadableLocator of
         Just locator ->
           Just locator
         Nothing ->
-          _getHumanReadableLocator' revMap baseModule rest baseReadableLocator
+          _getHumanReadableLocator' revMap currentModule rest baseReadableLocator
 
 filterCompletionItems :: Maybe VirtualFile -> Position -> [CompletionItem] -> [CompletionItem]
 filterCompletionItems fileOrNone pos items =

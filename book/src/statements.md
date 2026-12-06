@@ -710,7 +710,7 @@ The internal representation of `Cons(10, xs)` is:
 (1, a, 10, xs)
 ```
 
-where `1` is the discriminant for `Cons`, `a` is the type descriptor for the element type, and `10` and `xs` are the fields. On a 64-bit target the value takes 32 bytes:
+where `1` is the discriminant for `Cons`, `a` is the element type, and `10` and `xs` are the fields. On a 64-bit target the value takes 32 bytes:
 
 - 1 byte for the discriminant, then 7 bytes of padding,
 - 8 bytes for `a`,

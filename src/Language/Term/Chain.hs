@@ -87,9 +87,9 @@ chainOfType tenv ty =
   case ty of
     _ :< TM.Tau ->
       []
-    m :< TM.TVar x -> do
+    m :< TM.TyVar x -> do
       chainOfVar tenv m x
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       []
     _ :< TM.TyApp t args ->
       concatMap (chainOfType tenv) (t : args)
@@ -176,7 +176,7 @@ chainOfCaseWithoutCont tenv decisionCase = do
 
 nubFreeVariables :: [BinderF TM.Type] -> [BinderF TM.Type]
 nubFreeVariables =
-  ListUtils.nubOrdOn (\(_, _, x, _) -> x)
+  ListUtils.nubOrdOn getBinderIdent
 
 chainOfVar :: TM.TypeEnv -> Hint -> Ident -> [BinderF TM.Type]
 chainOfVar tenv m x = do

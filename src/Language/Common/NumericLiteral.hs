@@ -10,7 +10,7 @@ where
 
 import Control.Monad (guard)
 import Data.Char (digitToInt, isDigit)
-import Data.List (find)
+import Data.List (find, genericLength)
 import Data.Maybe (isJust)
 import Data.Ratio ((%))
 import Data.Ratio qualified as R
@@ -298,11 +298,11 @@ exponentToScale baseValue exponentSign exponentValue
   | otherwise =
       (baseValue ^ exponentValue) % 1
 
-mkNumeralSystem :: T.Text -> Integer -> String -> NumeralSystem
-mkNumeralSystem numeralPrefix numeralBase digits =
+mkNumeralSystem :: T.Text -> String -> NumeralSystem
+mkNumeralSystem numeralPrefix digits =
   NumeralSystem
     { prefix = numeralPrefix,
-      base = numeralBase,
+      base = genericLength digits,
       digitTable = zip digits [0 ..]
     }
 
@@ -315,16 +315,16 @@ prefixedIntegerSystems =
 
 binarySystem :: NumeralSystem
 binarySystem =
-  mkNumeralSystem "0b" 2 "01"
+  mkNumeralSystem "0b" "01"
 
 octalSystem :: NumeralSystem
 octalSystem =
-  mkNumeralSystem "0o" 8 "01234567"
+  mkNumeralSystem "0o" "01234567"
 
 decimalSystem :: NumeralSystem
 decimalSystem =
-  mkNumeralSystem "" 10 "0123456789"
+  mkNumeralSystem "" "0123456789"
 
 hexadecimalSystem :: NumeralSystem
 hexadecimalSystem =
-  mkNumeralSystem "0x" 16 "0123456789ABCDEF"
+  mkNumeralSystem "0x" "0123456789ABCDEF"

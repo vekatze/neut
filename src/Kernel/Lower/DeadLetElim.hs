@@ -29,11 +29,11 @@ rewriteComp demand lowComp =
           (liveSet, LC.Let x op cont')
         else do
           (liveAfterDef, cont')
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (liveCont, cont') = rewriteComp demand cont
       let liveSet = IntSet.union (usedOpSet op) liveCont
-      (liveSet, LC.Cont op cont')
-    LC.Switch value lowType defaultBranch branchList phiTargets cont -> do
+      (liveSet, LC.Perform op cont')
+    LC.Switch value defaultBranch branchList phiTargets cont -> do
       let (liveCont, cont') = rewriteComp demand cont
       let liveMask = map (\(phiTarget, _) -> IntSet.member (toInt phiTarget) liveCont) phiTargets
       let phiTargets' = filterByMask liveMask phiTargets
@@ -47,9 +47,9 @@ rewriteComp demand lowComp =
       let liveSet =
             IntSet.unions $
               usedValueSet value : liveBeforeSwitch : liveDefault : liveCaseList
-      (liveSet, LC.Switch value lowType defaultBranch' (zip caseTags caseBranches') phiTargets' cont')
-    LC.TailCall _ _ value typedValueList ->
-      (IntSet.unions $ usedValueSet value : map (usedValueSet . snd) typedValueList, lowComp)
+      (liveSet, LC.Switch value defaultBranch' (zip caseTags caseBranches') phiTargets' cont')
+    LC.TailCall _ value valueList ->
+      (IntSet.unions $ usedValueSet value : map usedValueSet valueList, lowComp)
     LC.Unreachable ->
       (IntSet.empty, LC.Unreachable)
     LC.Phi valueList ->
@@ -83,7 +83,7 @@ isDiscardable op =
       True
     LC.PrimOp {} ->
       True
-    LC.Call isPure _ _ _ ->
+    LC.Call isPure _ _ ->
       isPure
     _ ->
       False

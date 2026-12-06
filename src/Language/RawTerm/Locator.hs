@@ -9,9 +9,9 @@ where
 import App.Error (Error)
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.Const
 import Language.Common.GlobalLocator qualified as GL
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.NamePath qualified as NP
 import Language.RawTerm.Name.Error qualified as NameError
 import Logger.Hint qualified as H
@@ -20,7 +20,7 @@ data Locator = Locator
   { modulePathText :: T.Text,
     sourceText :: T.Text,
     globalLocator :: GL.GlobalLocator,
-    localLocator :: LL.LocalLocator
+    bodyPath :: BP.BodyPath
   }
   deriving (Show)
 
@@ -70,8 +70,8 @@ reflectBody m addressText modulePathText sourceText globalLocator bodyText remai
             [] ->
               Left $ NameError.missingDefinition m addressText
             _ -> do
-              localLocator <- LL.reflect m $ NP.reify bodySegments
-              return Locator {modulePathText, sourceText, globalLocator, localLocator}
+              bodyPath <- BP.reflect m $ NP.reify bodySegments
+              return Locator {modulePathText, sourceText, globalLocator, bodyPath}
     _
       | T.null bodyText ->
           Left $ NameError.unexpectedSeparator m addressText doubleColon "a name"
@@ -89,5 +89,5 @@ reflectMaybe m addressText = do
     else return Nothing
 
 reify :: Locator -> T.Text
-reify Locator {globalLocator, localLocator} = do
-  GL.reify globalLocator <> doubleColon <> LL.reify localLocator
+reify Locator {globalLocator, bodyPath} = do
+  GL.reify globalLocator <> doubleColon <> BP.reify bodyPath

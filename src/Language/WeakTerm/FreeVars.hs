@@ -98,9 +98,9 @@ freeVarsType ty =
   case ty of
     _ :< WT.Tau ->
       S.empty
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       S.singleton x
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       S.empty
     _ :< WT.TyApp t args -> do
       S.unions $ freeVarsType t : map freeVarsType args

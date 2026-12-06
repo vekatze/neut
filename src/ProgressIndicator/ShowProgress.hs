@@ -48,10 +48,10 @@ new consoleHandle loggerHandle numOfItems workingTitle completedTitle color = do
       case reportMode of
         Console.PlainReport -> do
           Console.printStdErr consoleHandle $ Console.pack' workingTitle <> Console.pack' "\n"
-          return $ Just $ Handle {consoleHandle, loggerHandle, progressBarRef, printLock, reportMode, renderThread = Nothing}
+          return $ Just $ InnerHandle {consoleHandle, loggerHandle, progressBarRef, printLock, reportMode, renderThread = Nothing}
         Console.FancyReport -> do
           renderThread <- Just <$> async (render consoleHandle 0 progressBarRef)
-          return $ Just $ Handle {consoleHandle, loggerHandle, progressBarRef, printLock, reportMode, renderThread}
+          return $ Just $ InnerHandle {consoleHandle, loggerHandle, progressBarRef, printLock, reportMode, renderThread}
 
 increment :: Handle -> T.Text -> IO ()
 increment mh label = do

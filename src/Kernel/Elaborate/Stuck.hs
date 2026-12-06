@@ -3,15 +3,15 @@ module Kernel.Elaborate.Stuck
     EvalCtx,
     EvalCtxF (..),
     Stuck,
-    asStuckedType,
+    asStuckType,
     resume,
     asPairList,
   )
 where
 
 import Control.Comonad.Cofree
+import Kernel.Common.Handle.Global.WeakTypeDef (TypeDef (..))
 import Kernel.Elaborate.Constraint qualified as C
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef (TypeDef (..))
 import Language.Common.Binder (getBinderIdent)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.HoleID qualified as HID
@@ -33,17 +33,17 @@ data EvalCtxF a
 
 type Stuck = (EvalBase, EvalCtx)
 
-asStuckedType :: WT.WeakType -> Maybe Stuck
-asStuckedType term =
+asStuckType :: WT.WeakType -> Maybe Stuck
+asStuckType term =
   case term of
-    m :< WT.TVar x ->
+    m :< WT.TyVar x ->
       Just (VarLocal x, m :< Base)
-    m :< WT.TVarGlobal _ g ->
+    m :< WT.TyVarGlobal _ g ->
       Just (VarGlobal g, m :< Base)
     m :< WT.TypeHole h es ->
       Just (Hole h es, m :< Base)
     m :< WT.TyApp e args -> do
-      (base, ctx) <- asStuckedType e
+      (base, ctx) <- asStuckType e
       return (base, m :< App ctx args)
     _ ->
       Nothing

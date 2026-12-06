@@ -1,10 +1,10 @@
 module Kernel.Common.ManageCache
   ( Handle,
     new,
-    saveCache,
+    saveDefinitionCache,
     saveCompletionCache,
     saveLocationCache,
-    loadCache,
+    loadDefinitionCache,
     readRecordedInputModTimes,
     toRecordedModTime,
     loadCompletionCacheOptimistically,
@@ -54,12 +54,12 @@ new :: Global.Handle -> Handle
 new (Global.Handle {..}) =
   Handle {..}
 
-saveCache :: Global.Handle -> Path.Handle -> Target -> Source.Source -> UTCTime -> Cache.Cache -> App ()
-saveCache globalHandle h t source timeStamp cache = do
-  cachePath <- Path.getSourceCachePath h t source
+saveDefinitionCache :: Global.Handle -> Path.Handle -> Target -> Source.Source -> UTCTime -> Cache.DefinitionCache -> App ()
+saveDefinitionCache globalHandle h t source timeStamp cache = do
+  cachePath <- Path.getDefinitionCachePath h t source
   ensureDir $ parent cachePath
   lowCache <- liftIO $ Cache.compress (Global.termTraceHandle globalHandle) cache
-  inputModTimes <- Artifact.lookupInputModTimes (Global.artifactHandle globalHandle) (Source.sourceFilePath source)
+  inputModTimes <- Artifact.lookupInputModTimesOrCritical (Global.artifactHandle globalHandle) (Source.sourceFilePath source)
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
     encodeFile (toFilePath stagingPath) (inputModTimes, lowCache)
 
@@ -79,7 +79,7 @@ readRecordedInputModTimes cachePath = do
 
 saveCompletionCache :: Path.Handle -> Target -> Source.Source -> Cache.CompletionCache -> App ()
 saveCompletionCache h t source cache = do
-  cachePath <- Path.getSourceCompletionCachePath h t source
+  cachePath <- Path.getCompletionCachePath h t source
   ensureDir $ parent cachePath
   timeStamp <- liftIO getCurrentTime
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
@@ -87,28 +87,28 @@ saveCompletionCache h t source cache = do
 
 saveLocationCache :: Path.Handle -> Target -> Source.Source -> UTCTime -> Cache.LocationCache -> App ()
 saveLocationCache h t source timeStamp cache = do
-  cachePath <- Path.getSourceLocationCachePath h t source
+  cachePath <- Path.getLocationCachePath h t source
   ensureDir $ parent cachePath
   liftIO $ placeAtomically cachePath timeStamp $ \stagingPath -> do
     encodeFile (toFilePath stagingPath) cache
 
-loadCache :: Handle -> Target -> Source.Source -> App (Maybe Cache.Cache)
-loadCache h t source = do
-  cachePath <- Path.getSourceCachePath (pathHandle h) t source
+loadDefinitionCache :: Handle -> Target -> Source.Source -> App (Maybe Cache.DefinitionCache)
+loadDefinitionCache h t source = do
+  cachePath <- Path.getDefinitionCachePath (pathHandle h) t source
   hasCache <- doesFileExist cachePath
   if not hasCache
     then do
       liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache file is missing)"
       return Nothing
     else do
-      artifactTime <- Artifact.lookup (artifactHandle h) (Source.sourceFilePath source)
-      case A.cacheTime artifactTime of
+      artifactTime <- Artifact.lookupOrCritical (artifactHandle h) (Source.sourceFilePath source)
+      case A.definitionCacheTime artifactTime of
         Nothing -> do
           liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache is stale)"
           return Nothing
         _ -> do
           dataOrErr <-
-            liftIO $ Reuse.rememberCache (reuseHandle h) cachePath $ fmap (fmap snd) $ decodeRecordedCache cachePath
+            liftIO $ Reuse.rememberDefinitionCache (reuseHandle h) cachePath $ fmap (fmap snd) $ decodeRecordedDefinitionCache cachePath
           case dataOrErr of
             Left _ -> do
               liftIO $ Logger.report (loggerHandle h) $ "Cache miss: " <> renderSource source <> " (cache file is invalid and will be removed)"
@@ -119,8 +119,8 @@ loadCache h t source = do
               cache <- liftIO $ Cache.extend (termTraceHandle h) content
               return $ Just cache
 
-decodeRecordedCache :: Path Abs File -> IO (Either (ByteOffset, String) ([Int64], Cache.LowCache))
-decodeRecordedCache cachePath =
+decodeRecordedDefinitionCache :: Path Abs File -> IO (Either (ByteOffset, String) ([Int64], Cache.LowDefinitionCache))
+decodeRecordedDefinitionCache cachePath =
   decodeFileOrFail (toFilePath cachePath)
 
 renderSource :: Source.Source -> T.Text
@@ -143,7 +143,7 @@ loadCompletionCacheOptimistically cachePath = do
 
 loadLocationCache :: Path.Handle -> Target -> Source.Source -> App (Maybe Cache.LocationCache)
 loadLocationCache h t source = do
-  cachePath <- Path.getSourceLocationCachePath h t source
+  cachePath <- Path.getLocationCachePath h t source
   hasCache <- doesFileExist cachePath
   if not hasCache
     then return Nothing
@@ -158,7 +158,7 @@ loadLocationCache h t source = do
 
 needsCompilation :: Handle -> [OK.OutputKind] -> Source.Source -> App Bool
 needsCompilation h outputKindList source = do
-  artifactTime <- Artifact.lookup (artifactHandle h) (Source.sourceFilePath source)
+  artifactTime <- Artifact.lookupOrCritical (artifactHandle h) (Source.sourceFilePath source)
   return $ not $ isCompilationSkippable artifactTime outputKindList
 
 isEntryPointCompilationSkippable :: Path.Handle -> MainTarget -> [OK.OutputKind] -> App Bool
@@ -167,7 +167,7 @@ isEntryPointCompilationSkippable h target outputKindList = do
     [] ->
       return True
     kind : rest -> do
-      (_, outputPath) <- Path.getOutputPathForEntryPoint h kind target
+      outputPath <- Path.getOutputPathForEntryPoint h kind target
       b <- doesFileExist outputPath
       if b
         then isEntryPointCompilationSkippable h target rest
@@ -175,7 +175,7 @@ isEntryPointCompilationSkippable h target outputKindList = do
 
 invalidate :: Path.Handle -> Target -> Source.Source -> App ()
 invalidate h t source = do
-  cachePath <- Path.getSourceCachePath h t source
+  cachePath <- Path.getDefinitionCachePath h t source
   hasCache <- doesFileExist cachePath
   if not hasCache
     then return ()

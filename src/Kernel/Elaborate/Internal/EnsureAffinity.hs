@@ -18,10 +18,10 @@ import Data.Maybe (catMaybes)
 import Data.Set qualified as S
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Common.OptimizableData
 import Kernel.Common.OptimizableData qualified as OD
-import Kernel.Elaborate.Internal.Handle.Elaborate qualified as Elaborate
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
+import Kernel.Elaborate.Handle qualified as Elaborate
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder
@@ -56,14 +56,14 @@ data Handle = Handle
   { elaborateHandle :: Elaborate.Handle,
     varEnv :: VarEnv,
     foundVarSetRef :: IORef (IntMap.IntMap Bool),
-    expBinderListRef :: IORef [(Hint, Ident, TM.Type)],
+    markedCopyBinderListRef :: IORef [(Hint, Ident, TM.Type)],
     mustPerformExpCheck :: Bool
   }
 
 new :: Elaborate.Handle -> IO Handle
 new elaborateHandle = do
   foundVarSetRef <- liftIO $ newIORef IntMap.empty
-  expBinderListRef <- liftIO $ newIORef []
+  markedCopyBinderListRef <- liftIO $ newIORef []
   let mustPerformExpCheck = True
   let varEnv = IntMap.empty
   return $ Handle {..}
@@ -72,28 +72,28 @@ ensureAffinity :: Handle -> TM.Term -> App [L.Log]
 ensureAffinity h e = do
   cs <- analyze h e
   logs <- synthesize h $ map (bimap weakenType weakenType) cs
-  expLogs <- checkExpBinders h
-  return $ logs ++ expLogs
+  markedCopyLogs <- checkMarkedCopyBinders h
+  return $ logs ++ markedCopyLogs
 
-checkExpBinders :: Handle -> App [L.Log]
-checkExpBinders h = do
+checkMarkedCopyBinders :: Handle -> App [L.Log]
+checkMarkedCopyBinders h = do
   foundVarSet <- liftIO $ readIORef $ foundVarSetRef h
-  expBinderList <- liftIO $ readIORef $ expBinderListRef h
-  fmap concat $ forM (reverse expBinderList) $ \(m, x, t) -> do
+  markedCopyBinderList <- liftIO $ readIORef $ markedCopyBinderListRef h
+  fmap concat $ forM (reverse markedCopyBinderList) $ \(m, x, t) -> do
     if not $ IntMap.findWithDefault False (toInt x) foundVarSet
-      then return [L.newLog m L.Error $ "The variable `" <> toText x <> "` is not copied, so it must not be declared with `!`"]
+      then return [L.newLog m L.Error $ "The variable `" <> toText x <> "` is not copied, so it must not be marked with `!`"]
       else do
         let weakType = weakenType t
         copyErrorList <- simplifyAffine h S.empty (weakType, weakType)
         if null copyErrorList
-          then return [L.newLog m L.Error $ "The variable `" <> toText x <> "` can be copied for free, so it must not be declared with `!`"]
+          then return [L.newLog m L.Error $ "The variable `" <> toText x <> "` can be copied for free, so it must not be marked with `!`"]
           else return []
 
-registerExpBinder :: Handle -> BinderF TM.Type -> App ()
-registerExpBinder h (mx, k, x, t) =
-  when (VK.isExp k) $
+registerMarkedCopyBinder :: Handle -> BinderF TM.Type -> App ()
+registerMarkedCopyBinder h (mx, k, x, t) =
+  when (VK.isMarkedCopy k) $
     liftIO $
-      modifyIORef' (expBinderListRef h) ((mx, x, t) :)
+      modifyIORef' (markedCopyBinderListRef h) ((mx, x, t) :)
 
 extendHandle :: BinderF TM.Type -> Handle -> Handle
 extendHandle (_, k, x, t) h = do
@@ -140,7 +140,7 @@ analyzeVar h m x = do
   if not (mustPerformExpCheck h)
     then return []
     else do
-      varKind <- lookupVarKind (varEnv h) m x
+      varKind <- lookupVarKindOrCritical (varEnv h) m x
       boolOrNone <- liftIO $ isExistingVar x h
       case boolOrNone of
         Nothing -> do
@@ -154,7 +154,7 @@ analyzeVar h m x = do
               if VK.canCopy varKind
                 then return []
                 else do
-                  _ :< t <- lookupTypeEnv (varEnv h) m x
+                  _ :< t <- lookupTypeEnvOrCritical (varEnv h) m x
                   return [(m :< t, m :< t)]
 
 analyze :: Handle -> TM.Term -> App [AffineConstraint]
@@ -167,12 +167,12 @@ analyze h term = do
     m :< TM.PiIntro (AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
       let ds = map snd defaultParams
       case lamKind of
-        LK.Fix _ isDestPassing (mx, _k, x, codType) -> do
+        LK.Fix _ isDestinationPassing (mx, _k, x, codType) -> do
           (cs1, h') <- analyzeBinder h (impParams ++ expParams)
           (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
           cs3 <- concat <$> mapM (analyze h'') ds
           cs4 <- analyzeType h'' codType
-          let piKind = PK.makeFunctionKind False isDestPassing
+          let piKind = PK.makeFunctionKind False isDestinationPassing
           let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
           liftIO $ insertRelevantVar x h''
           cs5 <- analyze (extendHandle (mx, VK.normal, x, piType) h'') e
@@ -331,9 +331,9 @@ analyzeType h ty =
   case ty of
     _ :< TM.Tau ->
       return []
-    _ :< TM.TVar {} ->
+    _ :< TM.TyVar {} ->
       return []
-    _ :< TM.TVarGlobal {} ->
+    _ :< TM.TyVarGlobal {} ->
       return []
     _ :< TM.TyApp t args -> do
       cs0 <- analyzeType h t
@@ -370,7 +370,7 @@ analyzeBinder h binder =
     [] -> do
       return ([], h)
     (mxt@(mx, k, x, t) : xts) -> do
-      registerExpBinder h mxt
+      registerMarkedCopyBinder h mxt
       cs <- analyzeType h t
       (cs', h') <- analyzeBinder (extendHandle (mx, k, x, t) h) xts
       return (cs ++ cs', h')
@@ -397,31 +397,31 @@ analyzeLet h xtes =
     [] ->
       return ([], h)
     (mxt@(m, k, x, t), e) : rest -> do
-      registerExpBinder h mxt
+      registerMarkedCopyBinder h mxt
       cs0 <- analyzeType h t
       cs1 <- analyze h e
       (cs', h') <- analyzeLet (extendHandle (m, k, x, t) h) rest
       return (cs0 ++ cs1 ++ cs', h')
 
-lookupTypeEnv :: VarEnv -> Hint -> Ident -> App TM.Type
-lookupTypeEnv varEnv m x =
+lookupTypeEnvOrCritical :: VarEnv -> Hint -> Ident -> App TM.Type
+lookupTypeEnvOrCritical varEnv m x =
   case IntMap.lookup (toInt x) varEnv of
     Just (_, t) ->
       return t
     Nothing ->
       raiseCritical m $
-        "Scene.Elaborate.EnsureAffinity: the type of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupTypeEnvOrCritical: the type of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
-lookupVarKind :: VarEnv -> Hint -> Ident -> App VK.VarKind
-lookupVarKind varEnv m x =
+lookupVarKindOrCritical :: VarEnv -> Hint -> Ident -> App VK.VarKind
+lookupVarKindOrCritical varEnv m x =
   case IntMap.lookup (toInt x) varEnv of
     Just (k, _) ->
       return k
     Nothing ->
       raiseCritical m $
-        "Scene.Elaborate.EnsureAffinity: the kind of the variable `"
+        "Kernel.Elaborate.Internal.EnsureAffinity.lookupVarKindOrCritical: the kind of the variable `"
           <> toText' x
           <> "` is not registered in the type environment"
 
@@ -486,7 +486,7 @@ newtype AffineConstraintError
 
 constructErrorMessageAffine :: AffineConstraintError -> L.Log
 constructErrorMessageAffine (AffineConstraintError t) =
-  L.newLog (WT.metaOfType t) L.Error "Variable must be declared with `!` to be copyable"
+  L.newLog (WT.getTypeHint t) L.Error "Variable must be marked with `!` to be copyable"
 
 simplifyAffine ::
   Handle ->
@@ -509,7 +509,7 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
           dataConsParamsList <-
             if S.member dataName dataNameSet
               then return []
-              else getConsParamTypes h m dataName dataArgs
+              else instantiateConsParamsList h m dataName dataArgs
           constraintsFromDataConsArgs <- fmap concat $ forM dataConsParamsList $ \dataConsParams -> do
             fmap concat $ forM dataConsParams $ \(_, _, _, consParamType) -> do
               simplifyAffine h dataNameSet' (consParamType, orig)
@@ -527,8 +527,8 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
     _ :< WT.PrimType {} -> do
       return []
     _ -> do
-      defMap <- liftIO $ WeakTypeDef.read' (Elaborate.weakTypeDefHandle (elaborateHandle h))
-      case Stuck.asStuckedType t of
+      defMap <- liftIO $ WeakTypeDef.get (Elaborate.weakTypeDefHandle (elaborateHandle h))
+      case Stuck.asStuckType t of
         Just (Stuck.VarGlobal dd, evalCtx)
           | Just lam <- Map.lookup dd defMap -> do
               mt'' <- liftIO $ Stuck.resume (Elaborate.substHandle (elaborateHandle h)) lam evalCtx
@@ -546,13 +546,13 @@ substConsParams h sub consParams =
     t' <- liftIO $ Subst.substType (Elaborate.substHandle (elaborateHandle h)) sub t
     return (m, k, x, t')
 
-getConsParamTypes ::
+instantiateConsParamsList ::
   Handle ->
   Hint ->
   DD.DefiniteDescription ->
   [WT.WeakType] ->
   App [[BinderF WT.WeakType]]
-getConsParamTypes h m dataName dataArgs = do
+instantiateConsParamsList h m dataName dataArgs = do
   DI.DataInfo {DI.dataParams = dataParams, DI.consInfoList = consInfoList} <-
     Data.lookupWeakOrCritical (Elaborate.dataHandle (elaborateHandle h)) m dataName
   if length dataParams == length dataArgs
@@ -561,7 +561,7 @@ getConsParamTypes h m dataName dataArgs = do
       mapM (substConsParams h sub . DI.consParams) consInfoList
     else
       raiseCritical m $
-        "Could not specialize constructor metadata for `" <> DD.reify dataName <> "` due to arity mismatch"
+        "Could not instantiate the constructors of `" <> DD.reify dataName <> "` due to arity mismatch"
 
 lookupOptimizableData :: Handle -> DD.DefiniteDescription -> IO (Maybe OptimizableData)
 lookupOptimizableData h dd = do

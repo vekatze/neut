@@ -27,7 +27,7 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
 import Gensym.Handle qualified as Gensym
-import Kernel.Common.Allocator (Allocator, AllocatorSpec (..), allocatorForeignList, allocatorSpec)
+import Kernel.Common.Allocator (AllocatorSpec (..), allocatorForeignList, allocatorSpec)
 import Kernel.Common.Const
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
@@ -66,8 +66,8 @@ import Language.Comp.Comp qualified as C
 import Language.Comp.CreateVar (createVar)
 import Language.Comp.EnumCase qualified as EC
 import Language.Comp.Reduce qualified as Reduce
+import Language.Comp.Selector qualified as Selector
 import Language.Comp.Subst qualified as Subst
-import Language.Comp.Switcher qualified as Switcher
 import Language.LowComp.DeclarationName qualified as DN
 import Language.LowComp.LowComp qualified as LC
 import Language.LowComp.Render qualified as LCR
@@ -75,9 +75,8 @@ import Logger.Debug qualified as Logger
 import Logger.Handle qualified as Logger
 
 data Handle = Handle
-  { allocator :: Allocator,
-    modulePathHandle :: ModulePath.Handle,
-    baseSize :: DS.DataSize,
+  { modulePathHandle :: ModulePath.Handle,
+    dataSize :: DS.DataSize,
     gensymHandle :: Gensym.Handle,
     envHandle :: Env.Handle,
     reduceHandle :: Reduce.Handle,
@@ -111,10 +110,10 @@ bindCont f =
 new :: Gensym.Handle -> Global.Handle -> Trace.Config -> Target -> C.DefMap -> App Handle
 new gensymHandle (Global.Handle {..}) traceConfig target defMap = do
   allocator <- Env.getAllocatorByTarget target
-  let baseSize = Platform.getDataSize platformHandle
+  let dataSize = Platform.getDataSize platformHandle
   let substHandle = Subst.new gensymHandle
-  let reduceHandle = Reduce.new substHandle gensymHandle defMap
-  declEnv <- liftIO $ newIORef $ makeBaseDeclEnv baseSize (allocatorSpec allocator)
+  let reduceHandle = Reduce.new substHandle defMap
+  declEnv <- liftIO $ newIORef $ makeBaseDeclEnv dataSize (allocatorSpec allocator)
   globalEnv <- liftIO $ newIORef Map.empty
   staticTextList <- liftIO $ newIORef []
   staticTextCount <- liftIO $ newIORef 0
@@ -130,7 +129,7 @@ makeBaseDeclEnv dataSize spec = do
   Map.fromList $ flip mapMaybe (allocatorForeignList dataSize spec) $ \(_, F.Foreign _ name sig) -> do
     case sig of
       F.Function domList cod ->
-        Just (DN.Ext name, (domList, cod, DN.Fixed))
+        Just (DN.External name, (domList, cod, DN.Fixed))
       F.Variable _ ->
         Nothing
 
@@ -139,7 +138,7 @@ lower h stmtList auxStmtList = do
   let auxNameSet = S.fromList $ mapMaybe C.getCompStmtName auxStmtList
   liftIO $ registerInternalNames h (stmtList ++ auxStmtList)
   liftIO $ forM DD.baseTypes $ \dd ->
-    insDeclEnv h (DN.In dd) Arity.arityS4 (FCT.Cod BLT.Pointer)
+    insDeclEnv h (DN.Internal dd) Arity.muxArity (FCT.Cod BLT.Pointer)
   stmtDefList <- catMaybes <$> mapM (lowerStmt h) stmtList
   auxDefList <- lowerAuxStmtList h auxNameSet auxStmtList
   LC.LowCodeNormal <$> liftIO (summarize h (stmtDefList ++ auxDefList))
@@ -148,7 +147,7 @@ lowerEntryPoint :: Handle -> MainTarget -> [C.CompStmt] -> App LC.LowCode
 lowerEntryPoint h target stmtList = do
   liftIO $ registerInternalNames h stmtList
   mainDD <- Env.getMainDefiniteDescriptionByTarget (envHandle h) target
-  liftIO $ insDeclEnv h (DN.In mainDD) mainEntryArity (FCT.Cod BLT.slot)
+  liftIO $ insDeclEnv h (DN.Internal mainDD) mainEntryArity (FCT.Cod BLT.slot)
   mainDef <- liftIO $ constructMainTerm h mainDD
   stmtList' <- catMaybes <$> mapM (lowerStmt h) stmtList
   LC.LowCodeMain mainDef <$> liftIO (summarize h stmtList')
@@ -165,11 +164,11 @@ summarize h stmtList = do
 optimize :: Handle -> LC.Comp -> IO LC.Comp
 optimize h = do
   let freeMallocCancel matchMode leftover = FreeMallocCancel.freeMallocCancel matchMode leftover (gensymHandle h)
-  return . MallocFreeCancel.mallocFreeCancel (baseSize h)
+  return . MallocFreeCancel.mallocFreeCancel (dataSize h)
     >=> freeMallocCancel FreeMallocCancel.Exact FreeMallocCancel.KeepInPlace
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
-    >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (baseSize h)
-    >=> return . CoercionCancel.coercionCancel (baseSize h)
+    >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)
+    >=> return . CoercionCancel.coercionCancel (dataSize h)
     >=> return . DeadLetElim.deadLetElim
 
 lowerStmt :: Handle -> C.CompStmt -> App (Maybe LC.Def)
@@ -185,7 +184,7 @@ lowerStmt h stmt = do
     C.Foreign {} -> do
       return Nothing
     C.Expose exposeList -> do
-      forM_ exposeList $ \(_, dd, extName, signature) -> do
+      forM_ exposeList $ \(dd, extName, signature) -> do
         liftIO $ insertReferencedName h dd
         entry <- makeExposedEntry h dd signature
         liftIO $ modifyIORef' (exportListRef h) $ (:) (extName, entry)
@@ -198,8 +197,8 @@ makeExposedEntry h dd (domList, cod) = do
   (params, paramValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") domList
   (slots, slotValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "slot") domList
   (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
-  let trailingArgs = replicate LC.internalTrailingArgCount (LT.slotLowType, LC.Int 0)
-  let callArgs = map (\v -> (LT.slotLowType, v)) slotValues ++ trailingArgs
+  let trailingArgs = replicate LC.internalTrailingArgCount (LC.Int 0)
+  let callArgs = slotValues ++ trailingArgs
   returnResult <-
     case cod of
       FCT.Void ->
@@ -209,7 +208,7 @@ makeExposedEntry h dd (domList, cod) = do
         cast h castVar resultValue codType (LC.Return castValue)
   body <-
     uncastValues h (zip slots (zip paramValues domTypes)) $
-      LC.Let resultVar (LC.Call False LT.slotLowType (LC.VarGlobal dd) callArgs) returnResult
+      LC.Let resultVar (LC.Call False (LC.VarGlobal dd) callArgs) returnResult
   return $ LC.DefContent codType (zip params domTypes) body
 
 uncastValues :: Handle -> [(Ident, (LC.Value, LT.LowType))] -> LC.Comp -> App LC.Comp
@@ -237,7 +236,7 @@ registerInternalNames h stmtList =
         forM_ foreignList $ \(F.Foreign _ name sig) -> do
           case sig of
             F.Function domList cod ->
-              insDeclEnv' h (DN.Ext name) domList cod
+              insDeclEnv' h (DN.External name) domList cod
             F.Variable t ->
               modifyIORef' (globalEnv h) $ Map.insert name t
       C.Expose {} ->
@@ -269,9 +268,9 @@ mainEntryArity :: Arity.Arity
 mainEntryArity =
   Arity.fromInt 2
 
-mainEntryArgs :: [(LT.LowType, LC.Value)]
+mainEntryArgs :: [LC.Value]
 mainEntryArgs =
-  [(LT.slotLowType, LC.Int 0), (LT.slotLowType, LC.Int 0)]
+  [LC.Int 0, LC.Int 0]
 
 constructMainTerm :: Handle -> DD.DefiniteDescription -> IO LC.DefContent
 constructMainTerm h mainName = do
@@ -283,9 +282,9 @@ constructMainTerm h mainName = do
   let widenArgc = LC.PrimOp (PrimConvOp ConvOp.Zext cIntPrimType slotPrimType) [LC.VarLocal argc]
   let mainTerm =
         LC.Let argcSlot widenArgc $
-          LC.Cont (LC.Store LT.slotLowType (LC.VarLocal argcSlot) argcGlobal) $
-            LC.Cont (LC.Store LT.Pointer (LC.VarLocal argv) argvGlobal) $
-              LC.Cont (LC.Call False LT.slotLowType (LC.VarGlobal mainName) mainEntryArgs) $
+          LC.Perform (LC.Store LT.slotLowType (LC.VarLocal argcSlot) argcGlobal) $
+            LC.Perform (LC.Store LT.Pointer (LC.VarLocal argv) argvGlobal) $
+              LC.Perform (LC.Call False (LC.VarGlobal mainName) mainEntryArgs) $
                 LC.Return (LC.Int 0)
   return $ LC.DefContent cIntLowType [(argc, cIntLowType), (argv, LT.Pointer)] mainTerm
 
@@ -300,7 +299,7 @@ cIntLowType =
 hasMatchingSignature :: Handle -> C.Value -> Int -> Bool
 hasMatchingSignature h callee argCount =
   case (currentArity h, callee) of
-    (Just arity, C.VarGlobal _ calleeArity _) ->
+    (Just arity, C.VarGlobal _ calleeArity) ->
       arity == argCount && Arity.reify calleeArity == argCount
     _ ->
       False
@@ -316,22 +315,20 @@ lowerComp h term k =
       (funcVar, func) <- liftIO $ newValueLocal h "func"
       (castFuncVar, castFunc) <- liftIO $ newValueLocal h "func"
       (argVars, argValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") ds
-      let args = zip (replicate (length ds) LT.slotLowType) argValues
-      let codType = LT.slotLowType
       if inTailPosition k
         then
           lowerValue h funcVar v
             =<< lowerValues h (zip argVars ds)
             =<< cast h castFuncVar func LT.Pointer
-            =<< return (LC.TailCall (hasMatchingSignature h v (length ds)) codType castFunc args)
+            =<< return (LC.TailCall (hasMatchingSignature h v (length ds)) castFunc argValues)
         else do
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           let isPure = isSizeQuery forceInline ds
-          rest <- sendResult k codType resultValue
+          rest <- sendResult k LT.slotLowType resultValue
           lowerValue h funcVar v
             =<< lowerValues h (zip argVars ds)
             =<< cast h castFuncVar func LT.Pointer
-            =<< return (LC.Let resultVar (LC.Call isPure codType castFunc args) rest)
+            =<< return (LC.Let resultVar (LC.Call isPure castFunc argValues) rest)
     C.SigmaElim shouldDeallocate slotIndex layout xs v e -> do
       (sigmaVar, sigma) <- liftIO $ newValueLocal h "sigma"
       (elemVars, elems) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "elem") xs
@@ -374,14 +371,14 @@ lowerComp h term k =
       rest <- sendResult k LT.slotLowType phiValue
       (castVar, castValue) <- liftIO $ newValueLocal h "cast"
       lowerValueLetCast h castVar v LT.slotLowType
-        =<< return (LC.Switch castValue LT.slotLowType defaultCase caseList [(phiName, LT.slotLowType)] rest)
-    C.OutputProvide dest sizeComp result ->
-      liftIO (placeResult h dest sizeComp result)
+        =<< return (LC.Switch castValue defaultCase caseList [(phiName, LT.slotLowType)] rest)
+    C.DestinationReturn dest sizeComp result ->
+      liftIO (lowerDestinationReturn h dest sizeComp result)
         >>= liftIO . Reduce.reduce (reduceHandle h)
         >>= \e -> lowerComp h e k
-    C.OutputRequest sizeComp f ds -> do
+    C.DestinationCall sizeComp f ds -> do
       sizeComp' <- liftIO $ Reduce.reduce (reduceHandle h) sizeComp
-      liftIO (materializeOutputRequest h (inTailPosition k) sizeComp' f ds)
+      liftIO (lowerDestinationCall h (inTailPosition k) sizeComp' f ds)
         >>= liftIO . Reduce.reduce (reduceHandle h)
         >>= \e -> lowerComp h e k
     C.Primitive theta ->
@@ -390,7 +387,7 @@ lowerComp h term k =
       freeID <- liftIO $ Gensym.newCount (gensymHandle h)
       (ptrVar, ptr) <- liftIO $ newValueLocal h "ptr"
       lowerValueLetCast h ptrVar x LT.Pointer
-        =<< return . LC.Cont (LC.Free ptr size freeID)
+        =<< return . LC.Perform (LC.Free ptr size freeID)
         =<< lowerComp h cont k
     C.Unreachable ->
       return LC.Unreachable
@@ -398,8 +395,8 @@ lowerComp h term k =
 isSizeQuery :: C.ForceInline -> [C.Value] -> Bool
 isSizeQuery forceInline ds =
   case ds of
-    [C.Int _ switch, _, _]
-      | switch == Switcher.sizeSwitch ->
+    [C.Int _ selector, _, _]
+      | selector == Selector.sizeSelector ->
           forceInline
     _ ->
       False
@@ -414,8 +411,8 @@ withSizeValue h sizeComp k =
       body <- k sizeVar
       return $ C.UpElim True sizeName sizeComp body
 
-materializeOutputRequest :: Handle -> Bool -> C.Comp -> C.Value -> [C.Value] -> IO C.Comp
-materializeOutputRequest h isTail sizeComp f ds = do
+lowerDestinationCall :: Handle -> Bool -> C.Comp -> C.Value -> [C.Value] -> IO C.Comp
+lowerDestinationCall h isTail sizeComp f ds = do
   withSizeValue h sizeComp $ \size -> do
     (destName, destVar) <- createVar (gensymHandle h) "dest"
     let call = C.PiElimDownElim False f (destVar : ds)
@@ -429,8 +426,8 @@ materializeOutputRequest h isTail sizeComp f ds = do
               C.UpIntro destVar
     return $ C.UpElim True destName (C.Primitive $ C.Alloc size) body
 
-placeResult :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
-placeResult h dest sizeComp result = do
+lowerDestinationReturn :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
+lowerDestinationReturn h dest sizeComp result = do
   (valueName, valueVar) <- createVar (gensymHandle h) "value"
   (ignored, _) <- createVar (gensymHandle h) "_"
   body <- withSizeValue h sizeComp $ \size ->
@@ -469,7 +466,7 @@ lowerCompPrimitive h codeOp k =
       (castSizeVar, castSizeValue) <- liftIO $ newValueLocal h "size"
       (castNumVar, castNumValue) <- liftIO $ newValueLocal h "num"
       (cellVar, cellValue) <- liftIO $ newValueLocal h "cell"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValue h numVarName num
@@ -490,7 +487,7 @@ lowerCompPrimitive h codeOp k =
           byteCountVarName <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "size"
           let byteCountValue = C.VarLocal byteCountVarName
           (castVar, castValue) <- liftIO $ newValueLocal h "size"
-          let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           lowerValue h byteCountVarName runtimeByteSize
             =<< lowerValueLetCast h castVar byteCountValue lowInt
             =<< return . LC.Let cellVar (LC.Alloc (Right castValue) allocID)
@@ -501,7 +498,7 @@ lowerCompPrimitive h codeOp k =
       byteCountVarName <- liftIO $ Gensym.newIdentFromText (gensymHandle h) "size"
       let byteCountValue = C.VarLocal byteCountVarName
       (castVar, castValue) <- liftIO $ newValueLocal h "size"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValueLetCast h castVar byteCountValue lowInt
@@ -514,7 +511,7 @@ lowerCompPrimitive h codeOp k =
       (castVar, castValue) <- liftIO $ newValueLocal h "size"
       (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
       (cellVar, cellValue) <- liftIO $ newValueLocal h "cell"
-      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+      let lowInt = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h byteCountVarName size
         =<< lowerValueLetCast h castVar byteCountValue lowInt
@@ -541,7 +538,7 @@ lowerCompPrimitive h codeOp k =
           lowerValueLetCast h valVar value storedType'
             =<< lowerValueLetCast h ptrVar pointer LT.Pointer
             =<< return . LC.Let resultVar (moveOf LT.slotLowType (LC.Int 0))
-            =<< return (LC.Cont (LC.Store storedType' val ptr) rest)
+            =<< return (LC.Perform (LC.Store storedType' val ptr) rest)
         LM.Load loadedType pointer -> do
           let valueLowType' = LT.fromBaseLowType loadedType
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
@@ -553,7 +550,7 @@ lowerCompPrimitive h codeOp k =
             =<< uncast h resultVar tmp valueLowType' rest
         LM.Shift pointer offset -> do
           let byteType = LT.PrimNum $ PT.Int IntSize8
-          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           (shiftedVar, shiftedValue) <- liftIO $ newValueLocal h "shifted"
           (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
@@ -565,7 +562,7 @@ lowerCompPrimitive h codeOp k =
             =<< uncast h resultVar shiftedValue LT.Pointer rest
         LM.Alloca t size -> do
           let t' = LT.fromBaseLowType t
-          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (baseSize h)
+          let indexType = LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize h)
           (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
           (ptrVar, ptrValue) <- liftIO $ newValueLocal h "ptr"
           stackSlotID <- liftIO $ Gensym.newCount (gensymHandle h)
@@ -576,11 +573,10 @@ lowerCompPrimitive h codeOp k =
                     LC.StackAllocInfo
                       { stackSlotID = stackSlotID,
                         stackElemType = t',
-                        stackIndexType = indexType,
                         stackSize = Left n
                       }
               return . LC.Let ptrVar (LC.StackAlloc stackAllocInfo)
-                =<< return . LC.Cont (LC.StackLifetimeStart stackSlotID)
+                =<< return . LC.Perform (LC.StackLifetimeStart stackSlotID)
                 =<< uncast h resultVar ptrValue LT.Pointer rest
             _ -> do
               (sizeVar, sizeValue) <- liftIO $ newValueLocal h "size"
@@ -592,20 +588,19 @@ lowerCompPrimitive h codeOp k =
                         LC.StackAllocInfo
                           { stackSlotID = stackSlotID,
                             stackElemType = t',
-                            stackIndexType = indexType,
                             stackSize = Right sizeValue
                           }
                     )
-                =<< return . LC.Cont (LC.StackLifetimeStart stackSlotID)
+                =<< return . LC.Perform (LC.StackLifetimeStart stackSlotID)
                 =<< uncast h resultVar ptrValue LT.Pointer rest
         LM.External domList cod name fixedArgs varArgAndTypeList -> do
           if null varArgAndTypeList
             then do
-              alreadyRegistered <- liftIO $ member h (DN.Ext name)
+              alreadyRegistered <- liftIO $ member h (DN.External name)
               unless alreadyRegistered $ do
-                liftIO $ insDeclEnv' h (DN.Ext name) domList cod
+                liftIO $ insDeclEnv' h (DN.External name) domList cod
             else do
-              liftIO $ insDeclEnvVariadic h (DN.Ext name) domList cod
+              liftIO $ insDeclEnvVariadic h (DN.External name) domList cod
           let (varArgs, varTypes) = unzip varArgAndTypeList
           let argCaster = map LT.fromBaseLowType $ domList ++ varTypes
           let suffix = if null varArgs then [] else [LT.VarArgs]
@@ -619,7 +614,7 @@ lowerCompPrimitive h codeOp k =
               rest <- sendResult k LT.slotLowType resultValue
               lowerAndCastValues h (zip argVars (zip args argCaster))
                 =<< return . LC.Let resultVar (moveOf LT.slotLowType (LC.Int 0))
-                =<< return (LC.Cont (LC.MagicCall funcType (LC.VarExternal name) $ zip argCaster argValues) rest)
+                =<< return (LC.Perform (LC.MagicCall funcType (LC.VarExternal name) $ zip argCaster argValues) rest)
             _ -> do
               (tmpVar, tmpValue) <- liftIO $ newValueLocal h "tmp"
               (argVars, argValues) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "arg") args
@@ -647,14 +642,14 @@ lowerCompPrimitive h codeOp k =
           (arg2Var, arg2Value) <- liftIO $ newValueLocal h "arg2"
           (arg3Var, arg3Value) <- liftIO $ newValueLocal h "arg3"
           let isPure = isSizeQuery True [arg1, arg2, arg3]
-          let callArgs = [(LT.slotLowType, arg1Value), (LT.slotLowType, arg2Value), (LT.slotLowType, arg3Value)]
+          let callArgs = [arg1Value, arg2Value, arg3Value]
           rest <- sendResult k LT.slotLowType resultValue
           lowerValue h funcVar func
             =<< lowerValue h arg1Var arg1
             =<< lowerValue h arg2Var arg2
             =<< lowerValue h arg3Var arg3
             =<< cast h castFuncVar funcValue LT.Pointer
-            =<< return . LC.Let resultVar (LC.Call isPure LT.slotLowType castFuncValue callArgs)
+            =<< return . LC.Let resultVar (LC.Call isPure castFuncValue callArgs)
             =<< return rest
 
 lowerCompPrimOp :: Handle -> PrimOp -> [C.Value] -> Cont -> App LC.Comp
@@ -748,7 +743,7 @@ storeElements values cont =
 
 store :: LT.LowType -> LC.Value -> LC.Value -> LC.Comp -> LC.Comp
 store lowType value pointer =
-  LC.Cont (LC.Store lowType value pointer)
+  LC.Perform (LC.Store lowType value pointer)
 
 load :: Handle -> Ident -> LT.LowType -> LC.Value -> LC.Comp -> App LC.Comp
 load h resultVar elemType pointer cont = do
@@ -775,11 +770,11 @@ loadElements h basePointer values cont =
 lowerValue :: Handle -> Ident -> C.Value -> LC.Comp -> App LC.Comp
 lowerValue h resultVar v cont =
   case v of
-    C.VarGlobal globalName arity cod -> do
+    C.VarGlobal globalName arity -> do
       liftIO $ insertReferencedName h globalName
       lowNameSet <- liftIO $ getDefinedNameSet h
       unless (S.member globalName lowNameSet) $ do
-        liftIO $ insDeclEnvForGlobalFunc h globalName arity cod
+        liftIO $ insDeclEnvForGlobalFunc h globalName arity
       uncast h resultVar (LC.VarGlobal globalName) LT.Pointer cont
     C.VarLocal y ->
       return $ LC.Let resultVar (moveOf (LT.slotLowType) (LC.VarLocal y)) cont
@@ -825,7 +820,7 @@ freeIfNecessary h shouldDeallocate pointer byteCount cont =
   if shouldDeallocate
     then do
       freeID <- Gensym.newCount (gensymHandle h)
-      return $ LC.Cont (LC.Free pointer (Just byteCount) freeID) cont
+      return $ LC.Perform (LC.Free pointer (Just byteCount) freeID) cont
     else return cont
 
 -- returns Nothing iff the branch list is empty
@@ -838,9 +833,9 @@ insDeclEnv :: Handle -> DN.DeclarationName -> Arity.Arity -> FCT.ForeignCodType 
 insDeclEnv h k arity cod = do
   insDeclEnv' h k (BLT.toSlotSeq arity) cod
 
-insDeclEnvForGlobalFunc :: Handle -> DD.DefiniteDescription -> Arity.Arity -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
-insDeclEnvForGlobalFunc h globalName arity _ =
-  insDeclEnv' h (DN.In globalName) (BLT.toSlotSeq arity) (FCT.Cod BLT.slot)
+insDeclEnvForGlobalFunc :: Handle -> DD.DefiniteDescription -> Arity.Arity -> IO ()
+insDeclEnvForGlobalFunc h globalName arity =
+  insDeclEnv' h (DN.Internal globalName) (BLT.toSlotSeq arity) (FCT.Cod BLT.slot)
 
 insDeclEnv' :: Handle -> DN.DeclarationName -> [BLT.BaseLowType] -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
 insDeclEnv' h k domList cod = do
@@ -886,7 +881,7 @@ lowerStaticSigma h name layout ds = do
 lowerStaticCell :: Handle -> CL.CellLayout -> [C.Value] -> App [LC.StaticMember]
 lowerStaticCell h layout ds = do
   values <- mapM (lowerStaticValue h) ds
-  return $ fillStaticGaps (baseSize h) 0 (CL.cellByteSize layout) (zip (CL.cellSlots layout) values)
+  return $ fillStaticGaps (dataSize h) 0 (CL.cellByteSize layout) (zip (CL.cellSlots layout) values)
 
 fillStaticGaps :: DS.DataSize -> Int -> Int -> [((Int, CL.FieldWidth), LC.StaticData)] -> [LC.StaticMember]
 fillStaticGaps dataSize cursor byteSize members =
@@ -912,11 +907,11 @@ lowerStaticValue h v =
       return LC.StaticNull
     C.VarStaticBytes bytes -> do
       LC.StaticSymbol <$> liftIO (registerStaticBytes h bytes)
-    C.VarGlobal globalName arity cod -> do
+    C.VarGlobal globalName arity -> do
       liftIO $ insertReferencedName h globalName
       lowNameSet <- liftIO $ getDefinedNameSet h
       unless (S.member globalName lowNameSet) $ do
-        liftIO $ insDeclEnvForGlobalFunc h globalName arity cod
+        liftIO $ insDeclEnvForGlobalFunc h globalName arity
       return $ LC.StaticGlobal globalName
     C.Int size l ->
       return $ LC.StaticInt size l
@@ -953,4 +948,4 @@ memcpyExternal dest src byteCount = do
   let ptr = BLT.Pointer
   let int1 = BLT.PrimNum $ BPT.Int $ BPT.Explicit IntSize1
   let int64 = BLT.PrimNum $ BPT.Int $ BPT.Explicit IntSize64
-  C.Magic $ LM.External [ptr, ptr, int64, int1] FCT.Void EN.memcpy [dest, src, byteCount, C.intValue0] []
+  C.Magic $ LM.External [ptr, ptr, int64, int1] FCT.Void EN.memcpy [dest, src, byteCount, C.false] []

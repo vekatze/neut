@@ -8,35 +8,35 @@ where
 import App.App (App)
 import Control.Monad
 import Control.Monad.IO.Class
+import Data.Bifunctor (first)
 import Data.HashSet qualified as HS
 import Gensym.Handle qualified as Gensym
 import Kernel.Common.Cache qualified as Cache
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
+import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.Path qualified as Path
+import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.RawImportSummary qualified as RawImportSummary
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
+import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Import
 import Kernel.Common.ManageCache qualified as Cache
-import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
+import Kernel.Common.VarDefKind
 import Kernel.Parse.Internal.Discern qualified as Discern
 import Kernel.Parse.Internal.Discern.Handle qualified as Discern
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
-import Kernel.Parse.Internal.Handle.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
-import Kernel.Parse.Internal.Handle.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Parse.Internal.Import qualified as Import
-import Kernel.Parse.VarDefKind
+import Language.Common.BaseName qualified as BN
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident.Reify
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.RawTerm.RawStmt
 import Language.WeakTerm.WeakStmt
@@ -64,12 +64,11 @@ new ::
   Gensym.Handle ->
   Global.Handle ->
   Local.Handle ->
-  Module.Module ->
   IO Handle
-new gensymHandle globalHandle localHandle currentModule = do
+new gensymHandle globalHandle localHandle = do
   let unusedHandle = Local.unusedHandle localHandle
   let pathHandle = Global.pathHandle globalHandle
-  let importHandle = Import.new gensymHandle globalHandle localHandle
+  let importHandle = Import.new globalHandle localHandle
   let globalNameMapHandle = Global.globalNameMapHandle globalHandle
   let aliasHandle = Local.aliasHandle localHandle
   let locatorHandle = Local.locatorHandle localHandle
@@ -81,15 +80,15 @@ new gensymHandle globalHandle localHandle currentModule = do
   let topCandidateHandle = Local.topCandidateHandle localHandle
   let rawImportSummaryHandle = Local.rawImportSummaryHandle localHandle
   modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle globalHandle
-  let discernHandle = Discern.new gensymHandle globalHandle localHandle nameMapHandle modulePathMap currentModule
+  let discernHandle = Discern.new gensymHandle globalHandle localHandle nameMapHandle modulePathMap
   return $ Handle {..}
 
 interpret ::
   Handle ->
   Target ->
   Source.Source ->
-  Either Cache.Cache PostRawProgram ->
-  App (Either Cache.Cache ([WeakStmt], TopLevelReferences), [L.Log])
+  Either Cache.DefinitionCache PostRawProgram ->
+  App (Either Cache.DefinitionCache ([WeakStmt], TopLevelReferences), [L.Log])
 interpret h t source cacheOrContent = do
   case cacheOrContent of
     Left cache -> do
@@ -109,7 +108,7 @@ interpret h t source cacheOrContent = do
       return (Right prog', logs)
 
 interpret' :: Handle -> Source.Source -> PostRawProgram -> App (([WeakStmt], TopLevelReferences), [L.Log])
-interpret' h currentSource (PostRawProgram m importList _ stmtList) = do
+interpret' h currentSource (PostRawProgram m importList stmtList) = do
   Import.interpretImport (importHandle h) m currentSource importList >>= activateImport h m currentSource
   stmtList'' <- Discern.discernStmtList (discernHandle h) stmtList
   NameMap.reportMissingDefinitions (Discern.nameMapHandle (discernHandle h))
@@ -120,10 +119,11 @@ interpret' h currentSource (PostRawProgram m importList _ stmtList) = do
   liftIO $ UnusedTopLevelName.insertReferences (unusedTopLevelNameHandle h) topLevelReferences
   logs1 <- liftIO $ registerUnusedVariableRemarks h
   logs2 <- liftIO $ registerUnusedGlobalLocatorRemarks h
-  logs3 <- liftIO $ registerUnusedLocalLocatorRemarks h
+  logs3 <- liftIO $ registerUnusedImportAliasRemarks h
   logs4 <- liftIO $ registerUnusedStaticFileRemarks h
   logs5 <- liftIO $ registerUnusedForeignRemarks h
-  return ((stmtList'', topLevelReferences), logs1 ++ logs2 ++ logs3 ++ logs4 ++ logs5)
+  logs6 <- liftIO $ registerRedundantImportRemarks h
+  return ((stmtList'', topLevelReferences), logs1 ++ logs2 ++ logs3 ++ logs4 ++ logs5 ++ logs6)
 
 activateImport :: Handle -> Hint -> Source.Source -> [ImportItem] -> App ()
 activateImport h m currentSource sourceInfoList = do
@@ -132,7 +132,7 @@ activateImport h m currentSource sourceInfoList = do
     case importItem of
       ImportItem liveness source importUseList -> do
         let path = Source.sourceFilePath source
-        namesInSource <- GlobalNameMap.lookup (globalNameMapHandle h) m path
+        namesInSource <- GlobalNameMap.lookupOrCritical (globalNameMapHandle h) m path
         if Import.isLive (importHandle h) liveness
           then do
             liftIO $ NameMap.activateTopLevelNames (nameMapHandle h) namesInSource
@@ -178,12 +178,21 @@ registerUnusedGlobalLocatorRemarks h = do
     L.newLog m L.Warning $
       "Imported but not used: `" <> locatorText <> "`"
 
-registerUnusedLocalLocatorRemarks :: Handle -> IO [L.Log]
-registerUnusedLocalLocatorRemarks h = do
-  unusedLocalLocatorMap <- Unused.getLocalLocator (unusedHandle h)
-  return $ flip map unusedLocalLocatorMap $ \(ll, m) ->
+registerUnusedImportAliasRemarks :: Handle -> IO [L.Log]
+registerUnusedImportAliasRemarks h = do
+  unusedImportAliases <- Unused.getImportAliases (unusedHandle h)
+  return $ flip map unusedImportAliases $ \(importAlias, m) ->
     L.newLog m L.Warning $
-      "Imported but not used: `" <> LL.reify ll <> "`"
+      "Imported but not used: `" <> BN.reify importAlias <> "`"
+
+registerRedundantImportRemarks :: Handle -> IO [L.Log]
+registerRedundantImportRemarks h = do
+  redundantGlobalLocators <- Unused.getRedundantGlobalLocators (unusedHandle h)
+  redundantImportAliases <- Unused.getRedundantImportAliases (unusedHandle h)
+  let redundantNames = redundantGlobalLocators ++ map (first BN.reify) redundantImportAliases
+  return $ flip map redundantNames $ \(name, m) ->
+    L.newLog m L.Warning $
+      "Already imported by a preset: `" <> name <> "`"
 
 registerUnusedStaticFileRemarks :: Handle -> IO [L.Log]
 registerUnusedStaticFileRemarks h = do

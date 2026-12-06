@@ -131,9 +131,9 @@ argcGlobalType =
   LT.slotLowType
 
 emitArgDef :: DS.DataSize -> [Builder]
-emitArgDef baseSize = do
-  let argc = emitGlobal baseSize unsafeArgcName argcGlobalType (LC.Int 0)
-  let argv = emitGlobal baseSize unsafeArgvName LT.Pointer LC.Null
+emitArgDef dataSize = do
+  let argc = emitGlobal dataSize unsafeArgcName argcGlobalType (LC.Int 0)
+  let argv = emitGlobal dataSize unsafeArgvName LT.Pointer LC.Null
   [argc, argv]
 
 buildByteString :: [Builder] -> L.ByteString
@@ -141,13 +141,13 @@ buildByteString =
   L.toLazyByteString . unlinesL
 
 emitGlobal :: DS.DataSize -> T.Text -> LT.LowType -> LC.Value -> Builder
-emitGlobal baseSize name lt v =
+emitGlobal dataSize name lt v =
   "@"
     <> EN.toBuilder (EN.ExternalName name)
     <> " = global "
     <> emitLowType lt
     <> " "
-    <> emitValue baseSize v
+    <> emitValue dataSize v
 
 emitGlobalExt :: EN.ExternalName -> BLT.BaseLowType -> Builder
 emitGlobalExt name lt =
@@ -159,8 +159,8 @@ emitGlobalExt name lt =
 type StaticTextInfo = (T.Text, (Builder, Int))
 
 emitStaticData :: DS.DataSize -> LC.StaticDataInfo -> Builder
-emitStaticData baseSize (name, members) = do
-  let fields = concatMap (emitStaticMember baseSize) members
+emitStaticData dataSize (name, members) = do
+  let fields = concatMap (emitStaticMember dataSize) members
   "@"
     <> TE.encodeUtf8Builder ("\"" <> name <> "\"")
     <> " = private constant <{"
@@ -171,45 +171,45 @@ emitStaticData baseSize (name, members) = do
     <> intDec slotByteSize
 
 emitStaticMember :: DS.DataSize -> LC.StaticMember -> [(Builder, Builder)]
-emitStaticMember baseSize member =
+emitStaticMember dataSize member =
   case member of
     LC.StaticZeroBytes byteSize -> do
       let typeBuilder = "[" <> intDec byteSize <> " x i8]"
       [(typeBuilder, typeBuilder <> " zeroinitializer")]
     LC.StaticValue width value ->
-      emitStaticSlot baseSize width value
+      emitStaticSlot dataSize width value
 
 emitStaticSlot :: DS.DataSize -> CL.FieldWidth -> LC.StaticData -> [(Builder, Builder)]
-emitStaticSlot baseSize width slot =
+emitStaticSlot dataSize width slot =
   case slot of
     LC.StaticNull ->
       case width of
         CL.WidthPointer ->
           [("ptr", "ptr null")]
         _ ->
-          [asWidth baseSize width "0"]
+          [asWidth dataSize width "0"]
     LC.StaticSymbol name ->
-      emitAddressSlot baseSize width $ "@" <> TE.encodeUtf8Builder ("\"" <> name <> "\"")
+      emitAddressSlot dataSize width $ "@" <> TE.encodeUtf8Builder ("\"" <> name <> "\"")
     LC.StaticGlobal dd ->
-      emitAddressSlot baseSize width $ "@" <> DD.toBuilder dd
+      emitAddressSlot dataSize width $ "@" <> DD.toBuilder dd
     LC.StaticInt size value ->
-      [asWidth baseSize width $ integerDec $ maskToWidth (intSizeToInt size) value]
+      [asWidth dataSize width $ integerDec $ maskToWidth (intSizeToInt size) value]
     LC.StaticFloat size value ->
-      [asWidth baseSize width $ integerDec $ maskToWidth (floatSizeToInt size) (floatToBits size value)]
+      [asWidth dataSize width $ integerDec $ maskToWidth (floatSizeToInt size) (floatToBits size value)]
 
 asWidth :: DS.DataSize -> CL.FieldWidth -> Builder -> (Builder, Builder)
-asWidth baseSize width value =
+asWidth dataSize width value =
   case width of
     CL.WidthPointer -> do
-      let addressType = "i" <> intDec (DS.reify baseSize)
+      let addressType = "i" <> intDec (DS.reify dataSize)
       ("ptr", "ptr inttoptr (" <> addressType <> " " <> value <> " to ptr)")
     _ -> do
-      let typeBuilder = "i" <> intDec (8 * CL.fieldWidthByteSize baseSize width)
+      let typeBuilder = "i" <> intDec (8 * CL.fieldWidthByteSize dataSize width)
       (typeBuilder, typeBuilder <> " " <> value)
 
 emitAddressSlot :: DS.DataSize -> CL.FieldWidth -> Builder -> [(Builder, Builder)]
-emitAddressSlot baseSize width address = do
-  let paddingBitSize = 8 * CL.fieldWidthByteSize baseSize width - DS.reify baseSize
+emitAddressSlot dataSize width address = do
+  let paddingBitSize = 8 * CL.fieldWidthByteSize dataSize width - DS.reify dataSize
   let pointerField = ("ptr", "ptr " <> address)
   if paddingBitSize == 0
     then [pointerField]
@@ -224,10 +224,10 @@ maskToWidth bitSize value =
     else value `mod` (2 ^ bitSize)
 
 emitStaticText :: DS.DataSize -> StaticTextInfo -> [Builder]
-emitStaticText baseSize (from, (text, len)) = do
+emitStaticText dataSize (from, (text, len)) = do
   let headerName = TE.encodeUtf8Builder ("\"" <> from <> "\"")
   let payloadName = TE.encodeUtf8Builder ("\"" <> from <> ".payload\"")
-  let wordType = emitLowType (LT.PrimNum (PT.Int (dataSizeToIntSize baseSize)))
+  let wordType = emitLowType (LT.PrimNum (PT.Int (dataSizeToIntSize dataSize)))
   let payloadType = emitLowType (LT.textTypeInner len)
   let payload =
         "@"
@@ -241,7 +241,7 @@ emitStaticText baseSize (from, (text, len)) = do
         "@"
           <> headerName
           <> " = private unnamed_addr constant "
-          <> emitLowType (LT.textType baseSize)
+          <> emitLowType (LT.textType dataSize)
           <> " <{"
           <> wordType
           <> " 0, "
@@ -293,7 +293,7 @@ getArch :: Handle -> Arch.Arch
 getArch h =
   Platform.getArch $ Global.platformHandle $ globalHandle h
 
-getTargetPlatform :: Handle -> P.PlatformName
+getTargetPlatform :: Handle -> P.Platform
 getTargetPlatform h =
   Platform.getTargetPlatform $ Global.platformHandle $ globalHandle h
 
@@ -309,9 +309,9 @@ declToBuilder h (name, (dom, cod, variadicity)) = do
   let codType = FCT.fromForeignCodType cod
   let isInternal =
         case name of
-          DN.In {} ->
+          DN.Internal {} ->
             True
-          DN.Ext {} ->
+          DN.External {} ->
             False
   let maybeKind = allocatorKindOf h name dom cod
   let callConvAttributes = if isInternal then ["fastcc"] else []
@@ -329,10 +329,10 @@ declToBuilder h (name, (dom, cod, variadicity)) = do
       ++ maybe [] (allocatorFunctionAttributes (allocator h)) maybeKind
       ++ wasmImportAttributes (getTargetPlatform h) name
 
-wasmImportAttributes :: P.PlatformName -> DN.DeclarationName -> [Builder]
-wasmImportAttributes platformName name =
-  case (platformName, name) of
-    (P.Wasm32Wasip1Web, DN.Ext (EN.ExternalName extName))
+wasmImportAttributes :: P.Platform -> DN.DeclarationName -> [Builder]
+wasmImportAttributes platform name =
+  case (platform, name) of
+    (P.Wasm32Wasip1Web, DN.External (EN.ExternalName extName))
       | not ("llvm." `T.isPrefixOf` extName) -> do
           let name' = TE.encodeUtf8Builder extName
           ["\"wasm-import-module\"=\"env\" \"wasm-import-name\"=\"" <> name' <> "\""]
@@ -366,7 +366,7 @@ allocatorKindOf h name dom cod = do
   let dataSize = Platform.getDataSize $ Global.platformHandle $ globalHandle h
   let foreignList = allocatorForeignList dataSize (allocatorSpec $ allocator h)
   let matches (kind, F.Foreign _ allocatorName allocatorSig) =
-        if DN.Ext allocatorName == name && allocatorSig == F.Function dom cod
+        if DN.External allocatorName == name && allocatorSig == F.Function dom cod
           then Just kind
           else Nothing
   listToMaybe $ mapMaybe matches foreignList
@@ -457,7 +457,7 @@ hasMustTailCall :: LC.Comp -> Bool
 hasMustTailCall =
   anyComp $ \comp ->
     case comp of
-      LC.TailCall mustTail _ _ _ ->
+      LC.TailCall mustTail _ _ ->
         mustTail
       _ ->
         False
@@ -466,9 +466,9 @@ hasNonTailSelfCall :: DD.DefiniteDescription -> LC.Comp -> Bool
 hasNonTailSelfCall self =
   anyComp $ \comp ->
     case comp of
-      LC.Let _ (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
+      LC.Let _ (LC.Call _ (LC.VarGlobal callee) _) _ ->
         callee == self
-      LC.Cont (LC.Call _ _ (LC.VarGlobal callee) _) _ ->
+      LC.Perform (LC.Call _ (LC.VarGlobal callee) _) _ ->
         callee == self
       _ ->
         False
@@ -482,9 +482,9 @@ subComps comp =
   case comp of
     LC.Let _ _ cont ->
       [cont]
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       [cont]
-    LC.Switch _ _ defaultBranch branchList _ cont ->
+    LC.Switch _ defaultBranch branchList _ cont ->
       defaultBranch : map snd branchList ++ [cont]
     _ ->
       []

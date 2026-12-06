@@ -115,7 +115,7 @@ compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
                     ConsCaseVars {consImpVars, consVars} <-
                       liftIO $ getConsCaseVars h consCaseVarsRef cursor consInfo
                     let consImpBinders = map (\x -> (mPat, VK.normal, x, mPat :< WT.Tau)) consImpVars
-                    let typeArgs = dataHoles ++ map (\x -> mPat :< WT.TVar x) consImpVars
+                    let typeArgs = dataHoles ++ map (\x -> mPat :< WT.TyVar x) consImpVars
                     let ms = map fst args
                     let consVars' = zip ms consVars
                     (consBinders', h') <- liftIO $ alignConsBinders h consVars'

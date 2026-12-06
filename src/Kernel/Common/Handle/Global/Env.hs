@@ -12,7 +12,6 @@ where
 import App.App (App)
 import App.Error qualified as E
 import App.Run (raiseCritical', raiseError', runApp)
-import Data.HashMap.Strict qualified as Map
 import Data.Text qualified as T
 import Kernel.Common.Allocator (Allocator)
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
@@ -23,8 +22,8 @@ import Kernel.Common.Module.FromPath qualified as ModuleReflect
 import Kernel.Common.Target qualified as Target
 import Kernel.Common.TargetConfig qualified as TC
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleID qualified as MID
 import Language.Common.SourceLocator qualified as SL
 import Language.Common.StrictGlobalLocator qualified as SGL
@@ -60,25 +59,21 @@ new reuseHandle moduleFilePathOrNone = do
 
 getMainDefiniteDescriptionByTarget :: Handle -> Target.MainTarget -> App DD.DefiniteDescription
 getMainDefiniteDescriptionByTarget h targetOrZen = do
-  let mainModule = getMainModule h
+  let mainModule = extractModule $ getMainModule h
   case targetOrZen of
-    Target.Named target _ -> do
-      case Map.lookup target (Module.moduleTarget $ extractModule mainModule) of
-        Nothing ->
-          raiseError' $ "No such target is defined: " <> target
-        Just targetSummary -> do
-          relPathToDD (SL.reify $ Target.entryPoint targetSummary) BN.mainName
+    Target.Named _ targetDefinition -> do
+      relPathToDD (SL.reify $ Target.entryPoint targetDefinition) BN.mainName
     Target.Zen path _ -> do
-      relPath <- Module.getRelPathFromSourceDir (extractModule mainModule) path
+      relPath <- Module.getRelPathFromSourceDir mainModule path
       relPathToDD relPath BN.zenName
 
 getAllocatorByTarget :: Target.Target -> App Allocator
 getAllocatorByTarget target =
   case target of
-    Target.Peripheral {} ->
-      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected peripheral target"
-    Target.PeripheralSingle {} ->
-      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected peripheral-single target"
+    Target.WholeModule {} ->
+      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected whole-module target"
+    Target.SingleSource {} ->
+      raiseCritical' "Kernel.Common.Handle.Global.Env.getAllocatorByTarget: unexpected single-source target"
     Target.Main mainTarget ->
       return $ TC.allocator $ Target.getTargetConfig mainTarget
 
@@ -91,8 +86,8 @@ relPathToDD relPath baseName = do
     Nothing ->
       raiseError' $ "The source path `" <> T.pack (toFilePath relPath) <> "` contains the reserved segment `this`"
   let sgl = SGL.new MID.Main sourceLocator
-  let ll = LL.new baseName
-  return $ DD.new sgl ll
+  let bp = BP.new baseName
+  return $ DD.new sgl bp
 
 removeExtension :: Path a File -> App (Path a File)
 removeExtension path =

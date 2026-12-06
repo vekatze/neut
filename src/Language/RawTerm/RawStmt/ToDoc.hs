@@ -1,20 +1,21 @@
-module Language.RawTerm.RawStmt.ToDoc (pp, ImportInfo (..)) where
+module Language.RawTerm.RawStmt.ToDoc (toText, ImportInfo (..)) where
 
 import Control.Monad
 import Data.Bifunctor
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
+import Language.Common.BodyPath qualified as BP
 import Language.Common.Const (doubleColon)
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.GlobalLocator qualified as GL
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.ModuleAlias qualified as MA
-import Language.Common.NominalTag
-import Language.Common.RuleKind (ruleKindToKeyword)
+import Language.Common.NominalTag (NominalTag, isTermTag)
+import Language.Common.NominalTag qualified as NT
+import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.UnusedGlobalLocators (UnusedGlobalLocators, isUsedGL)
-import Language.Common.UnusedLocalLocators (UnusedLocalLocators, isUsedLL)
+import Language.Common.UnusedImportAliases (UnusedImportAliases, isUsedImportAlias)
 import Language.RawTerm.Name qualified as N
 import Language.RawTerm.RawStmt
 import Language.RawTerm.RawTerm qualified as RT
@@ -29,23 +30,30 @@ import SyntaxTree.Series qualified as SE
 import SyntaxTree.Series.ToDoc qualified as SE
 
 data ImportInfo = ImportInfo
-  { presetNames :: [(T.Text, [BN.BaseName])], -- "prelude"
-    unusedLocalLocators :: UnusedLocalLocators,
+  { presetLocators :: [T.Text],
+    redundantImportAliases :: [BN.BaseName],
+    unusedImportAliases :: UnusedImportAliases,
     unusedGlobalLocators :: UnusedGlobalLocators
   }
 
-pp :: ImportInfo -> (C, RawProgram) -> T.Text
-pp importInfo (c1, RawProgram m importList requireList stmtList) = do
-  let (requireList', cRequire) = mergeRequireList m requireList
-  let (importList', cImport) = mergeImportList m importList
-  let (requireOrNone', c2) = second (++ cRequire) $ decRequire requireList'
-  let (importOrNone', c3) = second (++ cImport) $ decImport importInfo importList'
-  let stmtList' = map (first (Just . decStmt)) stmtList
-  let program' = (requireOrNone', c2) : (importOrNone', c3) : stmtList'
-  D.layout $ decTopDocList c1 program'
+type TopDoc =
+  (Maybe D.Doc, C)
 
-decRequire :: RawRequire -> (Maybe D.Doc, C)
-decRequire (RawRequire c _ requireItemList _) = do
+type CommentedDoc =
+  (D.Doc, C)
+
+toText :: ImportInfo -> (C, RawProgram) -> T.Text
+toText importInfo (c1, RawProgram _ importList requireList stmtList) = do
+  let (requireList', cRequire) = mergeRequireList requireList
+  let (importList', cImport) = mergeImportList importList
+  let (requireOrNone', c2) = second (++ cRequire) $ topDocFromRequire requireList'
+  let (importOrNone', c3) = second (++ cImport) $ topDocFromImport importInfo importList'
+  let stmtList' = map (first (Just . docFromStmt)) stmtList
+  let program' = (requireOrNone', c2) : (importOrNone', c3) : stmtList'
+  D.layout $ docFromTopDocList c1 program'
+
+topDocFromRequire :: RawRequire -> TopDoc
+topDocFromRequire (RawRequire c requireItemList) = do
   if SE.isEmpty requireItemList
     then (Nothing, c)
     else do
@@ -53,7 +61,7 @@ decRequire (RawRequire c _ requireItemList _) = do
             attachStmtComment c $
               D.join
                 [ D.text "require ",
-                  SE.decode $ SE.assoc $ decRequireItem <$> nubRequire (sortRequire requireItemList)
+                  SE.toDoc $ SE.assoc $ commentedDocFromRequireItem <$> nubRequire (sortRequire requireItemList)
                 ]
       (Just requireDoc, [])
 
@@ -69,12 +77,12 @@ compareRequire :: RawRequireItem -> RawRequireItem -> Ordering
 compareRequire (RawRequireItem _ name1) (RawRequireItem _ name2) =
   compare name1 name2
 
-decRequireItem :: RawRequireItem -> (D.Doc, C)
-decRequireItem (RawRequireItem _ name) =
+commentedDocFromRequireItem :: RawRequireItem -> CommentedDoc
+commentedDocFromRequireItem (RawRequireItem _ name) =
   (D.text name, [])
 
-decTopDocList :: C -> [(Maybe D.Doc, C)] -> D.Doc
-decTopDocList c docList =
+docFromTopDocList :: C -> [TopDoc] -> D.Doc
+docFromTopDocList c docList =
   case docList of
     [] ->
       RT.attachLeadingComment c D.Nil
@@ -83,21 +91,21 @@ decTopDocList c docList =
     [(Just doc, c')] ->
       if isBlank c'
         then RT.attachLeadingComment c $ D.join [doc, D.line]
-        else RT.attachLeadingComment c $ D.join [doc, D.line, decTopDocList c' []]
+        else RT.attachLeadingComment c $ D.join [doc, D.line, docFromTopDocList c' []]
     (Nothing, c') : rest ->
-      decTopDocList (c ++ c') rest
+      docFromTopDocList (c ++ c') rest
     (Just doc, c') : rest -> do
-      RT.attachLeadingComment c $ D.join [doc, D.line, decTopDocList c' rest]
+      RT.attachLeadingComment c $ D.join [doc, D.line, docFromTopDocList c' rest]
 
-decImport :: ImportInfo -> RawImport -> (Maybe D.Doc, C)
-decImport importInfo importStmt = do
-  let (RawImport c _ importItemList _) = importStmt
+topDocFromImport :: ImportInfo -> RawImport -> TopDoc
+topDocFromImport importInfo importStmt = do
+  let (RawImport c importItemList _) = importStmt
   if isImportEmpty importStmt
     then (Nothing, c)
     else do
       let filteredItemList = SE.compressEither (fmap (filterImport importInfo) importItemList)
       let importItemList' = normalizeImportItem <$> filteredItemList
-      let importItemList'' = SE.assoc $ decImportItem <$> sortImport importItemList'
+      let importItemList'' = SE.assoc $ commentedDocFromImportItem <$> sortImport importItemList'
       if SE.isEmpty importItemList''
         then (Nothing, c)
         else do
@@ -105,21 +113,21 @@ decImport importInfo importStmt = do
                 attachStmtComment c $
                   D.join
                     [ D.text "import ",
-                      SE.decode importItemList''
+                      SE.toDoc importItemList''
                     ]
           (Just importDoc, [])
 
 filterImport :: ImportInfo -> RawImportItem -> Either C RawImportItem
 filterImport importInfo = do
-  filterUnused importInfo >=> filterPreset importInfo
+  filterUnused importInfo >=> filterRedundant importInfo
 
 filterUnused :: ImportInfo -> RawImportItem -> Either C RawImportItem
 filterUnused importInfo rawImportItem = do
   case rawImportItem of
     RawStaticFileKey {} ->
       return rawImportItem
-    RawConditionalImport {} ->
-      return rawImportItem
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       if isUsedGL (unusedGlobalLocators importInfo) loc
         then do
@@ -127,47 +135,67 @@ filterUnused importInfo rawImportItem = do
           return $ RawImportItem m (loc, c) entries'
         else Left $ c ++ SE.comments entries
 
+filterUnusedInBranch :: ImportInfo -> RawImportItem -> Either C RawImportItem
+filterUnusedInBranch importInfo rawImportItem = do
+  case rawImportItem of
+    RawStaticFileKey {} ->
+      return rawImportItem
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) cIf condition thenBranch cElse elseSeries
+    RawImportItem m (loc, c) entries -> do
+      let entries' = SE.filter (entryIsUsed importInfo) entries
+      if null (SE.extract entries')
+        then Left $ c ++ SE.comments entries'
+        else return $ RawImportItem m (loc, c) entries'
+
 entryIsUsed :: ImportInfo -> RawImportEntry -> Bool
 entryIsUsed importInfo entry =
   case entry of
-    RawImportName _ ll asClauseOrNone ->
-      isUsedLL (unusedLocalLocators importInfo) $ LL.new $ importEntryAlias ll asClauseOrNone
+    RawImportName _ bp asClauseOrNone ->
+      isUsedImportAlias (unusedImportAliases importInfo) $ importEntryAlias bp asClauseOrNone
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
-      isUsedLL (unusedLocalLocators importInfo) $ LL.new importAlias
+      isUsedImportAlias (unusedImportAliases importInfo) importAlias
 
-importEntryAlias :: LL.LocalLocator -> Maybe RawAsClause -> BN.BaseName
-importEntryAlias ll asClauseOrNone =
-  case asClauseOrNone of
-    Nothing ->
-      LL.baseName ll
-    Just (RawAsClause _ _ _ importAlias) ->
-      importAlias
-
-filterPreset :: ImportInfo -> RawImportItem -> Either C RawImportItem
-filterPreset importInfo item = do
+filterRedundant :: ImportInfo -> RawImportItem -> Either C RawImportItem
+filterRedundant importInfo item = do
   case item of
     RawStaticFileKey {} ->
       return item
-    RawConditionalImport {} ->
-      return item
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterRedundant importInfo) cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
-      case lookup loc (presetNames importInfo) of
-        Nothing ->
-          return item
-        Just names -> do
-          let entries' = SE.catMaybes $ fmap (filterPresetEntry names) entries
-          if null (SE.extract entries')
-            then Left $ c ++ SE.comments entries'
-            else return $ RawImportItem m (loc, c) entries'
+      let entries' = SE.filter (not . isRedundantEntry importInfo) entries
+      let isLocatorRedundant = loc `elem` presetLocators importInfo
+      if null (SE.extract entries') && (isLocatorRedundant || not (null (SE.extract entries)))
+        then Left $ c ++ SE.comments entries'
+        else return $ RawImportItem m (loc, c) entries'
 
-filterPresetEntry :: [BN.BaseName] -> RawImportEntry -> Maybe RawImportEntry
-filterPresetEntry names entry =
+filterBranches ::
+  (RawImportItem -> Either C RawImportItem) ->
+  C ->
+  (Hint, T.Text, C) ->
+  (SE.Series RawImportItem, C) ->
+  C ->
+  SE.Series RawImportItem ->
+  Either C RawImportItem
+filterBranches filterItem cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries = do
+  let thenSeries' = SE.compressEither $ fmap filterItem thenSeries
+  let elseSeries' = SE.compressEither $ fmap filterItem elseSeries
+  if areBranchesEmpty thenSeries' elseSeries' && not (areBranchesEmpty thenSeries elseSeries)
+    then Left $ cIf ++ cCapability ++ SE.comments thenSeries' ++ cThen ++ cElse ++ SE.comments elseSeries'
+    else return $ RawConditionalImport cIf condition (thenSeries', cThen) cElse elseSeries'
+
+areBranchesEmpty :: SE.Series RawImportItem -> SE.Series RawImportItem -> Bool
+areBranchesEmpty thenSeries elseSeries =
+  null (SE.extract thenSeries) && null (SE.extract elseSeries)
+
+isRedundantEntry :: ImportInfo -> RawImportEntry -> Bool
+isRedundantEntry importInfo entry =
   case entry of
-    RawImportName _ ll Nothing
-      | LL.baseName ll `elem` names ->
-          Nothing
-    _ ->
-      Just entry
+    RawImportName _ bp asClauseOrNone ->
+      importEntryAlias bp asClauseOrNone `elem` redundantImportAliases importInfo
+    RawImportWildcard {} ->
+      False
 
 sortImport :: SE.Series RawImportItem -> SE.Series RawImportItem
 sortImport series = do
@@ -183,7 +211,7 @@ compareImport item1 item2 =
       LT
     (RawStaticFileKey {}, RawImportItem {}) ->
       GT
-    (RawConditionalImport _ _ (_, cap1, _) _ _ _, RawConditionalImport _ _ (_, cap2, _) _ _ _) ->
+    (RawConditionalImport _ (_, cap1, _) _ _ _, RawConditionalImport _ (_, cap2, _) _ _ _) ->
       compare cap1 cap2
     (RawConditionalImport {}, _) ->
       GT
@@ -203,8 +231,8 @@ normalizeImportItem item =
       RawImportItem m (GL.normalizeText m loc, c) entries
     RawStaticFileKey {} ->
       item
-    RawConditionalImport m cIf capability (thenSeries, cThen) cElse elseSeries ->
-      RawConditionalImport m cIf capability (normalizeImportItem <$> thenSeries, cThen) cElse (normalizeImportItem <$> elseSeries)
+    RawConditionalImport cIf capability (thenSeries, cThen) cElse elseSeries ->
+      RawConditionalImport cIf capability (normalizeImportItem <$> thenSeries, cThen) cElse (normalizeImportItem <$> elseSeries)
 
 mergeAdjacentImport :: [(C, RawImportItem)] -> [(C, RawImportItem)]
 mergeAdjacentImport importList = do
@@ -231,8 +259,8 @@ importEntryKey entry =
   case entry of
     RawImportWildcard _ (RawAsClause _ _ _ importAlias) ->
       (0, BN.reify importAlias, "")
-    RawImportName _ ll asClauseOrNone ->
-      (1, LL.reify ll, maybe "" (\(RawAsClause _ _ _ importAlias) -> BN.reify importAlias) asClauseOrNone)
+    RawImportName _ bp asClauseOrNone ->
+      (1, BP.reify bp, maybe "" (\(RawAsClause _ _ _ importAlias) -> BN.reify importAlias) asClauseOrNone)
 
 sortImportEntries :: RawImportItem -> RawImportItem
 sortImportEntries rawImportItem = do
@@ -243,8 +271,8 @@ sortImportEntries rawImportItem = do
     RawStaticFileKey m c ks -> do
       let cmp (_, x) (_, y) = compare x y
       RawStaticFileKey m c $ SE.sortSeriesBy cmp ks
-    RawConditionalImport m cIf capability (thenSeries, cThen) cElse elseSeries ->
-      RawConditionalImport m cIf capability (sortImport thenSeries, cThen) cElse (sortImport elseSeries)
+    RawConditionalImport cIf capability (thenSeries, cThen) cElse elseSeries ->
+      RawConditionalImport cIf capability (sortImport thenSeries, cThen) cElse (sortImport elseSeries)
 
 nubImportEntries :: RawImportItem -> RawImportItem
 nubImportEntries rawImportItem = do
@@ -258,25 +286,25 @@ nubImportEntries rawImportItem = do
     RawConditionalImport {} ->
       rawImportItem
 
-decImportItem :: RawImportItem -> (D.Doc, C)
-decImportItem rawImportItem = do
+commentedDocFromImportItem :: RawImportItem -> CommentedDoc
+commentedDocFromImportItem rawImportItem = do
   case rawImportItem of
     RawImportItem _ (item, c) entries -> do
       if SE.isEmpty entries
         then (D.text item, c)
         else do
           let entries' = SE.pushComment c entries
-          let entries'' = SE.decode $ fmap decImportEntry entries'
+          let entries'' = SE.toDoc $ fmap docFromImportEntry entries'
           (D.join [D.text item, D.text " ", entries''], [])
     RawStaticFileKey _ c ks -> do
       if SE.isEmpty ks
         then (D.Nil, c)
         else do
           let ks' = D.text . snd <$> SE.pushComment c ks
-          (D.join [D.text "static-file", D.text " ", SE.decode ks'], [])
-    RawConditionalImport _ cIf (_, capability, cCapability) (thenSeries, cThen) cElse elseSeries -> do
-      let thenDoc = SE.decode $ SE.assoc $ decImportItem <$> SE.pushComment cCapability thenSeries
-      let elseDoc = SE.decode $ SE.assoc $ decImportItem <$> SE.pushComment (joinComments cThen cElse) elseSeries
+          (D.join [D.text "static-file", D.text " ", SE.toDoc ks'], [])
+    RawConditionalImport cIf (_, capability, cCapability) (thenSeries, cThen) cElse elseSeries -> do
+      let thenDoc = SE.toDoc $ SE.assoc $ commentedDocFromImportItem <$> SE.pushComment cCapability thenSeries
+      let elseDoc = SE.toDoc $ SE.assoc $ commentedDocFromImportItem <$> SE.pushComment (joinComments cThen cElse) elseSeries
       let doc =
             D.join
               [ D.text "if ",
@@ -288,16 +316,16 @@ decImportItem rawImportItem = do
               ]
       (attachStmtComment cIf doc, [])
 
-decImportEntry :: RawImportEntry -> D.Doc
-decImportEntry entry =
+docFromImportEntry :: RawImportEntry -> D.Doc
+docFromImportEntry entry =
   case entry of
-    RawImportName _ ll asClauseOrNone ->
-      decEntryAsClause (LL.reify ll) asClauseOrNone
+    RawImportName _ bp asClauseOrNone ->
+      docFromEntryAsClause (BP.reify bp) asClauseOrNone
     RawImportWildcard _ asClause ->
-      decEntryAsClause "*" (Just asClause)
+      docFromEntryAsClause "*" (Just asClause)
 
-decEntryAsClause :: T.Text -> Maybe RawAsClause -> D.Doc
-decEntryAsClause original asClauseOrNone =
+docFromEntryAsClause :: T.Text -> Maybe RawAsClause -> D.Doc
+docFromEntryAsClause original asClauseOrNone =
   case asClauseOrNone of
     Nothing ->
       D.text original
@@ -305,8 +333,8 @@ decEntryAsClause original asClauseOrNone =
       RT.attachComment (beforeAs ++ afterAs) $
         D.join [D.text original, D.text " as ", D.text (BN.reify importAlias)]
 
-decStmt :: RawStmt -> D.Doc
-decStmt stmt =
+docFromStmt :: RawStmt -> D.Doc
+docFromStmt stmt =
   case stmt of
     RawStmtDefineTerm c stmtKind def -> do
       let keyword = case stmtKind of
@@ -314,18 +342,18 @@ decStmt stmt =
               | RT.isConstLike (RT.geist def) ->
                   "constant"
             _ ->
-              SK.keyword stmtKind
-      RT.decodeDef (RT.nameToDoc . N.Bare) RT.defaultParamToDoc keyword c (fmap BN.reify def)
+              SK.toText stmtKind
+      RT.docFromDef (RT.docFromName . N.Bare) RT.docFromDefaultParam keyword c (fmap BN.reify def)
     RawStmtDefineAlias c def -> do
-      RT.decodeTypeDef (RT.nameToDoc . N.Bare) "alias" c (fmap BN.reify def)
+      RT.docFromTypeDef (RT.docFromName . N.Bare) "alias" c (fmap BN.reify def)
     RawStmtDefineData c1 _ (dataName, c2) paramsOrNone consInfo _ -> do
       attachStmtComment (c1 ++ c2) $
         D.join
           [ D.text "data ",
             D.text (BN.reify dataName),
-            decDataParams paramsOrNone,
+            docFromDataParams paramsOrNone,
             D.text " ",
-            SE.decode $ fmap decConsInfo consInfo
+            SE.toDoc $ fmap docFromConsInfo consInfo
           ]
     RawStmtDefineResource c1 _ isActual (name, c2) discarder copier resourceSize trailingComment -> do
       let series =
@@ -341,17 +369,17 @@ decStmt stmt =
         PI.arrange
           [ PI.horizontal $ D.text $ if isActual then "resource-actual" else "resource",
             PI.horizontal $ D.text $ BN.reify name,
-            PI.inject $ SE.decode $ fmap RT.toDoc series
+            PI.inject $ SE.toDoc $ fmap RT.toDoc series
           ]
-    RawStmtTrope c1 _ (name, c2) tropeEntryList _ -> do
+    RawStmtTrope c1 _ (name, c2) tropeEntryList -> do
       attachStmtComment (c1 ++ c2) $
         PI.arrange
           [ PI.horizontal $ D.text "trope",
             PI.horizontal $ D.text $ BN.reify name,
-            PI.inject $ decTropeEntryBlock tropeEntryList
+            PI.inject $ docFromTropeEntryBlock tropeEntryList
           ]
-    RawStmtVariadic kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
-      let k = ruleKindToKeyword kind
+    RawStmtRule kind c1 _ (name, c2) (ct, leaf, _) (cn, node, _) (cr, root, _) trailingComment _ -> do
+      let k = RK.toText kind
       let series =
             SE.Series
               { elems = [(ct, leaf), (cn, node), (cr, root)],
@@ -365,51 +393,51 @@ decStmt stmt =
         PI.arrange
           [ PI.horizontal $ D.text k,
             PI.horizontal $ D.text (BN.reify name),
-            PI.inject $ SE.decode $ fmap RT.toDoc series
+            PI.inject $ SE.toDoc $ fmap RT.toDoc series
           ]
-    RawStmtNominal c _ geistList -> do
+    RawStmtNominal c geistList -> do
       attachStmtComment c $
         D.join
           [ D.text "nominal ",
-            SE.decode $ fmap decNominalGeist geistList
+            SE.toDoc $ fmap docFromNominalGeist geistList
           ]
     RawStmtForeign c foreignList -> do
-      let foreignList' = SE.decode $ fmap decForeignItem foreignList
+      let foreignList' = SE.toDoc $ fmap docFromForeignItem foreignList
       attachStmtComment c $
         D.join
           [ D.text "foreign ",
             foreignList'
           ]
     RawStmtExpose c exposeList -> do
-      let exposeList' = SE.decode $ fmap decExposeItem exposeList
+      let exposeList' = SE.toDoc $ fmap docFromExposeItem exposeList
       attachStmtComment c $
         D.join
           [ D.text "expose ",
             exposeList'
           ]
-    RawStmtNamespace c1 _ (name, c2) c3 stmtList _ -> do
+    RawStmtNamespace c1 _ (name, c2) c3 stmtList -> do
       attachStmtComment (c1 ++ c2) $
         D.join
           [ D.text "namespace ",
             D.text (BN.reify name),
             D.text " {",
-            D.nest D.indent $ D.join [D.line, decNamespaceBody c3 stmtList],
+            D.nest D.indent $ D.join [D.line, docFromNamespaceBody c3 stmtList],
             D.line,
             D.text "}"
           ]
 
-decNamespaceBody :: C -> [(RawStmt, C)] -> D.Doc
-decNamespaceBody c stmtList =
+docFromNamespaceBody :: C -> [(RawStmt, C)] -> D.Doc
+docFromNamespaceBody c stmtList =
   case stmtList of
     [] ->
       RT.attachLeadingComment c D.Nil
     [(stmt, c')] ->
-      RT.attachLeadingComment c $ D.join [decStmt stmt, C.decode c']
+      RT.attachLeadingComment c $ D.join [docFromStmt stmt, C.toDoc c']
     (stmt, c') : rest ->
-      RT.attachLeadingComment c $ D.join [decStmt stmt, D.line, decNamespaceBody c' rest]
+      RT.attachLeadingComment c $ D.join [docFromStmt stmt, D.line, docFromNamespaceBody c' rest]
 
-decExposeItem :: RawExposeItem -> D.Doc
-decExposeItem (RawExposeItem _ (name, cName) asClause) = do
+docFromExposeItem :: RawExposeItem -> D.Doc
+docFromExposeItem (RawExposeItem _ (name, cName) asClause) = do
   case asClause of
     Nothing ->
       D.text (N.showName name)
@@ -417,82 +445,82 @@ decExposeItem (RawExposeItem _ (name, cName) asClause) = do
       RT.attachComment (cName ++ cAs) $
         D.join [D.text (N.showName name), D.text " as ", D.text extName]
 
-decForeignItem :: RawForeignItem -> D.Doc
-decForeignItem (RawForeignItemF _ name cName sig) = do
+docFromForeignItem :: RawForeignItem -> D.Doc
+docFromForeignItem (RawForeignItemF _ name cName sig) = do
   let cSig =
         case sig of
           RawForeignFunction _ cArgs cArrow _ ->
             cArgs ++ cArrow
           RawForeignVariable cColon _ ->
             cColon
-  RT.attachComment (cName ++ cSig) $ D.join [D.text (EN.reify name), decForeignSignature sig]
+  RT.attachComment (cName ++ cSig) $ D.join [D.text (EN.reify name), docFromForeignSignature sig]
 
-decForeignSignature :: RawForeignSignatureF RT.RawType -> D.Doc
-decForeignSignature sig =
+docFromForeignSignature :: RawForeignSignatureF RT.RawType -> D.Doc
+docFromForeignSignature sig =
   case sig of
     RawForeignFunction args _ _ cod -> do
-      let args' = SE.decode $ fmap RT.typeToDoc args
+      let args' = SE.toDoc $ fmap RT.docFromType args
       let cod' =
             case cod of
               FCT.Cod c ->
-                RT.typeToDoc c
+                RT.docFromType c
               FCT.Void ->
                 D.text "void"
       D.join [args', D.text " -> ", cod']
     RawForeignVariable _ t ->
-      D.join [D.text ": ", RT.typeToDoc t]
+      D.join [D.text ": ", RT.docFromType t]
 
-decTropeEntry :: C -> RawTropeEntry -> D.Doc
-decTropeEntry c tropeEntry =
-  D.join [C.decode c, RT.decodeDef decTropeTarget RT.nominalDefaultParamToDoc "template" [] tropeEntry]
+docFromTropeEntry :: C -> RawTropeEntry -> D.Doc
+docFromTropeEntry c tropeEntry =
+  D.join [C.toDoc c, RT.docFromDef docFromTropeTarget RT.docFromNominalDefaultParam "template" [] tropeEntry]
 
-decTropeTarget :: RawTropeTarget -> D.Doc
-decTropeTarget (name, (targetArgs, c)) =
+docFromTropeTarget :: RawTropeTarget -> D.Doc
+docFromTropeTarget (name, (targetArgs, c)) =
   PI.arrange
-    [ PI.inject $ RT.nameToDoc name,
-      PI.inject $ RT.attachComment c $ SE.decode $ fmap RT.typeToDoc targetArgs
+    [ PI.inject $ RT.docFromName name,
+      PI.inject $ RT.attachComment c $ SE.toDoc $ fmap RT.docFromType targetArgs
     ]
 
-decTropeEntryBlock :: SE.Series (RawTropeEntry) -> D.Doc
-decTropeEntryBlock tropeEntryList = do
+docFromTropeEntryBlock :: SE.Series (RawTropeEntry) -> D.Doc
+docFromTropeEntryBlock tropeEntryList = do
   D.join
     [ D.text "{",
-      D.nest D.indent $ D.join [D.line, decTropeEntryItems $ SE.elems tropeEntryList, C.decode $ SE.trailingComment tropeEntryList],
+      D.nest D.indent $ D.join [D.line, docFromTropeEntryItems $ SE.elems tropeEntryList, C.toDoc $ SE.trailingComment tropeEntryList],
       D.line,
       D.text "}"
     ]
 
-decTropeEntryItems :: [(C, RawTropeEntry)] -> D.Doc
-decTropeEntryItems entries =
+docFromTropeEntryItems :: [(C, RawTropeEntry)] -> D.Doc
+docFromTropeEntryItems entries =
   case entries of
     [] ->
       D.Nil
     [(c, tropeEntry)] ->
-      decTropeEntry c tropeEntry
+      docFromTropeEntry c tropeEntry
     (c, tropeEntry) : rest ->
-      D.join [decTropeEntry c tropeEntry, D.line, decTropeEntryItems rest]
+      D.join [docFromTropeEntry c tropeEntry, D.line, docFromTropeEntryItems rest]
 
-decDataParams :: Maybe (RT.Params RT.RawType) -> D.Doc
-decDataParams paramsOrNone =
+docFromDataParams :: Maybe (RT.Params RT.RawType) -> D.Doc
+docFromDataParams paramsOrNone =
   case paramsOrNone of
     Nothing ->
       D.Nil
     Just params -> do
-      RT.decodeParams' params
+      RT.docFromParams params
 
-decConsInfo :: RawConsInfo BN.BaseName -> D.Doc
-decConsInfo (RawConsInfo {name = consName, impParams, expParams}) = do
+docFromConsInfo :: RawConsInfo BN.BaseName -> D.Doc
+docFromConsInfo (RawConsInfo {name = consName, impParams, expParams}) = do
   let consName' = D.text (BN.reify consName)
-  D.join [consName', RT.decodeImpParams impParams, RT.decodeConsParamsMaybe expParams]
+  D.join [consName', RT.docFromImpParams impParams, RT.docFromConsParams expParams]
 
-decNominalGeist :: (NominalTag, RT.RawNominalGeist BN.BaseName, Loc) -> D.Doc
-decNominalGeist (tag, geist, _) = do
-  let decode = if isTermTag tag then RT.decGeist else RT.decGeistSimple
+docFromNominalGeist :: (NominalTag, RT.RawNominalGeist BN.BaseName, Loc) -> D.Doc
+docFromNominalGeist (tag, geist, _) = do
+  let docFromTaggedGeist = if isTermTag tag then RT.docFromGeist else RT.docFromSimpleGeist
   PI.arrange
-    [ PI.horizontal $ D.text (nominalTagToText tag),
-      PI.inject $ decode (D.text . BN.reify) RT.nominalDefaultParamToDoc geist
+    [ PI.horizontal $ D.text (NT.toText tag),
+      PI.inject $ docFromTaggedGeist (D.text . BN.reify) RT.docFromNominalDefaultParam geist
     ]
 
 attachStmtComment :: C -> D.Doc -> D.Doc
 attachStmtComment c doc =
-  D.join [C.decodeHoisted c, doc]
+  D.join [C.toHoistedDoc c, doc]

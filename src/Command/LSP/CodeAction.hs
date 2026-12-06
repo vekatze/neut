@@ -2,7 +2,6 @@ module Command.LSP.CodeAction
   ( minimizeImportsCommandTitle,
     minimizeImportsCommandName,
     minimizeImportsCommand,
-    refreshCacheCommandTitle,
     refreshCacheCommandName,
     refreshCacheCommand,
   )

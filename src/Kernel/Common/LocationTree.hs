@@ -6,7 +6,6 @@ module Kernel.Common.LocationTree
     resolve,
     union,
     find,
-    findRef,
     findSymbolRef,
   )
 where
@@ -17,7 +16,6 @@ import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
-import Language.Common.IsConstLike
 import Logger.Hint
 
 type ColFrom =
@@ -34,7 +32,7 @@ type ColInterval =
 
 data SymbolName
   = Local Int DefSymbolLen FilePath Loc
-  | Global DD.DefiniteDescription IsConstLike
+  | Global DD.DefiniteDescription
   | Foreign EN.ExternalName
   | NamespaceView FilePath Loc
   | StaticFile T.Text
@@ -77,27 +75,19 @@ getDefinitionLength s =
   case s of
     Local _ len _ _ ->
       len
-    Global dd _ ->
+    Global dd ->
       T.length $ DD.baseNameText dd
     Foreign externalName ->
       T.length $ EN.reify externalName
     _ ->
       0
 
-findRef :: Loc -> LocationTree -> [(FilePath, (Line, ColInterval))]
-findRef loc t = do
-  let kvs = M.toList t
-  flip mapMaybe kvs $ \((line, _), (_, colInterval, _, SavedHint m)) -> do
-    if loc == metaLocation m
-      then return (metaFileName m, (line, colInterval))
-      else Nothing
-
 findSymbolRef :: SymbolName -> LocationTree -> [(FilePath, (Line, ColInterval))]
 findSymbolRef symbolName t = do
   let kvs = M.toList t
   flip mapMaybe kvs $ \((line, _), (_, colInterval, symbolName', SavedHint m)) -> do
     if symbolName == symbolName'
-      then return (metaFileName m, (line, colInterval))
+      then return (hintFilePath m, (line, colInterval))
       else Nothing
 
 deriveBinary [''SymbolName]

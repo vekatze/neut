@@ -4,10 +4,10 @@ import App.App (App)
 import App.Run (raiseError)
 import Control.Monad (unless)
 import Data.Text qualified as T
-import Kernel.Common.Module (SomePath)
 import Logger.Hint (Hint)
 import Path
 import Path.IO (doesDirExist, doesFileExist)
+import Path.SomePath (SomePath)
 
 ensureDeclaredPathExistence :: Path Abs Dir -> (Hint, SomePath Rel) -> App ()
 ensureDeclaredPathExistence moduleRootDir (m, path) =

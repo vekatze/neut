@@ -8,20 +8,20 @@ where
 
 import Data.Foldable (toList)
 import Language.Common.CallConv qualified as CC
-import Language.Common.CallSite (IsDestCall, IsSourceArg)
+import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 
 data CallConvSpec t
-  = AsMarked IsDestCall [IsSourceArg]
+  = AsMarked IsDestinationCall [IsSourceArg]
   | Resolved (CC.CallConv t)
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
-marks :: Int -> CallConvSpec t -> (IsDestCall, [IsSourceArg])
+marks :: Int -> CallConvSpec t -> (IsDestinationCall, [IsSourceArg])
 marks argCount spec =
   case spec of
-    AsMarked isDestCall sourceArgs ->
-      (isDestCall, take argCount $ sourceArgs ++ repeat False)
+    AsMarked isDestinationCall sourceArgs ->
+      (isDestinationCall, take argCount $ sourceArgs ++ repeat False)
     Resolved conv ->
-      (CC.isDestPassing conv, CC.sourceFlags argCount conv)
+      (CC.isDestinationPassing conv, CC.sourceFlags argCount conv)
 
 types :: CallConvSpec t -> [t]
 types =
@@ -30,7 +30,7 @@ types =
 traverseTypes :: (Applicative f) => (a -> f b) -> CallConvSpec a -> f (CallConvSpec b)
 traverseTypes f spec =
   case spec of
-    AsMarked isDestCall sourceArgs ->
-      pure $ AsMarked isDestCall sourceArgs
+    AsMarked isDestinationCall sourceArgs ->
+      pure $ AsMarked isDestinationCall sourceArgs
     Resolved conv ->
       Resolved <$> CC.traverseTypes f conv

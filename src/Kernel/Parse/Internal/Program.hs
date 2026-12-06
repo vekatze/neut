@@ -1,7 +1,6 @@
 module Kernel.Parse.Internal.Program
   ( parseProgram,
     parseHeader,
-    parseImport,
   )
 where
 
@@ -16,14 +15,14 @@ import Data.Either (lefts, rights)
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
 import Language.Common.BaseName qualified as BN
-import Language.Common.DataInfo (FieldHint (..))
+import Language.Common.BodyPath qualified as BP
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
+import Language.Common.NominalTag qualified as NT
 import Language.Common.RuleKind
+import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
-import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Name
 import Language.RawTerm.RawBinder
@@ -47,16 +46,11 @@ parseHeader = do
   headerList <- many $ choice [Left <$> parseSingleImport, Right <$> parseSingleRequire]
   return (lefts headerList, rights headerList)
 
-parseImport :: Parser [(RawImport, C)]
-parseImport =
-  fst <$> parseHeader
-
 parseSingleRequire :: Parser (RawRequire, C)
 parseSingleRequire = do
   c1 <- keyword "require"
-  m <- getCurrentHint
-  (requireItems, loc, c) <- seriesBrace' parseRequireItem
-  return (RawRequire c1 m requireItems loc, c)
+  (requireItems, _, c) <- seriesBrace' parseRequireItem
+  return (RawRequire c1 requireItems, c)
 
 parseRequireItem :: Parser (RawRequireItem, C)
 parseRequireItem = do
@@ -67,9 +61,8 @@ parseRequireItem = do
 parseSingleImport :: Parser (RawImport, C)
 parseSingleImport = do
   c1 <- keyword "import"
-  m <- getCurrentHint
   (importItems, loc, c) <- seriesBrace' parseImportItem
-  return (RawImport c1 m importItems loc, c)
+  return (RawImport c1 importItems loc, c)
 
 parseImportItem :: Parser (RawImportItem, C)
 parseImportItem = do
@@ -96,7 +89,7 @@ parseConditionalImport = do
   cElse <- keyword "else"
   (elseSeries, _, c) <- seriesBrace' parseImportItem
   let condition = (mCapability, capability, cCapability)
-  return (RawConditionalImport mCapability cIf condition (thenSeries, cThen) cElse elseSeries, c)
+  return (RawConditionalImport cIf condition (thenSeries, cThen) cElse elseSeries, c)
 
 parseStmt :: Bool -> Handle -> Parser (RawStmt, C)
 parseStmt isInNamespace h = do
@@ -112,8 +105,8 @@ parseStmt isInNamespace h = do
       parseNominal h,
       parseNamespace h,
       parseResource h,
-      parseVariadic h FoldLeft,
-      parseVariadic h FoldRight,
+      parseRule h RuleLeft,
+      parseRule h RuleRight,
       parseForeign h,
       parseExpose
     ]
@@ -125,9 +118,8 @@ parseNamespace h = do
   (name, c2) <- baseName
   c3 <- delimiter "{"
   stmtList <- many $ parseStmt True h
-  loc <- getCurrentLoc
   c <- delimiter "}"
-  return (RawStmtNamespace c1 m (name, c2) c3 stmtList loc, c)
+  return (RawStmtNamespace c1 m (name, c2) c3 stmtList, c)
 
 parseImportEntryList :: Parser (SE.Series RawImportEntry, C)
 parseImportEntryList = do
@@ -159,9 +151,9 @@ parseImportEntry = do
         asClauseOrNone <- optional $ parseAsClause c1
         case asClauseOrNone of
           Just (asClause, c) ->
-            return (RawImportName m (LL.new name) (Just asClause), c)
+            return (RawImportName m (BP.new name) (Just asClause), c)
           Nothing ->
-            return (RawImportName m (LL.new name) Nothing, c1)
+            return (RawImportName m (BP.new name) Nothing, c1)
     ]
 
 parseAsClause :: C -> Parser (RawAsClause, C)
@@ -226,31 +218,31 @@ parseExposeItem = do
 
 parseTermDef ::
   Bool ->
-  RawStmtKindTerm BN.BaseName ->
+  RawStmtKindTerm ->
   Parser (RT.RawDef BN.BaseName, C) ->
   Parser (RawStmt, C)
 parseTermDef isInNamespace kind defParser = do
-  c1 <- keyword $ SK.keyword kind
+  c1 <- keyword $ SK.toText kind
   (def, c) <- defParser
   kind' <- lift $ getTermDefKind isInNamespace kind def
   return (RawStmtDefineTerm c1 kind' def, c)
 
-getTermDefKind :: Bool -> RawStmtKindTerm BN.BaseName -> RT.RawDef BN.BaseName -> App (RawStmtKindTerm BN.BaseName)
+getTermDefKind :: Bool -> RawStmtKindTerm -> RT.RawDef BN.BaseName -> App (RawStmtKindTerm)
 getTermDefKind isInNamespace kind def = do
   let defName = RT.getDefName def
   if isInNamespace || notElem defName [BN.mainName, BN.zenName]
     then return kind
     else do
       let geist = RT.geist def
-      let m = RT.loc geist
+      let m = RT.hint geist
       case kind of
         SK.Define
-          | RT.isDestPassing geist ->
+          | RT.isDestinationPassing geist ->
               raiseError m "`main` and `zen` cannot be destination-passing"
           | otherwise ->
               return $ SK.Main ()
         _ ->
-          raiseError m $ "`" <> BN.reify defName <> "` must be defined using `define`, not `" <> SK.keyword kind <> "`"
+          raiseError m $ "`" <> BN.reify defName <> "` must be defined using `define`, not `" <> SK.toText kind <> "`"
 
 parseAlias :: Handle -> Parser (RawStmt, C)
 parseAlias h = do
@@ -268,7 +260,7 @@ parseData h = do
   let dataBinders = maybe [] (SE.extract . fst) dataParamsOrNone
   lift $ ensureDistinctBinderNames dataBinders
   forM_ (SE.extract consSeries) $ \consInfo -> do
-    let fieldBinders = maybe [] (map snd . SE.extract) (expParams consInfo)
+    let fieldBinders = maybe [] SE.extract (expParams consInfo)
     lift $ ensureDistinctBinderNames $ dataBinders ++ SE.extract (impParams consInfo) ++ fieldBinders
   return (RawStmtDefineData c1 m (dataName, c2) dataParamsOrNone consSeries loc, c)
 
@@ -277,14 +269,13 @@ parseTrope h = do
   c1 <- keyword "trope"
   m <- getCurrentHint
   name <- baseName
-  (tropeEntryList, loc, c) <- parseTropeEntryBlock h
-  return (RawStmtTrope c1 m name tropeEntryList loc, c)
+  (tropeEntryList, c) <- parseTropeEntryBlock h
+  return (RawStmtTrope c1 m name tropeEntryList, c)
 
-parseTropeEntryBlock :: Handle -> Parser (SE.Series RawTropeEntry, Loc, C)
+parseTropeEntryBlock :: Handle -> Parser (SE.Series RawTropeEntry, C)
 parseTropeEntryBlock h = do
   c1 <- delimiter "{"
   entries <- many $ parseTropeEntry h
-  loc <- getCurrentLoc
   c2 <- delimiter "}"
   let tropeEntrySeries =
         case entries of
@@ -294,7 +285,7 @@ parseTropeEntryBlock h = do
               }
           entry : rest ->
             SE.fromListWithComment (Just SE.Brace) SE.Comma $ (c1, entry) : map ([],) rest
-  return (tropeEntrySeries, loc, c2)
+  return (tropeEntrySeries, c2)
 
 parseTropeEntry :: Handle -> Parser (RawTropeEntry, C)
 parseTropeEntry h = do
@@ -313,9 +304,8 @@ parseTropeTarget h = do
 parseNominal :: Handle -> Parser (RawStmt, C)
 parseNominal h = do
   c1 <- keyword "nominal"
-  m <- getCurrentHint
   (geists, c) <- seriesBrace $ parseNominalEntry h
-  return (RawStmtNominal c1 m geists, c)
+  return (RawStmtNominal c1 geists, c)
 
 parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalEntry h =
@@ -333,7 +323,7 @@ parseNominalItem ::
   Parser (RT.RawNominalGeist BN.BaseName, C) ->
   Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalItem tag geistParser = do
-  cTag <- keyword $ nominalTagToText tag
+  cTag <- keyword $ NT.toText tag
   (geist, cGeist) <- geistParser
   loc <- getCurrentLoc
   return ((tag, RT.pushCommentToGeist cTag geist, loc), cGeist)
@@ -348,10 +338,10 @@ parseNominalData h = do
   let isConstLike = maybe True (const False) paramsOrNone
   let geist =
         RT.RawGeist
-          { loc = m,
+          { hint = m,
             name = (name, c1),
             isConstLike = isConstLike,
-            isDestPassing = False,
+            isDestinationPassing = False,
             impParams = RT.emptyImpParams,
             defaultParams = RT.emptyDefaultParams,
             expParams = expParams,
@@ -368,35 +358,24 @@ parseDataParams h = do
 
 parseDefineDataClause :: Handle -> Parser (RawConsInfo BN.BaseName, C)
 parseDefineDataClause h = do
-  loc <- getCurrentHint
+  m <- getCurrentHint
   (name, c1) <- baseName
   unless (isConsName (BN.reify name)) $ do
-    lift $ raiseError loc "The name of a constructor must be capitalized"
+    lift $ raiseError m "The name of a constructor must be capitalized"
   (impParams, cImpArgs) <- parseImplicitParams h
   (expParams, endLoc, c2) <- parseConsParams h
-  return (RawConsInfo {loc, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
+  return (RawConsInfo {hint = m, name, impParams, expParams, endLoc}, c1 ++ cImpArgs ++ c2)
 
-parseConsParams :: Handle -> Parser (Maybe (SE.Series (FieldHint, RawBinder RT.RawType)), Loc, C)
+parseConsParams :: Handle -> Parser (Maybe (SE.Series (RawBinder RT.RawType)), Loc, C)
 parseConsParams h = do
   choice
     [ do
-        (s, loc, c) <- seriesParen' $ parseDefineDataClauseParam h
+        (s, loc, c) <- seriesParen' $ binderOrType h SourceAdmissible
         return (Just s, loc, c),
       do
         loc <- getCurrentLoc
         return (Nothing, loc, [])
     ]
-
-parseDefineDataClauseParam :: Handle -> Parser ((FieldHint, RawBinder RT.RawType), C)
-parseDefineDataClauseParam h = do
-  (binder@(mx, k, _, _, _, _), c) <- parseDataClauseParamBinder h
-  if VK.isSource k
-    then return ((FieldMixed mx, binder), c)
-    else return ((FieldAuto, binder), c)
-
-parseDataClauseParamBinder :: Handle -> Parser (RawBinder RT.RawType, C)
-parseDataClauseParamBinder h = do
-  binderOrType h SourceAdmissible
 
 parseResource :: Handle -> Parser (RawStmt, C)
 parseResource h = do
@@ -416,9 +395,9 @@ parseResource h = do
         raiseError m $
           "`resource` must have 3 elements, but found: " <> T.pack (show $ length $ SE.elems handlers)
 
-parseVariadic :: Handle -> RuleKind -> Parser (RawStmt, C)
-parseVariadic h vk = do
-  let k = ruleKindToKeyword vk
+parseRule :: Handle -> RuleKind -> Parser (RawStmt, C)
+parseRule h kind = do
+  let k = RK.toText kind
   c1 <- keyword k
   m <- getCurrentHint
   (name, c2) <- baseName
@@ -431,7 +410,7 @@ parseVariadic h vk = do
       let l = (cLeaf, leaf, leafType)
       let n = (cNode, node, nodeType)
       let r = (cRoot, root, rootType)
-      return (RawStmtVariadic vk c1 m (name, c2) l n r (SE.trailingComment handlers) loc, c)
+      return (RawStmtRule kind c1 m (name, c2) l n r (SE.trailingComment handlers) loc, c)
     _ -> do
       lift $
         raiseError m $

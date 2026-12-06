@@ -1,6 +1,6 @@
 module Kernel.Elaborate.Constraint
   ( Constraint (..),
-    MetaVarSet,
+    HoleSet,
     SuspendedConstraint (..),
   )
 where
@@ -10,10 +10,10 @@ import Language.Common.HoleID qualified as HID
 import Language.WeakTerm.WeakTerm qualified as WT
 
 data Constraint
-  = Eq WT.WeakType WT.WeakType -- (expected-type, actual-type)
+  = Eq WT.WeakType WT.WeakType -- (expected-type, found-type)
 
-type MetaVarSet =
+type HoleSet =
   S.Set HID.HoleID
 
 newtype SuspendedConstraint
-  = SuspendedConstraint (MetaVarSet, (Constraint, Constraint))
+  = SuspendedConstraint (HoleSet, (Constraint, Constraint))

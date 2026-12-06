@@ -2,10 +2,13 @@ module Kernel.Common.Module.GetDependency
   ( Handle (..),
     new,
     getDependency,
+    getAllDependencies,
   )
 where
 
 import App.App (App)
+import Control.Monad (forM)
+import Data.HashMap.Strict qualified as Map
 import Kernel.Common.Handle.Global.Antecedent qualified as Antecedent
 import Kernel.Common.Handle.Global.Module qualified as Module
 import Kernel.Common.Module qualified as M
@@ -31,3 +34,10 @@ getDependency h m alias dependency = do
   let moduleID = MID.Library $ M.dependencyDigest dependency
   dependencyModule <- GetModule.getModule (getModuleHandle h) m moduleID (MA.reify alias)
   STL.shiftToLatestModule (shiftToLatestHandle h) dependencyModule
+
+getAllDependencies :: Handle -> M.Module -> App [(MA.ModuleAlias, M.Module)]
+getAllDependencies h someModule = do
+  let m = H.newSourceHint $ M.moduleLocation someModule
+  forM (Map.toList $ M.moduleDependency someModule) $ \(alias, dependency) -> do
+    dependencyModule <- getDependency h m alias dependency
+    return (alias, dependencyModule)

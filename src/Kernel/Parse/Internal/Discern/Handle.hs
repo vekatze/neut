@@ -4,8 +4,8 @@ module Kernel.Parse.Internal.Discern.Handle
     extend',
     extendType',
     extendWithoutInsert,
-    extendByNominalEnv,
-    extendTypeByNominalEnv,
+    extendByNameBindings,
+    extendTypeByNameBindings,
     withSymbolOwner,
     getSymbolOwner,
     insertLocalKeys,
@@ -20,24 +20,22 @@ import Data.IntMap.Strict qualified as IntMap
 import Gensym.Handle qualified as Gensym
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
-import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
 import Kernel.Common.Handle.Global.Platform qualified as Platform
+import Kernel.Common.Handle.Local.Alias qualified as Alias
 import Kernel.Common.Handle.Local.Locator qualified as Locator
+import Kernel.Common.Handle.Local.PreDecl qualified as PreDecl
 import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
-import Kernel.Common.Module qualified as Module
-import Kernel.Parse.Internal.Handle.Alias qualified as Alias
+import Kernel.Common.Handle.Local.Unused qualified as Unused
+import Kernel.Common.VarDefKind
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
-import Kernel.Parse.Internal.Handle.PreDecl qualified as PreDecl
-import Kernel.Parse.Internal.Handle.Unused qualified as Unused
 import Kernel.Parse.Layer
-import Kernel.Parse.NominalEnv
+import Kernel.Parse.NameEnv
 import Kernel.Parse.Stage
-import Kernel.Parse.VarDefKind
 import Language.Common.BaseName qualified as BN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident
@@ -57,10 +55,8 @@ data Handle = Handle
     preDeclHandle :: PreDecl.Handle,
     optDataHandle :: OptimizableData.Handle,
     unusedHandle :: Unused.Handle,
-    envHandle :: Env.Handle,
     modulePathMap :: ModulePath.ModulePathMap,
     platformHandle :: Platform.Handle,
-    currentModule :: Module.Module,
     nsPath :: [BN.BaseName],
     nameEnv :: NameEnv,
     typeNameEnv :: NameEnv,
@@ -77,9 +73,8 @@ new ::
   Local.Handle ->
   NameMap.Handle ->
   ModulePath.ModulePathMap ->
-  Module.Module ->
   Handle
-new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePathMap currentModule = do
+new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePathMap = do
   let nsPath = []
   let nameEnv = emptyNameEnv
   let typeNameEnv = emptyNameEnv
@@ -108,23 +103,23 @@ extendWithoutInsert :: Handle -> Hint -> Ident -> Handle
 extendWithoutInsert h m newVar = do
   h {nameEnv = Map.insert (Ident.toText newVar) (m, newVar, currentLayer h, currentStage h) (nameEnv h)}
 
-extendByNominalEnv :: Handle -> VarDefKind -> NominalEnv -> IO Handle
-extendByNominalEnv h k newNominalEnv = do
-  case newNominalEnv of
+extendByNameBindings :: Handle -> VarDefKind -> NameBindings -> IO Handle
+extendByNameBindings h k bindings = do
+  case bindings of
     [] ->
       return h
     (_, (m, x, l, s)) : rest -> do
       h' <- extend h m x l s k
-      extendByNominalEnv h' k rest
+      extendByNameBindings h' k rest
 
-extendTypeByNominalEnv :: Handle -> VarDefKind -> NominalEnv -> IO Handle
-extendTypeByNominalEnv h k newNominalEnv = do
-  case newNominalEnv of
+extendTypeByNameBindings :: Handle -> VarDefKind -> NameBindings -> IO Handle
+extendTypeByNameBindings h k bindings = do
+  case bindings of
     [] ->
       return h
     (_, (m, x, _, _)) : rest -> do
       h' <- extendType' h m x k
-      extendTypeByNominalEnv h' k rest
+      extendTypeByNameBindings h' k rest
 
 withSymbolOwner :: Handle -> Ident -> Ident -> Handle
 withSymbolOwner h x owner =

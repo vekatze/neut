@@ -6,7 +6,6 @@ module Language.WeakTerm.ToText
     toTextIndented,
     toTextType,
     toTextTypeNamed,
-    toTextTypeVerbose,
   )
 where
 
@@ -17,7 +16,6 @@ import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
-import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
@@ -114,7 +112,7 @@ toTextIndented kit term =
           <> "; "
           <> toTextIndented (atLevel kit 0) e2
     _ :< WT.CodeIntro codeVariant e ->
-      indentText (level kit) (CV.toKeyword codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
+      indentText (level kit) (CV.toText codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.CodeElim e ->
       indentText (level kit) ("unquote " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.TauIntro ty ->
@@ -192,9 +190,9 @@ renderIndentedApplication kit function impArgs spec expArgs =
 
 renderArgs :: Kit -> CCS.CallConvSpec WT.WeakType -> [WT.WeakTerm] -> T.Text
 renderArgs kit spec expArgs = do
-  let (isDestCall, sourceArgs) = CCS.marks (length expArgs) spec
-  let destMark = if isDestCall then "@" else ""
-  destMark <> inParen (T.intercalate ", " (zipWith (renderArg kit) expArgs sourceArgs))
+  let (isDestinationCall, sourceArgs) = CCS.marks (length expArgs) spec
+  let destinationMark = if isDestinationCall then "@" else ""
+  destinationMark <> inParen (T.intercalate ", " (zipWith (renderArg kit) expArgs sourceArgs))
 
 renderArg :: Kit -> WT.WeakTerm -> IsSourceArg -> T.Text
 renderArg kit arg isSourceArg = do
@@ -235,20 +233,20 @@ renderPiIntroHeader ::
   T.Text
 renderPiIntroHeader distinct attr impParams expParams defaultParams =
   case AttrL.lamKind attr of
-    LK.Fix kind isDestPassing (_, k, x, codType) ->
-      LDK.keyword kind
+    LK.Fix kind isDestinationPassing (_, k, x, codType) ->
+      LDK.toText kind
         <> " "
         <> showVarWithKind distinct k x
         <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
-        <> (if isDestPassing then " ->> " else " -> ")
+        <> (if isDestinationPassing then " ->> " else " -> ")
         <> toTextType codType
-    LK.Normal _ isDestPassing _ ->
+    LK.Normal _ isDestinationPassing _ ->
       showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
-        <> (if isDestPassing then " =>>" else " =>")
+        <> (if isDestinationPassing then " =>>" else " =>")
 
 showSourceImpParams :: Bool -> [BinderF WT.WeakType] -> T.Text
 showSourceImpParams distinct impParams =
@@ -405,10 +403,6 @@ toTextType :: WT.WeakType -> T.Text
 toTextType =
   toTextType' (makeHandle DD.localLocator)
 
-toTextTypeVerbose :: ModulePath.ModulePathMap -> WT.WeakType -> T.Text
-toTextTypeVerbose modulePathMap =
-  toTextType' (makeHandle (ModulePath.renderDD modulePathMap))
-
 makeMessageNaming :: [WT.WeakType] -> MessageNaming
 makeMessageNaming tys = do
   let holeIDs = nubOrd $ concatMap collectPrintedHoles tys
@@ -460,11 +454,11 @@ collectPrintedTypeVars bound ty =
   case ty of
     _ :< WT.Tau ->
       []
-    _ :< WT.TVar x ->
-      if isHole x || IntSet.member (Ident.toInt x) bound
+    _ :< WT.TyVar x ->
+      if isAnonymous x || IntSet.member (Ident.toInt x) bound
         then []
         else [x]
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       []
     _ :< WT.TyApp t args ->
       collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
@@ -498,9 +492,9 @@ collectPrintedHoles ty =
   case ty of
     _ :< WT.Tau ->
       []
-    _ :< WT.TVar _ ->
+    _ :< WT.TyVar _ ->
       []
-    _ :< WT.TVarGlobal {} ->
+    _ :< WT.TyVarGlobal {} ->
       []
     _ :< WT.TyApp t args ->
       collectPrintedHoles t ++ concatMap collectPrintedHoles args
@@ -533,7 +527,7 @@ collectPrintedHoles ty =
 showArrow :: PK.PiKind -> T.Text
 showArrow piKind =
   case piKind of
-    PK.DestPass _ ->
+    PK.DestinationPassing _ ->
       " ->> "
     _ ->
       " -> "
@@ -543,7 +537,7 @@ isForAllShaped piKind =
   case piKind of
     PK.Normal isConstLike ->
       isConstLike
-    PK.DestPass isConstLike ->
+    PK.DestinationPassing isConstLike ->
       isConstLike
     PK.DataIntro _ ->
       True
@@ -553,13 +547,13 @@ toTextType' h ty =
   case ty of
     _ :< WT.Tau ->
       "type"
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       showTypeVar h x
-    _ :< WT.TVarGlobal _ x ->
+    _ :< WT.TyVarGlobal _ x ->
       showDD h x
     _ :< WT.TyApp t args -> do
       case t of
-        _ :< WT.TVarGlobal attr _
+        _ :< WT.TyVarGlobal attr _
           | AttrVG.isConstLike attr ->
               toTextType' h t
         _ ->
@@ -688,7 +682,7 @@ showDomParam' h anyNamed (_, k, x, t) =
 
 anyNamedDomParam :: [BinderF WT.WeakType] -> Bool
 anyNamedDomParam =
-  any (\(_, _, x, _) -> not (isHole x))
+  any (\(_, _, x, _) -> not (isAnonymous x))
 
 showFnDomParam :: Bool -> BinderF WT.WeakType -> T.Text
 showFnDomParam distinct (_, k, x, t) =
@@ -702,7 +696,7 @@ varKindPrefix :: VK.VarKind -> T.Text
 varKindPrefix k =
   T.concat (map (\attr -> VK.reifyAttr attr <> " ") (VK.attrList k))
     <> (if VK.isSource k then "+" else "")
-    <> (if VK.isExp k then "!" else "")
+    <> (if VK.isMarkedCopy k then "!" else "")
 
 showDomParamList' :: Handle -> [BinderF WT.WeakType] -> T.Text
 showDomParamList' h mxts =
@@ -714,7 +708,7 @@ showApp e es =
 
 showVariable :: Bool -> Ident -> T.Text
 showVariable distinct x =
-  if isHole x
+  if isAnonymous x
     then "_"
     else if distinct then Ident.toText' x else Ident.toText x
 

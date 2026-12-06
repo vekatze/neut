@@ -1,6 +1,6 @@
 module Language.RawTerm.NecessityVariant
   ( NecessityVariant (..),
-    showNecessityVariant,
+    toText,
     layerOffset,
     fromText,
   )
@@ -12,8 +12,8 @@ data NecessityVariant
   = VariantK
   | VariantT
 
-showNecessityVariant :: NecessityVariant -> T.Text
-showNecessityVariant nv =
+toText :: NecessityVariant -> T.Text
+toText nv =
   case nv of
     VariantK ->
       "letbox"

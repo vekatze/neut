@@ -1,6 +1,5 @@
 module Logger.Print
   ( printNote',
-    printLog,
     printLogList,
     printWarning',
   )

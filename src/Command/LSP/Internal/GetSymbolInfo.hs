@@ -16,7 +16,7 @@ import Kernel.Common.Handle.Global.Type qualified as Type
 import Kernel.Common.LocationTree qualified as LT
 import Kernel.Common.ManageCache (invalidate)
 import Kernel.Common.Source (Source (sourceFilePath, sourceModule))
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 import Kernel.Elaborate.Elaborate qualified as Elaborate
 import Language.LSP.Protocol.Lens qualified as J
 import Language.LSP.Protocol.Types
@@ -29,17 +29,10 @@ getSymbolInfo ::
   p ->
   App T.Text
 getSymbolInfo globalHandle params = do
-  h <-
-    Global.new
-      (Global.consoleHandle globalHandle)
-      (Global.loggerHandle globalHandle)
-      (Global.localArchiveMap globalHandle)
-      (Global.reuseHandle globalHandle)
-      Nothing
-      Nothing
+  h <- Global.new (Global.getProcessContext globalHandle) Nothing Nothing
   let getSourceHandle = GetSource.new h
   source <- GetSource.getSource getSourceHandle params
-  invalidate (Global.pathHandle h) Peripheral source
+  invalidate (Global.pathHandle h) WholeModule source
   let checkHandle = Check.new h
   handleOrNone <- Check.checkSingle checkHandle (sourceModule source) (sourceFilePath source)
   case handleOrNone of
@@ -54,9 +47,9 @@ getSymbolInfo globalHandle params = do
           t <- liftMaybe $ IntMap.lookup varID weakTypeEnv
           t' <- Elaborate.elaborateType handle t
           return $ toTextType $ weakenType t'
-        LT.Global dd _ -> do
+        LT.Global dd -> do
           let typeHandle = Global.typeHandle h
-          t <- lift (liftIO $ Type.lookupMaybe' typeHandle dd) >>= liftMaybe
+          t <- lift (liftIO $ Type.lookup typeHandle dd) >>= liftMaybe
           return $ toTextType t
         LT.Foreign {} -> do
           liftMaybe Nothing

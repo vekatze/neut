@@ -1,8 +1,10 @@
 module Command.Create.Internal
   ( Handle,
     new,
+    NewModule,
+    prepareNewModule,
+    getNewModuleFilePath,
     createNewProject,
-    constructDefaultModule,
   )
 where
 
@@ -10,24 +12,25 @@ import App.App (App)
 import App.Run (raiseError')
 import CodeParser.Parser qualified as CP
 import Command.Common.SaveModule qualified as SaveModule
+import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.IO.Class (MonadIO (liftIO))
-import Data.HashMap.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
+import Ens.Ens qualified as E
+import Kernel.Common.Allocator (defaultAllocator)
+import Kernel.Common.Allocator qualified as Allocator
 import Kernel.Common.Const
-import Kernel.Common.Handle.Global.Path qualified as Path
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Module
-import Kernel.Common.PlatformRule (defaultPlatform)
-import Kernel.Common.Target
-import Kernel.Common.TargetConfig (emptyTargetConfig)
-import Language.Common.ModuleID qualified as MID
+import Kernel.Common.Module.FromPath qualified as ModuleReflect
 import Language.Common.SourceLocator qualified as SL
 import Logger.Handle qualified as Logger
+import Logger.Hint (internalHint)
 import Logger.Print qualified as Logger
 import Path
+import Path.Ensure (ensureNotFile)
 import Path.IO
 import Path.Write (writeText)
 
@@ -41,20 +44,15 @@ new :: SaveModule.Handle -> Logger.Handle -> Platform.Handle -> IO Handle
 new saveModuleHandle loggerHandle platformHandle = do
   return $ Handle {..}
 
-createNewProject :: Handle -> T.Text -> Module -> App ()
-createNewProject h moduleName newModule = do
-  let moduleDir = parent $ moduleLocation newModule
-  Path.ensureNotFile "The module destination" moduleDir
-  moduleDirExists <- doesDirExist moduleDir
-  if moduleDirExists
-    then raiseError' $ "The directory `" <> moduleName <> "` already exists"
-    else do
-      createModuleFile h newModule
-      liftIO $ createMainFile newModule
-      liftIO $ Logger.printNote' (loggerHandle h) $ "Created a module: " <> moduleName
+data NewModule = NewModule
+  { newModuleName :: T.Text,
+    newModuleRootDir :: Path Abs Dir,
+    newTargetName :: T.Text,
+    newEntryPoint :: SL.SourceLocator
+  }
 
-constructDefaultModule :: T.Text -> Maybe T.Text -> App Module
-constructDefaultModule moduleName mTargetName = do
+prepareNewModule :: T.Text -> Maybe T.Text -> App NewModule
+prepareNewModule moduleName mTargetName = do
   let targetName = fromMaybe moduleName mTargetName
   ensureValidTargetName targetName
   currentDir <- getCurrentDir
@@ -63,44 +61,39 @@ constructDefaultModule moduleName mTargetName = do
       return relDir
     Nothing ->
       raiseError' $ "Invalid module name: " <> moduleName
-  let moduleRootDir = currentDir </> moduleRelDir
   mainFile <- case parseRelFile (T.unpack targetName <> sourceFileExtension) of
     Just relFile ->
       return relFile
     Nothing ->
       raiseError' $ "Invalid target name: " <> targetName
-  sourceLocator <- case SL.fromPath mainFile of
+  entryPoint <- case SL.fromPath mainFile of
     Just locator ->
       return locator
     Nothing ->
       raiseError' $ "The source path `" <> targetName <> "` contains the reserved segment `this`"
   return $
-    Module
-      { moduleID = MID.Main,
-        moduleArchiveDir = archiveRelDir,
-        moduleCacheDir = cacheRelDir,
-        moduleSourceDir = sourceRelDir,
-        moduleTarget =
-          Map.fromList
-            [ ( targetName,
-                TargetSummary
-                  { entryPoint = sourceLocator,
-                    targetPlatform = defaultPlatform,
-                    targetConfig = emptyTargetConfig
-                  }
-              )
-            ],
-        moduleZen = [],
-        moduleDependency = Map.empty,
-        moduleExtraContents = [],
-        moduleAntecedents = [],
-        moduleLocation = moduleRootDir </> moduleFile,
-        moduleStaticFiles = Map.empty,
-        moduleForeign = [],
-        moduleReductionLimit = Nothing,
-        moduleUniversal = True,
-        modulePresetMap = Map.empty
+    NewModule
+      { newModuleName = moduleName,
+        newModuleRootDir = currentDir </> moduleRelDir,
+        newTargetName = targetName,
+        newEntryPoint = entryPoint
       }
+
+getNewModuleFilePath :: NewModule -> Path Abs File
+getNewModuleFilePath newModule =
+  newModuleRootDir newModule </> moduleFile
+
+createNewProject :: Handle -> NewModule -> App ()
+createNewProject h newModule = do
+  let moduleDir = newModuleRootDir newModule
+  ensureNotFile "The module destination" moduleDir
+  moduleDirExists <- doesDirExist moduleDir
+  if moduleDirExists
+    then raiseError' $ "The directory `" <> newModuleName newModule <> "` already exists"
+    else do
+      createdModule <- createModuleFile h newModule
+      liftIO $ createMainFile createdModule
+      liftIO $ Logger.printNote' (loggerHandle h) $ "Created a module: " <> newModuleName newModule
 
 ensureValidTargetName :: T.Text -> App ()
 ensureValidTargetName targetName = do
@@ -109,12 +102,25 @@ ensureValidTargetName targetName = do
   when (T.any (`S.member` CP.nonSymbolCharSet) targetName) $ do
     raiseError' $ "Invalid target name: " <> targetName
 
-createModuleFile :: Handle -> Module -> App ()
+createModuleFile :: Handle -> NewModule -> App Module
 createModuleFile h newModule = do
-  ensureDir $ parent $ moduleLocation newModule
-  SaveModule.save (saveModuleHandle h) (moduleLocation newModule) ([], (toDefaultEns newModule, []))
-  buildDir <- Platform.getBaseBuildDir (Platform.getTargetPlatform (platformHandle h)) newModule
+  let moduleFilePath = getNewModuleFilePath newModule
+  ensureDir $ parent moduleFilePath
+  SaveModule.save (saveModuleHandle h) moduleFilePath ([], (makeModuleEns newModule, []))
+  createdModule <- ModuleReflect.fromFilePath moduleFilePath
+  buildDir <- getBaseBuildDir (Platform.getTargetPlatform (platformHandle h)) createdModule
   ensureDir buildDir
+  return createdModule
+
+makeModuleEns :: NewModule -> E.Ens
+makeModuleEns newModule = do
+  let targetEns =
+        E.dictFromList
+          internalHint
+          [ (keyMain, internalHint :< E.String (SL.getRelPathText (newEntryPoint newModule))),
+            (keyAllocator, internalHint :< E.String (Allocator.toText defaultAllocator))
+          ]
+  E.dictFromList internalHint [(keyTarget, E.dictFromList internalHint [(newTargetName newModule, targetEns)])]
 
 createMainFile :: Module -> IO ()
 createMainFile newModule = do

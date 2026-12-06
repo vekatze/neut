@@ -4,13 +4,11 @@ module Kernel.Common.Handle.Global.ParamKey
     ExpKey,
     ImpKey,
     DefaultKey,
-    _eqKeys,
-    _showKeys,
     showKeyList,
     Entry (..),
     new,
     insertMany,
-    lookup,
+    lookupOrError,
   )
 where
 
@@ -24,11 +22,10 @@ import Data.IORef
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
-import Kernel.Common.Module
-import Language.Common.Const (isHoleName)
+import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.IsConstLike
-import Language.RawTerm.Key
+import Language.Common.Key
 import Logger.Hint
 import Prelude hiding (lookup, read)
 
@@ -42,8 +39,7 @@ type DefaultKey =
   Key
 
 data Handle = Handle
-  { _mainModule :: MainModule,
-    _modulePathHandle :: ModulePath.Handle,
+  { _modulePathHandle :: ModulePath.Handle,
     _paramKeyMapRef :: IORef ParamKeyMap
   }
 
@@ -52,8 +48,8 @@ data Origin
   | Defined
   deriving (Eq)
 
-_eqKeys :: [Key] -> [Key] -> Bool
-_eqKeys ks1 ks2 =
+eqKeys :: [Key] -> [Key] -> Bool
+eqKeys ks1 ks2 =
   case (ks1, ks2) of
     ([], []) ->
       True
@@ -62,32 +58,32 @@ _eqKeys ks1 ks2 =
     ([], _ : _) ->
       False
     (k1 : rest1, k2 : rest2) ->
-      case (isHoleName k1, isHoleName k2) of
+      case (isAnonymousName k1, isAnonymousName k2) of
         (True, True) ->
-          _eqKeys rest1 rest2
+          eqKeys rest1 rest2
         (True, False) ->
           False
         (False, True) ->
           False
         (False, False)
           | k1 == k2 ->
-              _eqKeys rest1 rest2
+              eqKeys rest1 rest2
           | otherwise ->
               False
 
-_showKeys :: [Key] -> T.Text
-_showKeys keys =
+showKeys :: [Key] -> T.Text
+showKeys keys =
   case keys of
     [] ->
       "(empty)"
     [k] ->
       showKey k
     k : rest ->
-      showKey k <> ", " <> _showKeys rest
+      showKey k <> ", " <> showKeys rest
 
 showKey :: Key -> T.Text
 showKey k =
-  if isHoleName k
+  if isAnonymousName k
     then "_"
     else k
 
@@ -95,8 +91,8 @@ showKeyList :: [Key] -> T.Text
 showKeyList ks =
   T.intercalate "\n" $ map ("- " <>) ks
 
-new :: MainModule -> ModulePath.Handle -> IO Handle
-new _mainModule _modulePathHandle = do
+new :: ModulePath.Handle -> IO Handle
+new _modulePathHandle = do
   _paramKeyMapRef <- newIORef Map.empty
   return $ Handle {..}
 
@@ -156,29 +152,29 @@ acceptEntry modulePathMap kmap accepted (Entry m funcName origin isConstLike imp
               <> ", but defined as "
               <> T.pack (show $ length impKeys)
               <> "."
-      | not $ _eqKeys defaultKeys defaultKeys' ->
+      | not $ eqKeys defaultKeys defaultKeys' ->
           raiseError m $
             "The default key sequence of `"
               <> funcName'
               <> "` is declared as `"
-              <> _showKeys defaultKeys'
+              <> showKeys defaultKeys'
               <> "`, but defined as `"
-              <> _showKeys defaultKeys
+              <> showKeys defaultKeys
               <> "`."
-      | not $ _eqKeys expKeys expKeys' ->
+      | not $ eqKeys expKeys expKeys' ->
           raiseError m $
             "The explicit key sequence of `"
               <> funcName'
               <> "` is declared as `"
-              <> _showKeys expKeys'
+              <> showKeys expKeys'
               <> "`, but defined as `"
-              <> _showKeys expKeys
+              <> showKeys expKeys
               <> "`."
       | otherwise ->
           return $ Map.insert funcName value accepted
 
-lookup :: Handle -> Hint -> DD.DefiniteDescription -> App ([ImpKey], [ExpKey], [DefaultKey])
-lookup h m dataName = do
+lookupOrError :: Handle -> Hint -> DD.DefiniteDescription -> App ([ImpKey], [ExpKey], [DefaultKey])
+lookupOrError h m dataName = do
   modulePathMap <- liftIO $ ModulePath.get (_modulePathHandle h)
   paramKeyMap <- liftIO $ readIORef (_paramKeyMapRef h)
   case Map.lookup dataName paramKeyMap of

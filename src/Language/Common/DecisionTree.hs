@@ -24,6 +24,7 @@ data DecisionTree t a
   = Leaf [Ident] [(BinderF t, a)] a
   | Unreachable
   | Switch (Ident, t) (CaseList t a)
+  deriving (Functor, Foldable, Traversable)
 
 type CaseList t a = (DecisionTree t a, [Case t a])
 
@@ -37,10 +38,12 @@ data ConsCaseRecord t a = ConsCaseRecord
     consBinders :: [BinderF t],
     cont :: DecisionTree t a
   }
+  deriving (Functor, Foldable, Traversable)
 
 data Case t a
   = ConsCase (ConsCaseRecord t a)
   | LiteralCase Hint L.Literal (DecisionTree t a)
+  deriving (Functor, Foldable, Traversable)
 
 getConstructors :: [Case t a] -> [(DD.DefiniteDescription, IsConstLike)]
 getConstructors clauseList = do

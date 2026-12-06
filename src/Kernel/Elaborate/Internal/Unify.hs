@@ -10,17 +10,18 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Except (MonadError (throwError))
 import Control.Monad.IO.Class
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.HashMap.Strict qualified as Map
 import Data.List (partition)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Constraint (SuspendedConstraint)
 import Kernel.Elaborate.Constraint qualified as C
+import Kernel.Elaborate.Handle
 import Kernel.Elaborate.Internal.Handle.Constraint qualified as Constraint
-import Kernel.Elaborate.Internal.Handle.Elaborate
 import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
-import Kernel.Elaborate.Internal.Handle.WeakTypeDef qualified as WeakTypeDef
 import Kernel.Elaborate.Internal.TypeMessage (describeTypeVars)
 import Kernel.Elaborate.Stuck qualified as Stuck
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
@@ -38,6 +39,7 @@ import Language.WeakTerm.Holes
 import Language.WeakTerm.Subst qualified as Subst
 import Language.WeakTerm.ToText (makeMessageNaming, toTextTypeNamed)
 import Language.WeakTerm.WeakTerm qualified as WT
+import Logger.Hint
 import Logger.Log qualified as L
 import Logger.LogLevel qualified as L
 
@@ -68,16 +70,21 @@ throwTypeErrors :: Handle -> [SuspendedConstraint] -> App a
 throwTypeErrors h susList = do
   sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
   errorList <- mapM (\(C.SuspendedConstraint (_, (_, c))) -> constraintToRemark h sub c) susList
-  throwError $ E.MakeError errorList
+  throwError $ E.MakeError $ nubOrdOn getPositionAndContent errorList
+
+getPositionAndContent :: L.Log -> (Maybe (FilePath, Loc), T.Text)
+getPositionAndContent l = do
+  let position = fmap (\(SavedHint m) -> (hintFilePath m, hintLocation m)) (L.position l)
+  (position, L.content l)
 
 constraintToRemark :: Handle -> THS.TypeHoleSubst -> C.Constraint -> App L.Log
 constraintToRemark h sub c = do
   case c of
-    C.Eq expected actual -> do
+    C.Eq expected found -> do
       expected' <- fillAsMuchAsPossible h sub expected
-      actual' <- fillAsMuchAsPossible h sub actual
-      message <- liftIO $ constructErrorMessageEq h actual' expected'
-      return $ L.newLog (WT.metaOfType actual) L.Error message
+      found' <- fillAsMuchAsPossible h sub found
+      message <- liftIO $ makeEqErrorMessage h expected' found'
+      return $ L.newLog (WT.getTypeHint found) L.Error message
 
 fillAsMuchAsPossible :: Handle -> THS.TypeHoleSubst -> WT.WeakType -> App WT.WeakType
 fillAsMuchAsPossible h sub e = do
@@ -85,8 +92,8 @@ fillAsMuchAsPossible h sub e = do
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
 
-constructErrorMessageEq :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
-constructErrorMessageEq h found expected = do
+makeEqErrorMessage :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
+makeEqErrorMessage h expected found = do
   let showCanonicalDD = ModulePath.renderCanonicalDD (modulePathMap h)
   let collidingNameSet = collidingNames expected found
   let showCollidingDD dd = if S.member dd collidingNameSet then showCanonicalDD dd else DD.localLocator dd
@@ -118,7 +125,7 @@ collidingNames expected found = do
 collectGlobalDDs :: WT.WeakType -> [DD.DefiniteDescription]
 collectGlobalDDs ty =
   case ty of
-    _ :< WT.TVarGlobal _ dd ->
+    _ :< WT.TyVarGlobal _ dd ->
       [dd]
     _ :< WT.TyApp t args ->
       collectGlobalDDs t ++ concatMap collectGlobalDDs args
@@ -156,12 +163,12 @@ simplify h susList constraintList =
   case constraintList of
     [] ->
       return susList
-    headConstraint@(C.Eq expected actual, orig) : cs -> do
+    headConstraint@(C.Eq expected found, orig) : cs -> do
       detectPossibleInfiniteLoop h orig
-      if WT.eqType expected actual
+      if WT.eqType expected found
         then simplify h susList cs
         else do
-          case (expected, actual) of
+          case (expected, found) of
             (_ :< WT.Pi piKind1 impParams1 expParams1 defaultParams1 cod1, _ :< WT.Pi piKind2 impParams2 expParams2 defaultParams2 cod2)
               | piKind1 == piKind2,
                 -- `source` is part of the type, and unification on it is exact.
@@ -170,8 +177,8 @@ simplify h susList constraintList =
                 length impParams1 == length impParams2,
                 sameDefaultParams defaultParams1 defaultParams2,
                 length expParams1 == length expParams2 -> do
-                  let types1 = map (\(_, _, _, t) -> t) (expParams1 ++ defaultParams1) ++ [cod1]
-                  let types2 = map (\(_, _, _, t) -> t) (expParams2 ++ defaultParams2) ++ [cod2]
+                  let types1 = map getBinderType (expParams1 ++ defaultParams1) ++ [cod1]
+                  let types2 = map getBinderType (expParams2 ++ defaultParams2) ++ [cod2]
                   cs' <- liftIO $ simplifyBinder h orig (impParams1, types1) (impParams2, types2)
                   simplify h susList $ cs' ++ cs
             (_ :< WT.Data _ name1 es1, _ :< WT.Data _ name2 es2)
@@ -191,9 +198,9 @@ simplify h susList constraintList =
               sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
               let fvs1 = freeVarsType t1
               let fvs2 = freeVarsType t2
-              let fmvs1 = holesType t1
-              let fmvs2 = holesType t2
-              case (lookupAnyType (S.toList fmvs1) sub, lookupAnyType (S.toList fmvs2) sub) of
+              let holes1 = holesType t1
+              let holes2 = holesType t2
+              case (lookupAnyType (S.toList holes1) sub, lookupAnyType (S.toList holes2) sub) of
                 (Just (hole1, (xs1, body1)), Just (hole2, (xs2, body2))) -> do
                   let s1 = THS.singleton hole1 xs1 body1
                   let s2 = THS.singleton hole2 xs2 body2
@@ -209,32 +216,32 @@ simplify h susList constraintList =
                   t2' <- fillType h s2 t2
                   simplify h susList $ (C.Eq t1 t2', orig) : cs
                 (Nothing, Nothing) -> do
-                  let fmvs = S.union fmvs1 fmvs2
-                  defMap <- liftIO $ WeakTypeDef.read' (weakTypeDefHandle h)
-                  case (Stuck.asStuckedType t1, Stuck.asStuckedType t2) of
+                  let holes = S.union holes1 holes2
+                  defMap <- liftIO $ WeakTypeDef.get (weakTypeDefHandle h)
+                  case (Stuck.asStuckType t1, Stuck.asStuckType t2) of
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.Base), _)
                       | Just xss1 <- mapM asIdentType ies1,
                         Just argSet1 <- toLinearIdentSet xss1,
-                        hole1 `S.notMember` fmvs2,
+                        hole1 `S.notMember` holes2,
                         fvs2 `S.isSubsetOf` argSet1 ->
                           resolveHole h susList hole1 xss1 t2 cs
                     (_, Just (Stuck.Hole hole2 ies2, _ :< Stuck.Base))
                       | Just xss2 <- mapM asIdentType ies2,
                         Just argSet2 <- toLinearIdentSet xss2,
-                        hole2 `S.notMember` fmvs1,
+                        hole2 `S.notMember` holes1,
                         fvs1 `S.isSubsetOf` argSet2 ->
                           resolveHole h susList hole2 xss2 t1 cs
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.App (_ :< Stuck.Base) args1), _)
                       | Just xss1 <- mapM asIdentType ies1,
                         Just _ <- toLinearIdentSet xss1,
-                        hole1 `S.notMember` fmvs2,
+                        hole1 `S.notMember` holes2,
                         Just (typeCons, args2) <- asAppliedTypeConstructor t2,
                         length args1 == length args2 ->
                           resolveHole h susList hole1 xss1 typeCons $ map (,orig) (zipWith C.Eq args1 args2) ++ cs
                     (_, Just (Stuck.Hole hole2 ies2, _ :< Stuck.App (_ :< Stuck.Base) args2))
                       | Just xss2 <- mapM asIdentType ies2,
                         Just _ <- toLinearIdentSet xss2,
-                        hole2 `S.notMember` fmvs1,
+                        hole2 `S.notMember` holes1,
                         Just (typeCons, args1) <- asAppliedTypeConstructor t1,
                         length args1 == length args2 ->
                           resolveHole h susList hole2 xss2 typeCons $ map (,orig) (zipWith C.Eq args1 args2) ++ cs
@@ -256,7 +263,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                       | Just lam1 <- Map.lookup g1 defMap,
                         Just lam2 <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -266,7 +273,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     (Just (Stuck.VarGlobal g1, ctx1), _)
                       | Just lam <- Map.lookup g1 defMap -> do
                           let h' = increment h
@@ -275,7 +282,7 @@ simplify h susList constraintList =
                             Just t1' -> do
                               simplify h' susList $ (C.Eq t1' t2, orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     (_, Just (Stuck.VarGlobal g2, ctx2))
                       | Just lam <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -284,9 +291,9 @@ simplify h susList constraintList =
                             Just t2' -> do
                               simplify h' susList $ (C.Eq t1 t2', orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
                     _ -> do
-                      simplify h (C.SuspendedConstraint (fmvs, headConstraint) : susList) cs
+                      simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
 
 {-# INLINE resolveHole #-}
 resolveHole ::
@@ -311,7 +318,7 @@ simplifyBinder ::
   IO [(C.Constraint, C.Constraint)]
 simplifyBinder h orig (impParams1, types1) (impParams2, types2) = do
   let impConstraints = zipWith (\(_, _, _, t1) (_, _, _, t2) -> (C.Eq t1 t2, orig)) impParams1 impParams2
-  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TVar x1) impParams1
+  let typeVars1 = map (\(m1, _, x1, _) -> m1 :< WT.TyVar x1) impParams1
   let sub = Subst.makeTypeSubst (map getBinderIdent impParams2) typeVars1
   constraints <- forM (zip types1 types2) $ \(t1, t2) -> do
     t2' <- Subst.substType (substHandle h) sub t2
@@ -322,14 +329,14 @@ asAppliedTypeConstructor :: WT.WeakType -> Maybe (WT.WeakType, [WT.WeakType])
 asAppliedTypeConstructor t =
   case t of
     m :< WT.Data _ name args ->
-      Just (m :< WT.TVarGlobal (AttrVG.new (Arity.fromInt (length args))) name, args)
+      Just (m :< WT.TyVarGlobal (AttrVG.new (Arity.fromInt (length args))) name, args)
     _ ->
       Nothing
 
 asIdentType :: WT.WeakType -> Maybe Ident
 asIdentType e =
   case e of
-    _ :< WT.TVar x ->
+    _ :< WT.TyVar x ->
       return x
     _ ->
       Nothing

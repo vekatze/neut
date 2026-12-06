@@ -3,7 +3,7 @@ module Kernel.Common.Handle.Global.Reuse
     Header,
     disabled,
     new,
-    rememberCache,
+    rememberDefinitionCache,
     rememberHeader,
     rememberModule,
   )
@@ -31,7 +31,7 @@ type Table a =
   IORef (Map.HashMap FilePath (Stamp, a))
 
 data Tables = Tables
-  { caches :: Table Cache.LowCache,
+  { definitionCaches :: Table Cache.LowDefinitionCache,
     headers :: Table Header,
     modules :: Table Module
   }
@@ -44,18 +44,18 @@ disabled =
 
 new :: IO Handle
 new = do
-  caches <- newIORef Map.empty
+  definitionCaches <- newIORef Map.empty
   headers <- newIORef Map.empty
   modules <- newIORef Map.empty
   return $ Handle $ Just $ Tables {..}
 
-rememberCache :: Handle -> Path Abs File -> IO (Either e Cache.LowCache) -> IO (Either e Cache.LowCache)
-rememberCache (Handle tablesOrNone) path decode =
+rememberDefinitionCache :: Handle -> Path Abs File -> IO (Either e Cache.LowDefinitionCache) -> IO (Either e Cache.LowDefinitionCache)
+rememberDefinitionCache (Handle tablesOrNone) path decode =
   case tablesOrNone of
     Nothing ->
       decode
     Just tables ->
-      remember (caches tables) (toFilePath path) decode
+      remember (definitionCaches tables) (toFilePath path) decode
 
 rememberHeader :: Handle -> Path Abs File -> App Header -> App Header
 rememberHeader (Handle tablesOrNone) path parse =

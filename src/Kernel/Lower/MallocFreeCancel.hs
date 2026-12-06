@@ -9,7 +9,7 @@ import Language.Common.DataSize qualified as DS
 import Language.Common.Ident
 import Language.Common.Ident.Reify
 import Language.Common.LowType qualified as LT
-import Language.Common.PrimNumSize (IntSize (IntSize8), dataSizeToIntSize)
+import Language.Common.PrimNumSize (IntSize (IntSize8))
 import Language.Common.PrimType qualified as PT
 import Language.LowComp.LowComp qualified as LC
 
@@ -33,9 +33,9 @@ instance Monoid Axis where
   mempty = emptyAxis
 
 mallocFreeCancel :: DS.DataSize -> LC.Comp -> LC.Comp
-mallocFreeCancel baseSize lowComp = do
+mallocFreeCancel dataSize lowComp = do
   let roots = collectRoots IntMap.empty lowComp
-  cancelMallocFree baseSize (fst (analyze roots lowComp)) lowComp
+  cancelMallocFree dataSize (fst (analyze roots lowComp)) lowComp
 
 type RootMap =
   IntMap.IntMap Int
@@ -57,9 +57,9 @@ collectRoots roots lowComp =
           collectRoots (IntMap.insert (toInt x) (rootOf roots y) roots) cont
         Nothing ->
           collectRoots roots cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectRoots roots cont
-    LC.Switch _ _ defaultBranch ces _ cont ->
+    LC.Switch _ defaultBranch ces _ cont ->
       collectRoots (foldl' collectRoots roots (defaultBranch : map snd ces)) cont
     LC.TailCall {} ->
       roots
@@ -109,7 +109,7 @@ analyze roots lowComp =
               (axis, state)
         _ ->
           (axis, state)
-    LC.Cont op cont -> do
+    LC.Perform op cont -> do
       let (axis, state) = analyze roots cont
       case op of
         LC.Free (LC.VarLocal ptr) _ freeID -> do
@@ -117,7 +117,7 @@ analyze roots lowComp =
           (axis, state {freeByRoot = freeByRoot'})
         _ ->
           (axis, state)
-    LC.Switch _ _ defaultBranch ces phiTargets cont -> do
+    LC.Switch _ defaultBranch ces phiTargets cont -> do
       let (contAxis, contState) = analyze roots cont
       let (branchAxes, branchStates) = unzip $ map (analyze roots) (defaultBranch : map snd ces)
       let joinAxis = analyzeSwitchJoin (defaultBranch : map snd ces) (map fst phiTargets) contState
@@ -206,9 +206,9 @@ collectBranchResultOrigin env lowComp =
     LC.Let x op cont -> do
       let env' = Map.insert x (getOrigin env op) env
       collectBranchResultOrigin env' cont
-    LC.Cont _ cont ->
+    LC.Perform _ cont ->
       collectBranchResultOrigin env cont
-    LC.Switch _ _ defaultBranch ces phiTargets cont -> do
+    LC.Switch _ defaultBranch ces phiTargets cont -> do
       resultOrigins <- collectMergedBranchResultOrigins env (length phiTargets) (defaultBranch : map snd ces)
       let env' =
             foldl'
@@ -273,14 +273,14 @@ newFreeCanceller allocIDs freeIDs =
   IntMap.fromList $ map (,allocIDs) (IntSet.toList freeIDs)
 
 cancelMallocFree :: DS.DataSize -> Axis -> LC.Comp -> LC.Comp
-cancelMallocFree baseSize axis lowComp =
+cancelMallocFree dataSize axis lowComp =
   case lowComp of
     LC.Return {} ->
       lowComp
     LC.ReturnVoid ->
       lowComp
     LC.Let x op cont -> do
-      let cont' = cancelMallocFree baseSize axis cont
+      let cont' = cancelMallocFree dataSize axis cont
       case op of
         LC.Alloc size allocID
           | IntSet.member allocID (allocCanceller axis) -> do
@@ -288,27 +288,26 @@ cancelMallocFree baseSize axis lowComp =
                     LC.StackAllocInfo
                       { stackSlotID = allocID,
                         stackElemType = LT.PrimNum $ PT.Int IntSize8,
-                        stackIndexType = LT.PrimNum $ PT.Int (dataSizeToIntSize baseSize),
                         stackSize = size
                       }
               LC.Let x (LC.StackAlloc stackAllocInfo) $
-                LC.Cont (LC.StackLifetimeStart allocID) cont'
+                LC.Perform (LC.StackLifetimeStart allocID) cont'
         _ ->
           LC.Let x op cont'
-    LC.Cont op cont -> do
-      let cont' = cancelMallocFree baseSize axis cont
+    LC.Perform op cont -> do
+      let cont' = cancelMallocFree dataSize axis cont
       case op of
         LC.Free _ _ freeID
           | Just stackSlotIDs <- IntMap.lookup freeID (freeCanceller axis) ->
-              foldr (LC.Cont . LC.StackLifetimeEnd) cont' (IntSet.toAscList stackSlotIDs)
+              foldr (LC.Perform . LC.StackLifetimeEnd) cont' (IntSet.toAscList stackSlotIDs)
         _ ->
-          LC.Cont op cont'
-    LC.Switch d t defaultBranch ces phiTargets cont -> do
-      let defaultBranch' = cancelMallocFree baseSize axis defaultBranch
+          LC.Perform op cont'
+    LC.Switch d defaultBranch ces phiTargets cont -> do
+      let defaultBranch' = cancelMallocFree dataSize axis defaultBranch
       let (cs, es) = unzip ces
-      let es' = map (cancelMallocFree baseSize axis) es
-      let cont' = cancelMallocFree baseSize axis cont
-      LC.Switch d t defaultBranch' (zip cs es') phiTargets cont'
+      let es' = map (cancelMallocFree dataSize axis) es
+      let cont' = cancelMallocFree dataSize axis cont
+      LC.Switch d defaultBranch' (zip cs es') phiTargets cont'
     LC.TailCall {} ->
       lowComp
     LC.Unreachable ->

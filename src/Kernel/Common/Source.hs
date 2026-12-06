@@ -13,7 +13,7 @@ import Kernel.Common.Module qualified as M
 import Language.Common.Const
 import Logger.Hint
 import Path
-import Path.EnsureFileExistence
+import Path.Ensure
 
 data Source = Source
   { sourceFilePath :: Path Abs File,

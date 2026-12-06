@@ -17,7 +17,7 @@ import Kernel.Common.ManageCache qualified as Cache
 import Kernel.Common.Module
 import Kernel.Common.Source
 import Kernel.Common.Source.ShiftToLatest qualified as STL
-import Kernel.Common.Target (Target (Peripheral))
+import Kernel.Common.Target (Target (WholeModule))
 import Path
 
 data Handle = Handle
@@ -31,24 +31,24 @@ new (Global.Handle {..}) = do
   Handle {..}
 
 getAllLocationCachesInModule :: Handle -> Module -> App [(Source, LocationCache)]
-getAllLocationCachesInModule h baseModule = do
-  sourcePathList <- getAllSourcePathInModule baseModule
-  fmap catMaybes $ forP sourcePathList $ \path -> getLocationCache h baseModule path
+getAllLocationCachesInModule h someModule = do
+  sourcePathList <- getAllSourcePathInModule someModule
+  fmap catMaybes $ forP sourcePathList $ \path -> getLocationCache h someModule path
 
 getLatestSource :: Handle -> Module -> Path Abs File -> App Source
-getLatestSource h baseModule filePath = do
+getLatestSource h someModule filePath = do
   STL.shiftToLatest (shiftToLatestHandle h) $
     Source
       { sourceFilePath = filePath,
-        sourceModule = baseModule,
+        sourceModule = someModule,
         sourceHint = Nothing,
         sourceImportLocator = Nothing
       }
 
 getLocationCache :: Handle -> Module -> Path Abs File -> App (Maybe (Source, LocationCache))
-getLocationCache h baseModule filePath = do
-  source <- getLatestSource h baseModule filePath
-  cacheOrNone <- Cache.loadLocationCache (pathHandle h) Peripheral source
+getLocationCache h someModule filePath = do
+  source <- getLatestSource h someModule filePath
+  cacheOrNone <- Cache.loadLocationCache (pathHandle h) WholeModule source
   case cacheOrNone of
     Nothing ->
       return Nothing
@@ -56,14 +56,14 @@ getLocationCache h baseModule filePath = do
       return $ Just (source, cache)
 
 getAllCompletionCachesInModule :: Handle -> Module -> App [(Source, CompletionCache)]
-getAllCompletionCachesInModule h baseModule = do
-  sourcePathList <- getAllSourcePathInModule baseModule
-  fmap catMaybes $ forP sourcePathList $ \path -> getCompletionCache h baseModule path
+getAllCompletionCachesInModule h someModule = do
+  sourcePathList <- getAllSourcePathInModule someModule
+  fmap catMaybes $ forP sourcePathList $ \path -> getCompletionCache h someModule path
 
 getCompletionCache :: Handle -> Module -> Path Abs File -> App (Maybe (Source, CompletionCache))
-getCompletionCache h baseModule filePath = do
-  source <- getLatestSource h baseModule filePath
-  cachePath <- Path.getSourceCompletionCachePath (pathHandle h) Peripheral source
+getCompletionCache h someModule filePath = do
+  source <- getLatestSource h someModule filePath
+  cachePath <- Path.getCompletionCachePath (pathHandle h) WholeModule source
   cacheOrNone <- Cache.loadCompletionCacheOptimistically cachePath
   case cacheOrNone of
     Nothing ->

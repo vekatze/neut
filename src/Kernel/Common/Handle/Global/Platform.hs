@@ -6,7 +6,7 @@ module Kernel.Common.Handle.Global.Platform
     getArch,
     getOS,
     getDataSize,
-    getPlatform,
+    getPlatformPair,
     getTargetPlatform,
     getForeign,
     getClang,
@@ -15,7 +15,6 @@ module Kernel.Common.Handle.Global.Platform
     getSysrootOption,
     getClangTargetTriple,
     getToolchainDigest,
-    getBaseBuildDir,
     getCurl,
     getCurlOptions,
   )
@@ -42,8 +41,6 @@ import Language.Common.Digest (hashAndEncode)
 import Logger.Debug qualified as Logger
 import Logger.Handle qualified as Logger
 import Logger.Hint (Hint)
-import Path
-import Paths_neut
 import System.Directory
 import System.Environment (lookupEnv)
 import System.FilePath qualified as FP
@@ -53,7 +50,7 @@ import Text.ParserCombinators.ReadP (readP_to_S)
 data Handle = Handle
   { _clangTargetTriple :: String,
     _toolchainDigest :: T.Text,
-    _platform :: P.Platform,
+    _platformPair :: P.PlatformPair,
     _patternHint :: Hint,
     _toolchainRoot :: FilePath,
     _clang :: String,
@@ -69,17 +66,17 @@ getOS :: Handle -> O.OS
 getOS h =
   P.getOS (getTargetPlatform h)
 
-getPlatform :: Handle -> P.Platform
-getPlatform =
-  _platform
+getPlatformPair :: Handle -> P.PlatformPair
+getPlatformPair =
+  _platformPair
 
-getTargetPlatform :: Handle -> P.PlatformName
+getTargetPlatform :: Handle -> P.Platform
 getTargetPlatform h =
-  P.target (_platform h)
+  P.target (_platformPair h)
 
 getForeign :: Handle -> Module -> Foreign
 getForeign h =
-  selectForeign (_platform h)
+  selectForeign (_platformPair h)
 
 getDataSize :: Handle -> DS.DataSize
 getDataSize h =
@@ -93,14 +90,14 @@ getClangTargetTriple :: Handle -> String
 getClangTargetTriple =
   _clangTargetTriple
 
-detectHost :: App P.PlatformName
+detectHost :: App P.Platform
 detectHost =
   either raiseError' return P.detectHost
 
-new :: Logger.Handle -> P.PlatformName -> (Hint, PP.PlatformPattern) -> App Handle
+new :: Logger.Handle -> P.Platform -> (Hint, PP.PlatformPattern) -> App Handle
 new loggerHandle host (_patternHint, platformPattern) = do
   target <- resolveTarget _patternHint platformPattern host
-  let _platform = P.Platform {host, target}
+  let _platformPair = P.PlatformPair {host, target}
   _clangTargetTriple <- resolveClangTargetTriple target
   _toolchainRoot <- resolveToolchainRoot host
   let _clang = resolveClang _toolchainRoot
@@ -110,7 +107,7 @@ new loggerHandle host (_patternHint, platformPattern) = do
   _toolchainDigest <- calculateToolchainDigest loggerHandle _toolchainRoot
   return $ Handle {..}
 
-resolveTarget :: Hint -> PP.PlatformPattern -> P.PlatformName -> App P.PlatformName
+resolveTarget :: Hint -> PP.PlatformPattern -> P.Platform -> App P.Platform
 resolveTarget m platformPattern host =
   case PP.resolveTarget platformPattern host of
     Just target ->
@@ -124,9 +121,9 @@ resolveTarget m platformPattern host =
 
 ensureBuildable :: Handle -> App ()
 ensureBuildable h =
-  unless (P.isBuildable (_platform h)) $
+  unless (P.isBuildable (_platformPair h)) $
     raiseError (_patternHint h) $
-      "Cannot build on this machine: " <> P.reifyPlatform (_platform h)
+      "Cannot build on this machine: " <> P.reifyPair (_platformPair h)
 
 getClang :: Handle -> String
 getClang =
@@ -147,7 +144,7 @@ resolveHome = do
     Nothing ->
       liftIO $ getXdgDirectory XdgData "neut"
 
-resolveToolchainRoot :: P.PlatformName -> App FilePath
+resolveToolchainRoot :: P.Platform -> App FilePath
 resolveToolchainRoot host = do
   home <- resolveHome
   let name = T.unpack $ P.reifyName host
@@ -244,7 +241,7 @@ getSysrootOption loggerHandle h =
 resolveMacOSSDK :: Logger.Handle -> IO (Maybe String)
 resolveMacOSSDK loggerHandle = do
   let spec = RunProcess.Spec {cmdspec = RawCommand "xcrun" ["--show-sdk-path"], cwd = Nothing}
-  output <- RunProcess.run01 (RunProcess.new loggerHandle) spec
+  output <- RunProcess.runForStdout (RunProcess.new loggerHandle) spec
   case output of
     Left _ ->
       return Nothing
@@ -255,7 +252,7 @@ resolveMacOSSDK loggerHandle = do
         sdk : _ ->
           return $ Just $ T.unpack $ T.strip sdk
 
-resolveClangTargetTriple :: P.PlatformName -> App String
+resolveClangTargetTriple :: P.Platform -> App String
 resolveClangTargetTriple name = do
   case name of
     P.Amd64Linux ->
@@ -321,13 +318,6 @@ calculateToolchainDigest h toolchainRoot = do
   stamp <- liftIO $ B.readFile stampPath
   liftIO $ Logger.report h $ "Toolchain stamp:\n" <> decodeUtf8With lenientDecode stamp
   return $ decodeUtf8 $ hashAndEncode stamp
-
-getBaseBuildDir :: P.PlatformName -> Module -> App (Path Abs Dir)
-getBaseBuildDir name baseModule = do
-  platformPrefix <- parseRelDir $ T.unpack $ P.reifyName name
-  versionDir <- parseRelDir $ "compiler-" ++ V.showVersion version
-  let moduleRootDir = getModuleRootDir baseModule
-  return $ moduleRootDir </> moduleCacheDir baseModule </> $(mkRelDir "build") </> platformPrefix </> versionDir
 
 ensureClang :: FilePath -> App ()
 ensureClang clang = do

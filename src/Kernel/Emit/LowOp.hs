@@ -22,42 +22,42 @@ import Language.Common.SlotSize
 import Language.LowComp.LowComp qualified as LC
 
 data Handle = Handle
-  { baseSize :: DataSize,
-    intType :: LT.LowType,
-    stackSlotAlignment :: Int,
+  { dataSize :: DataSize,
     allocatorSpec :: AllocatorSpec
   }
 
 new :: DataSize -> AllocatorSpec -> Handle
-new baseSize allocatorSpec = do
-  let intType = LT.PrimNum $ PT.Int $ dataSizeToIntSize baseSize
-  let stackSlotAlignment = slotByteSize
+new dataSize allocatorSpec =
   Handle {..}
+
+getIntType :: Handle -> LT.LowType
+getIntType ax =
+  LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize ax)
 
 emitLowOp :: Handle -> LC.Op -> Builder
 emitLowOp ax lowOp = do
-  let emitValue' = emitValue (baseSize ax)
+  let emitValue' = emitValue (dataSize ax)
   case lowOp of
-    LC.Call isPure codType d ds -> do
-      let renderedArgs = showInternalArgs (baseSize ax) ds
+    LC.Call isPure d ds -> do
+      let renderedArgs = showInternalArgs (dataSize ax) $ map (LT.slotLowType,) ds
       let attributes = if isPure then ["nounwind willreturn memory(read)"] else []
-      unwordsL $ ["call fastcc", emitInternalReturnType codType, emitValue' d <> renderedArgs] <> attributes
+      unwordsL $ ["call fastcc", emitInternalReturnType LT.slotLowType, emitValue' d <> renderedArgs] <> attributes
     LC.MagicCall funcType d ds ->
-      unwordsL ["call", emitLowType funcType, emitValue' d <> showArgs (baseSize ax) ds]
+      unwordsL ["call", emitLowType funcType, emitValue' d <> showArgs (dataSize ax) ds]
     LC.GetElementPtr (basePtr, n) is ->
       unwordsL
         [ "getelementptr",
           emitLowType n <> ",",
           emitLowType LT.Pointer,
           emitValue' basePtr <> ",",
-          showIndex (baseSize ax) is
+          showIndex (dataSize ax) is
         ]
     LC.Bitcast d fromType toType ->
-      emitConvOp (baseSize ax) "bitcast" d fromType toType
+      emitConvOp (dataSize ax) "bitcast" d fromType toType
     LC.IntToPointer d fromType ->
-      emitConvOp (baseSize ax) "inttoptr" d fromType LT.Pointer
+      emitConvOp (dataSize ax) "inttoptr" d fromType LT.Pointer
     LC.PointerToInt d toType ->
-      emitConvOp (baseSize ax) "ptrtoint" d LT.Pointer toType
+      emitConvOp (dataSize ax) "ptrtoint" d LT.Pointer toType
     LC.Load d lowType ->
       unwordsL
         [ "load",
@@ -77,10 +77,10 @@ emitLowOp ax lowOp = do
       unwordsL
         [ "alloca",
           emitLowType (LC.stackElemType stackAllocInfo) <> ",",
-          emitLowType (LC.stackIndexType stackAllocInfo),
-          emitSize (baseSize ax) (LC.stackSize stackAllocInfo)
+          emitLowType (getIntType ax),
+          emitSize (dataSize ax) (LC.stackSize stackAllocInfo)
             <> ", align "
-            <> intDec (stackSlotAlignment ax)
+            <> intDec slotByteSize
         ]
     LC.StackLifetimeStart {} ->
       ""
@@ -93,11 +93,11 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (callocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' num
             <> ", "
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"
@@ -109,9 +109,9 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (mallocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
-            <> emitSize (baseSize ax) size
+            <> emitSize (dataSize ax) size
             <> ")"
         ]
     LC.AllocOpaque size -> do
@@ -121,7 +121,7 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (mallocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"
@@ -135,7 +135,7 @@ emitLowOp ax lowOp = do
             <> "(ptr "
             <> emitValue' ptr
             <> ", "
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"
@@ -156,57 +156,57 @@ emitLowOp ax lowOp = do
           let name' = TE.encodeUtf8Builder (T.pack $ show name)
           case args of
             [arg] ->
-              emitUnaryOp (baseSize ax) dom name' arg
+              emitUnaryOp (dataSize ax) dom name' arg
             _ ->
               error "Kernel.Emit.LowOp.emitLowOp.PrimUnaryOp"
         PrimBinaryOp name dom _ -> do
           let name' = TE.encodeUtf8Builder (T.pack $ show name)
           case args of
             [arg1, arg2] ->
-              emitBinaryOp (baseSize ax) dom name' arg1 arg2
+              emitBinaryOp (dataSize ax) dom name' arg1 arg2
             _ ->
               error "Kernel.Emit.LowOp.emitLowOp.PrimBinaryOp"
         PrimCmpOp name dom _ -> do
           let name' = TE.encodeUtf8Builder (T.pack $ show name)
           case args of
             [arg1, arg2] ->
-              emitBinaryOp (baseSize ax) dom name' arg1 arg2
+              emitBinaryOp (dataSize ax) dom name' arg1 arg2
             _ ->
               error "Kernel.Emit.LowOp.emitLowOp.PrimCmpOp"
         PrimConvOp name dom cod -> do
           let name' = TE.encodeUtf8Builder (T.pack $ show name)
           case args of
             [arg] ->
-              emitConvOp (baseSize ax) name' arg (LT.PrimNum dom) (LT.PrimNum cod)
+              emitConvOp (dataSize ax) name' arg (LT.PrimNum dom) (LT.PrimNum cod)
             _ ->
               error "Kernel.Emit.LowOp.emitLowOp.PrimConvOp"
 
 emitSize :: DataSize -> Either Integer LC.Value -> Builder
-emitSize baseSize size =
+emitSize dataSize size =
   case size of
     Left knownSize ->
       integerDec knownSize
     Right runtimeSize ->
-      emitValue baseSize runtimeSize
+      emitValue dataSize runtimeSize
 
 emitUnaryOp :: DataSize -> PT.PrimType -> Builder -> LC.Value -> Builder
-emitUnaryOp baseSize t inst d =
-  unwordsL [inst, emitPrimType t, emitValue baseSize d]
+emitUnaryOp dataSize t inst d =
+  unwordsL [inst, emitPrimType t, emitValue dataSize d]
 
 emitBinaryOp :: DataSize -> PT.PrimType -> Builder -> LC.Value -> LC.Value -> Builder
-emitBinaryOp baseSize t inst d1 d2 =
-  unwordsL [inst, emitPrimType t, emitValue baseSize d1 <> ",", emitValue baseSize d2]
+emitBinaryOp dataSize t inst d1 d2 =
+  unwordsL [inst, emitPrimType t, emitValue dataSize d1 <> ",", emitValue dataSize d2]
 
 emitConvOp :: DataSize -> Builder -> LC.Value -> LT.LowType -> LT.LowType -> Builder
-emitConvOp baseSize cast d dom cod =
-  unwordsL [cast, emitLowType dom, emitValue baseSize d, "to", emitLowType cod]
+emitConvOp dataSize cast d dom cod =
+  unwordsL [cast, emitLowType dom, emitValue dataSize d, "to", emitLowType cod]
 
 showIndex :: DataSize -> [(LC.Value, LT.LowType)] -> Builder
-showIndex baseSize idxList =
+showIndex dataSize idxList =
   case idxList of
     [] ->
       ""
     [(d, t)] ->
-      emitLowType t <> " " <> emitValue baseSize d
+      emitLowType t <> " " <> emitValue dataSize d
     ((d, t) : dts) ->
-      showIndex baseSize [(d, t)] <> ", " <> showIndex baseSize dts
+      showIndex dataSize [(d, t)] <> ", " <> showIndex dataSize dts

@@ -18,7 +18,7 @@ import Data.Text qualified as T
 import Kernel.Common.Capability qualified as Capability
 import Kernel.Common.Source qualified as Source
 import Language.Common.BaseName qualified as BN
-import Language.Common.LocalLocator qualified as LL
+import Language.Common.BodyPath qualified as BP
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Logger.Hint
 import Path
@@ -64,7 +64,7 @@ data ImportUse
   deriving (Show)
 
 data ImportedEntry
-  = ImportedName Hint LL.LocalLocator (Maybe (Hint, BN.BaseName))
+  = ImportedName Hint BP.BodyPath (Maybe (Hint, BN.BaseName))
   | NamespaceView Hint BN.BaseName
   deriving (Show)
 

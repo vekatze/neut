@@ -52,9 +52,10 @@ link ::
   Bool ->
   [(Module, Foreign)] ->
   [T.Text] ->
+  [T.Text] ->
   [Source.Source] ->
   App ()
-link h target shouldSkipLink didPerformForeignCompilation moduleForeignList transitiveLinkOption sourceList = do
+link h target shouldSkipLink didPerformForeignCompilation moduleForeignList userLinkOption transitiveLinkOption sourceList = do
   if shouldSkipLink
     then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (--skip-link was specified)"
     else do
@@ -66,7 +67,7 @@ link h target shouldSkipLink didPerformForeignCompilation moduleForeignList tran
       freshExecutableAvailable <- isNewerThanAll executablePath objects
       if not didPerformForeignCompilation && freshExecutableAvailable && previousLinkResponse == Just linkResponse
         then liftIO $ Logger.report (loggerHandle h) "Skipped linking object files (the executable is fresh)"
-        else link' h target linkResponseFilePath linkResponse (length objects)
+        else link' h target userLinkOption linkResponseFilePath linkResponse (length objects)
 
 isNewerThanAll :: Path Abs File -> [Path Abs File] -> App Bool
 isNewerThanAll executablePath objects = do
@@ -80,7 +81,7 @@ isNewerThanAll executablePath objects = do
 
 getObjectList :: Handle -> MainTarget -> [(Module, Foreign)] -> [Source.Source] -> App [Path Abs File]
 getObjectList h target moduleForeignList sourceList = do
-  mainObject <- snd <$> Path.getOutputPathForEntryPoint (pathHandle h) OK.Object target
+  mainObject <- Path.getOutputPathForEntryPoint (pathHandle h) OK.Object target
   objectPathList <- mapM (Path.sourceToOutputPath (pathHandle h) (Main target) OK.Object) sourceList
   foreignObjectList <- concat <$> mapM (getLinkedOutputList h target) moduleForeignList
   allocator <- Env.getAllocatorByTarget (Main target)
@@ -98,16 +99,16 @@ readLinkResponse linkResponseFilePath = do
     then Just <$> readTextFromPath linkResponseFilePath
     else return Nothing
 
-link' :: Handle -> MainTarget -> Path Abs File -> T.Text -> Int -> App ()
-link' h target linkResponseFilePath linkResponse numOfObjects = do
+link' :: Handle -> MainTarget -> [T.Text] -> Path Abs File -> T.Text -> Int -> App ()
+link' h target userLinkOption linkResponseFilePath linkResponse numOfObjects = do
   outputPath <- Path.getExecutableOutputPath (pathHandle h) target
   ensureDir $ parent outputPath
   allocator <- Env.getAllocatorByTarget (Main target)
   let clang = Platform.getClang (platformHandle h)
   let targetTriple = Platform.getClangTargetTriple (platformHandle h)
-  let userLinkOptions = getLinkOption target
-  let baseModule = extractModule $ Env.getMainModule (envHandle h)
-  ltoCacheDir <- Path.getLtoCacheDir (pathHandle h) (Main target) baseModule
+  let userLinkOptions = map T.unpack userLinkOption
+  let mainModule = extractModule $ Env.getMainModule (envHandle h)
+  ltoCacheDir <- Path.getLtoCacheDir (pathHandle h) (Main target) mainModule
   ltoOption <- liftIO $ getLtoOption h clang userLinkOptions ltoCacheDir
   liftIO $ writeText linkResponseFilePath linkResponse
   let responseFileMessage = "Created a response file at: " <> T.pack (toFilePath linkResponseFilePath)
@@ -202,7 +203,7 @@ checkIfLldIsAvailable h clang = do
           { RunProcess.cmdspec = RawCommand clang ["-print-prog-name=ld.lld"],
             RunProcess.cwd = Nothing
           }
-  value <- RunProcess.run01 runProcessHandle spec
+  value <- RunProcess.runForStdout runProcessHandle spec
   case value of
     Right output ->
       return $ "/" `T.isPrefixOf` T.strip (decodeUtf8Lenient output)
@@ -210,16 +211,16 @@ checkIfLldIsAvailable h clang = do
       return False
 
 getLinkedOutputList :: Handle -> MainTarget -> (Module, Foreign) -> App [Path Abs File]
-getLinkedOutputList h target (baseModule, foreignInfo) = do
-  foreignDir <- Path.getForeignDir (pathHandle h) (Main target) baseModule
+getLinkedOutputList h target (someModule, foreignInfo) = do
+  foreignDir <- Path.getForeignDir (pathHandle h) (Main target) someModule
   return $ map (foreignDir </>) $ linkedOutput foreignInfo
 
 getAllocatorLibraryIfNecessary :: Handle -> MainTarget -> Allocator -> App (Maybe (Path Abs File))
 getAllocatorLibraryIfNecessary h target allocator = do
   case allocator of
     Mimalloc -> do
-      let baseModule = extractModule $ Env.getMainModule (envHandle h)
-      allocatorDir <- Path.getAllocatorDir (pathHandle h) (Main target) baseModule
+      let mainModule = extractModule $ Env.getMainModule (envHandle h)
+      allocatorDir <- Path.getAllocatorDir (pathHandle h) (Main target) mainModule
       archivePath <- resolveFile allocatorDir "libmimalloc.a"
       archiveExists <- doesFileExist archivePath
       if archiveExists

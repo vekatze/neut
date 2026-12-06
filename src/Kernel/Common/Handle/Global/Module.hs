@@ -4,7 +4,6 @@ module Kernel.Common.Handle.Global.Module
     readModule,
     getModuleFilePath,
     getModuleDirByID,
-    getOwnedDependencyDir,
     getModuleCacheMap,
     getCoreModuleURL,
     getCoreModuleDigest,
@@ -26,7 +25,7 @@ import Kernel.Common.Const
 import Kernel.Common.Handle.Global.Reuse qualified as Reuse
 import Kernel.Common.Module
 import Kernel.Common.Module.FromPath qualified as ModuleReflect
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.Source qualified as Source
 import Language.Common.ModuleDigest
 import Language.Common.ModuleDigest qualified as MD
@@ -71,7 +70,7 @@ insertToModuleCacheMap h k v =
 
 getModuleDirByID :: Handle -> Maybe H.Hint -> MID.ModuleID -> App (Path Abs Dir)
 getModuleDirByID h mHint moduleID = do
-  let MainModule pivotModule = _mainModule h
+  let mainModule = extractModule $ _mainModule h
   case moduleID of
     MID.Base -> do
       let message = "The base module cannot be used here"
@@ -81,24 +80,25 @@ getModuleDirByID h mHint moduleID = do
         Nothing ->
           raiseError' message
     MID.Main ->
-      return $ getModuleRootDir pivotModule
+      return $ getModuleRootDir mainModule
     MID.Library (MD.ModuleDigest digest) -> do
       moduleDirMap <- liftIO $ readIORef (_moduleDirMapRef h)
       case Map.lookup moduleID moduleDirMap of
         Just moduleDir ->
           return moduleDir
         Nothing -> do
-          dependencyDir <- getDependencyDirPath pivotModule
+          let dependencyDir = getDependencyDir mainModule
+          ensureDir dependencyDir
           moduleDir <- resolveDir dependencyDir $ T.unpack digest
           liftIO $ atomicModifyIORef' (_moduleDirMapRef h) (\mp -> (Map.insert moduleID moduleDir mp, ()))
           return moduleDir
 
-getCoreModuleURL :: App ModuleURL
+getCoreModuleURL :: App MU.ModuleURL
 getCoreModuleURL = do
   mCoreModuleURL <- liftIO $ lookupEnv envVarCoreModuleURL
   case mCoreModuleURL of
     Just coreModuleURL ->
-      return $ ModuleURL $ T.pack coreModuleURL
+      either raiseError' return $ MU.fromText $ T.pack coreModuleURL
     Nothing ->
       raiseError' $ "The URL of the core module is not specified; set it via " <> T.pack envVarCoreModuleURL
 
@@ -107,32 +107,32 @@ getCoreModuleDigest = do
   mCoreModuleDigest <- liftIO $ lookupEnv envVarCoreModuleDigest
   case mCoreModuleDigest of
     Just coreModuleDigest ->
-      return $ ModuleDigest $ T.pack coreModuleDigest
+      either raiseError' return $ MD.fromText $ T.pack coreModuleDigest
     Nothing ->
       raiseError' $ "The digest of the core module is not specified; set it via " <> T.pack envVarCoreModuleDigest
 
 sourceFromPath :: Module -> Path Abs File -> App Source.Source
-sourceFromPath baseModule path = do
-  ensureFileModuleSanity path baseModule
+sourceFromPath someModule path = do
+  ensureFileModuleSanity path someModule
   return $
     Source.Source
-      { Source.sourceModule = baseModule,
+      { Source.sourceModule = someModule,
         Source.sourceFilePath = path,
         Source.sourceHint = Nothing,
         Source.sourceImportLocator = Nothing
       }
 
 ensureFileModuleSanity :: Path Abs File -> Module -> App ()
-ensureFileModuleSanity filePath baseModule = do
-  case stripProperPrefix (getSourceDir baseModule) filePath of
+ensureFileModuleSanity filePath someModule = do
+  case stripProperPrefix (getSourceDir someModule) filePath of
     Nothing -> do
       raiseError' $
         "The file `"
           <> T.pack (toFilePath filePath)
           <> "` is not in the source directory of current module"
     Just path -> do
-      let sourceHint = newSourceHint $ getSourceDir baseModule </> path
-      let srcDir = moduleSourceDir baseModule
+      let sourceHint = newSourceHint $ getSourceDir someModule </> path
+      let srcDir = moduleSourceDir someModule
       let dirList = dropLast $ splitDirectories $ toFilePath path
       forM_ dirList $ \dir -> do
         when ('.' `elem` dir) $ do
@@ -150,8 +150,8 @@ ensureFileModuleSanity filePath baseModule = do
             <> T.pack (show (srcDir </> path))
 
 getAllSourcePathInModule :: Module -> App [Path Abs File]
-getAllSourcePathInModule baseModule = do
-  (_, filePathList) <- listDirRecur (getSourceDir baseModule)
+getAllSourcePathInModule someModule = do
+  (_, filePathList) <- listDirRecur (getSourceDir someModule)
   return $ filter (hasExtension sourceFileExtension) filePathList
 
 dropLast :: [a] -> [a]
@@ -159,26 +159,6 @@ dropLast xs =
   take (length xs - 1) xs
 
 getAllSourceInModule :: Module -> App [Source.Source]
-getAllSourceInModule baseModule = do
-  sourcePathList <- getAllSourcePathInModule baseModule
-  mapM (sourceFromPath baseModule) sourcePathList
-
-getDependencyDirPath :: Module -> App (Path Abs Dir)
-getDependencyDirPath baseModule = do
-  case getOwnedDependencyDir baseModule of
-    Just dependencyDir ->
-      returnDirectory dependencyDir
-    Nothing ->
-      returnDirectory $ parent $ getModuleRootDir baseModule
-
-getOwnedDependencyDir :: Module -> Maybe (Path Abs Dir)
-getOwnedDependencyDir baseModule = do
-  case moduleID baseModule of
-    MID.Library _ ->
-      Nothing
-    _ -> do
-      Just $ getModuleRootDir baseModule </> moduleCacheDir baseModule </> $(mkRelDir "dependency")
-
-returnDirectory :: Path Abs Dir -> App (Path Abs Dir)
-returnDirectory path =
-  ensureDir path >> return path
+getAllSourceInModule someModule = do
+  sourcePathList <- getAllSourcePathInModule someModule
+  mapM (sourceFromPath someModule) sourcePathList

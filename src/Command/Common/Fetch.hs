@@ -21,7 +21,6 @@ import Data.HashMap.Strict qualified as Map
 import Data.Maybe
 import Data.Text qualified as T
 import Ens.Ens qualified as E
-import Ens.Ens qualified as SE
 import Ens.Parse qualified as EnsParse
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
@@ -31,7 +30,8 @@ import Kernel.Common.LocalArchive qualified as LocalArchive
 import Kernel.Common.Module (keyDependency, keyDigest, keyEnablePreset, keyMirror, moduleLocation)
 import Kernel.Common.Module qualified as M
 import Kernel.Common.Module.FromPath qualified as FromPath
-import Kernel.Common.ModuleURL
+import Kernel.Common.ModuleURL (ModuleURL)
+import Kernel.Common.ModuleURL qualified as MU
 import Kernel.Common.RunProcess qualified as RunProcess
 import Language.Common.BaseName qualified as BN
 import Language.Common.ModuleAlias
@@ -43,8 +43,6 @@ import Logger.Print qualified as Logger
 import Path
 import Path.Archive (extractArchive)
 import Path.IO
-import SyntaxTree.Series (Series (hasOptionalSeparator))
-import SyntaxTree.Series qualified as SE
 import System.Process (CmdSpec (RawCommand))
 
 data Handle = Handle
@@ -66,8 +64,8 @@ new (Global.Handle {..}) = do
   Handle {..}
 
 fetch :: Handle -> M.MainModule -> App ()
-fetch h (M.MainModule baseModule) = do
-  fetchDeps h $ collectDependency baseModule
+fetch h mainModule = do
+  fetchDeps h $ collectDependency (M.extractModule mainModule)
 
 fetchDeps :: Handle -> [(ModuleAlias, M.Dependency)] -> App ()
 fetchDeps h deps = do
@@ -92,8 +90,8 @@ insertDependency h aliasName url = do
     download h tempFilePath alias [url]
     archive <- liftIO $ B.hGetContents tempFileHandle
     let digest = MD.fromByteString archive
-    let mainModule = Env.getMainModule (envHandle h)
-    case Map.lookup alias (M.moduleDependency $ M.extractModule mainModule) of
+    let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
+    case Map.lookup alias (M.moduleDependency mainModule) of
       Just dep -> do
         if M.dependencyDigest dep == digest
           then do
@@ -123,7 +121,7 @@ insertDependency h aliasName url = do
                   <> MD.reify digest
             installModule' h tempFilePath alias digest >>= fetchDeps h
             let dep' = dep {M.dependencyDigest = digest, M.dependencyMirrorList = [url]}
-            updateDependencyInModuleFile h (moduleLocation $ M.extractModule mainModule) alias dep'
+            updateDependencyInModuleFile h (moduleLocation mainModule) alias dep'
       Nothing -> do
         liftIO $ printInstallationRemark h alias digest
         installModule' h tempFilePath alias digest >>= fetchDeps h
@@ -186,8 +184,8 @@ printInstallationRemark h alias digest = do
   Logger.printNote' (loggerHandle h) $ "Install: " <> BN.reify (extract alias) <> " (" <> MD.reify digest <> ")"
 
 collectDependency :: M.Module -> [(ModuleAlias, M.Dependency)]
-collectDependency baseModule = do
-  Map.toList $ M.moduleDependency baseModule
+collectDependency someModule = do
+  Map.toList $ M.moduleDependency someModule
 
 checkIfInstalled :: Handle -> MD.ModuleDigest -> App Bool
 checkIfInstalled h digest = do
@@ -212,16 +210,17 @@ download h tempFilePath ma@(ModuleAlias alias) mirrorList = do
   case mirrorList of
     [] ->
       raiseError' $ "Could not obtain the module `" <> BN.reify alias <> "`."
-    ModuleURL mirror : rest -> do
+    mirrorURL : rest -> do
+      let mirror = MU.toText mirrorURL
       let curlOptions =
             Platform.getCurlOptions (platformHandle h)
-              ++ ["-f", "-s", "-S", "-L", "-o", toFilePath tempFilePath, T.unpack mirror]
+              ++ ["--proto", "=https", "--proto-redir", "=https", "-f", "-s", "-S", "-L", "-o", toFilePath tempFilePath, "--url", T.unpack mirror]
       let spec =
             RunProcess.Spec
               { cmdspec = RawCommand (Platform.getCurl (platformHandle h)) curlOptions,
                 cwd = Nothing
               }
-      errOrUnit <- liftIO $ RunProcess.run00 (runProcessHandle h) spec
+      errOrUnit <- liftIO $ RunProcess.runChecked (runProcessHandle h) spec
       case errOrUnit of
         Right () ->
           return ()
@@ -244,22 +243,22 @@ extractToDependencyDir h archivePath (ModuleAlias alias) digest = do
 
 addDependencyToModuleFile :: Handle -> ModuleAlias -> M.Dependency -> App ()
 addDependencyToModuleFile h alias dep = do
-  let mainModule = Env.getMainModule (envHandle h)
-  let mm = M.extractModule mainModule
-  (c1, (baseEns@(m :< _), c2)) <- EnsParse.fromFilePath (moduleLocation mm)
+  let mainModule = M.extractModule $ Env.getMainModule (envHandle h)
+  let moduleFilePath = M.moduleLocation mainModule
+  (c1, (baseEns@(m :< _), c2)) <- EnsParse.fromFilePath moduleFilePath
   let depEns = makeDependencyEns m alias dep
   mergedEns <- liftEither $ E.merge baseEns depEns
-  SaveModule.save (saveModuleHandle h) (M.moduleLocation mm) (c1, (mergedEns, c2))
+  SaveModule.save (saveModuleHandle h) moduleFilePath (c1, (mergedEns, c2))
 
 makeDependencyEns :: Hint -> ModuleAlias -> M.Dependency -> E.Ens
 makeDependencyEns m alias dep = do
-  SE.dictFromList
+  E.dictFromList
     m
     [ ( keyDependency,
-        SE.dictFromList
+        E.dictFromList
           m
           [ ( BN.reify $ extract alias,
-              SE.dictFromList m $ makeDependencyFieldList m dep
+              E.dictFromList m $ makeDependencyFieldList m dep
             )
           ]
       )
@@ -274,19 +273,18 @@ updateDependencyInModuleFile h mainModuleFileLoc alias dep = do
 
 makeDependencyEns' :: Hint -> M.Dependency -> E.Ens
 makeDependencyEns' m dep = do
-  SE.dictFromList m $ makeDependencyFieldList m dep
+  E.dictFromList m $ makeDependencyFieldList m dep
 
 makeDependencyFieldList :: Hint -> M.Dependency -> [(T.Text, E.Ens)]
 makeDependencyFieldList m dep = do
   let digest = M.dependencyDigest dep
   let mirrorList = M.dependencyMirrorList dep
-  let mirrorList' = SE.fromList SE.Bracket SE.Comma $ map (\(ModuleURL mirror) -> m :< E.String mirror) mirrorList
   let enablePreset = M.dependencyPresetEnabled dep
   let enablePresetField =
         if enablePreset
           then Just (keyEnablePreset, m :< E.Bool enablePreset)
           else Nothing
   [ (keyDigest, m :< E.String (MD.reify digest)),
-    (keyMirror, m :< E.List (mirrorList' {hasOptionalSeparator = True}))
+    (keyMirror, E.listFromList m $ map (\mirror -> m :< E.String (MU.toText mirror)) mirrorList)
     ]
     ++ catMaybes [enablePresetField]

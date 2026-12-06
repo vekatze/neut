@@ -1,7 +1,7 @@
 module Language.RawTerm.RawStmt
-  ( BaseRawProgram (..),
+  ( RawProgramF (..),
     RawProgram,
-    BaseRawStmt (..),
+    RawStmtF (..),
     RawStmt,
     PostRawStmt (..),
     PostRawProgram (..),
@@ -17,6 +17,7 @@ module Language.RawTerm.RawStmt
     boundNameList,
     RawImportEntry (..),
     RawAsClause (..),
+    importEntryAlias,
     isImportEmpty,
     mergeImportList,
     mergeRequireList,
@@ -29,12 +30,11 @@ where
 
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
-import Language.Common.DataInfo (FieldHint)
+import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
 import Language.Common.IsActual (IsActual)
-import Language.Common.LocalLocator qualified as LL
 import Language.Common.NominalTag
 import Language.Common.RuleKind
 import Language.Common.StmtKind qualified as SK
@@ -45,17 +45,17 @@ import Logger.Hint
 import SyntaxTree.C
 import SyntaxTree.Series qualified as SE
 
-data BaseRawProgram a
-  = RawProgram Hint [(RawImport, C)] [(RawRequire, C)] [(BaseRawStmt a, C)]
+data RawProgramF a
+  = RawProgram Hint [(RawImport, C)] [(RawRequire, C)] [(RawStmtF a, C)]
 
 type RawProgram =
-  BaseRawProgram BN.BaseName
+  RawProgramF BN.BaseName
 
 data RawConsInfo a = RawConsInfo
-  { loc :: Hint,
+  { hint :: Hint,
     name :: a,
     impParams :: SE.Series (RawBinder RT.RawType),
-    expParams :: Maybe (SE.Series (FieldHint, RawBinder RT.RawType)),
+    expParams :: Maybe (SE.Series (RawBinder RT.RawType)),
     endLoc :: Loc
   }
 
@@ -63,18 +63,18 @@ type RawTropeTarget =
   (N.Name, (SE.Series RT.RawType, C))
 
 type RawTropeEntry =
-  RT.RawNominalDef RawTropeTarget
+  RT.RawTropeEntryDef RawTropeTarget
 
-type RawStmtKindTerm a =
-  SK.BaseStmtKindTerm a (RawBinder RT.RawType) ()
+type RawStmtKindTerm =
+  SK.StmtKindTerm ()
 
 type RawStmtKindType =
-  SK.BaseStmtKindType (RawBinder RT.RawType)
+  SK.StmtKindTypeF (RawBinder RT.RawType)
 
-data BaseRawStmt name
+data RawStmtF name
   = RawStmtDefineTerm
       C
-      (RawStmtKindTerm name)
+      RawStmtKindTerm
       (RT.RawDef name)
   | RawStmtDefineAlias
       C
@@ -95,8 +95,8 @@ data BaseRawStmt name
       (C, RT.RawTerm) -- copier
       (C, RT.RawTerm) -- resourceSize
       C
-  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry) Loc
-  | RawStmtVariadic
+  | RawStmtTrope C Hint (name, C) (SE.Series RawTropeEntry)
+  | RawStmtRule
       RuleKind
       C
       Hint
@@ -106,64 +106,57 @@ data BaseRawStmt name
       (C, RT.RawTerm, RT.RawType)
       C
       Loc
-  | RawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
+  | RawStmtNominal C (SE.Series (NominalTag, RT.RawNominalGeist name, Loc))
   | RawStmtForeign C (SE.Series RawForeignItem)
   | RawStmtExpose C (SE.Series RawExposeItem)
-  | RawStmtNamespace C Hint (name, C) C [(BaseRawStmt name, C)] Loc
+  | RawStmtNamespace C Hint (name, C) C [(RawStmtF name, C)]
 
 type RawStmt =
-  BaseRawStmt BN.BaseName
+  RawStmtF BN.BaseName
 
 data RawImport
-  = RawImport C Hint (SE.Series RawImportItem) Loc
+  = RawImport C (SE.Series RawImportItem) Loc
 
 data RawRequire
-  = RawRequire C Hint (SE.Series RawRequireItem) Loc
+  = RawRequire C (SE.Series RawRequireItem)
 
 data RawRequireItem
   = RawRequireItem Hint T.Text
 
 data PostRawProgram
-  = PostRawProgram Hint [(RawImport, C)] [(RawRequire, C)] [PostRawStmt]
+  = PostRawProgram Hint [(RawImport, C)] [PostRawStmt]
 
 data PostRawStmt
   = PostRawStmtDefineTerm
-      C
-      (RawStmtKindTerm DD.DefiniteDescription)
+      RawStmtKindTerm
       (RT.RawDef DD.DefiniteDescription)
   | PostRawStmtDefineType
-      C
       RawStmtKindType
       (RT.RawTypeDef DD.DefiniteDescription)
   | PostRawStmtDefineResource
-      C
       Hint
       IsActual
-      (DD.DefiniteDescription, C)
-      (C, RT.RawTerm) -- discarder
-      (C, RT.RawTerm) -- copier
-      (C, RT.RawTerm) -- resourceSize
-      C
+      DD.DefiniteDescription
+      RT.RawTerm -- discarder
+      RT.RawTerm -- copier
+      RT.RawTerm -- resourceSize
   | PostRawStmtTrope
-      C
       Hint
-      (DD.DefiniteDescription, C)
+      DD.DefiniteDescription
       (SE.Series RawTropeEntry)
-      Loc
-  | PostRawStmtVariadic
+  | PostRawStmtRule
       RuleKind
       Hint
       DD.DefiniteDescription
-  | PostRawStmtNominal C Hint (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
-  | PostRawStmtForeign C (SE.Series RawForeignItem)
-  | PostRawStmtExpose C [RawExposeItem]
+  | PostRawStmtNominal (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
+  | PostRawStmtForeign (SE.Series RawForeignItem)
+  | PostRawStmtExpose [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]
 
 data RawImportItem
   = RawImportItem Hint (T.Text, C) (SE.Series RawImportEntry)
   | RawStaticFileKey Hint C (SE.Series (Hint, T.Text))
   | RawConditionalImport
-      Hint
       C
       (Hint, T.Text, C)
       (SE.Series RawImportItem, C)
@@ -177,25 +170,33 @@ boundNameList item =
       map boundName $ SE.extract entries
     RawStaticFileKey _ _ keys ->
       map snd $ SE.extract keys
-    RawConditionalImport _ _ _ (thenSeries, _) _ _ ->
+    RawConditionalImport _ _ (thenSeries, _) _ _ ->
       concatMap boundNameList $ SE.extract thenSeries
 
 boundName :: RawImportEntry -> T.Text
 boundName entry =
   case entry of
-    RawImportName _ ll Nothing ->
-      LL.reify ll
+    RawImportName _ bp Nothing ->
+      BP.reify bp
     RawImportName _ _ (Just (RawAsClause _ _ _ alias)) ->
       BN.reify alias
     RawImportWildcard _ (RawAsClause _ _ _ alias) ->
       BN.reify alias
 
 data RawImportEntry
-  = RawImportName Hint LL.LocalLocator (Maybe RawAsClause)
+  = RawImportName Hint BP.BodyPath (Maybe RawAsClause)
   | RawImportWildcard Hint RawAsClause
 
 data RawAsClause
   = RawAsClause C C Hint BN.BaseName
+
+importEntryAlias :: BP.BodyPath -> Maybe RawAsClause -> BN.BaseName
+importEntryAlias bp asClauseOrNone =
+  case asClauseOrNone of
+    Nothing ->
+      BP.baseName bp
+    Just (RawAsClause _ _ _ importAlias) ->
+      importAlias
 
 data RawForeignSignatureF a
   = RawForeignFunction (SE.Series a) C C (F.ForeignCodType a)
@@ -215,28 +216,27 @@ data RawExposeItem
 isImportEmpty :: RawImport -> Bool
 isImportEmpty rawImport =
   case rawImport of
-    RawImport [] _ series _
+    RawImport [] series _
       | SE.isEmpty series ->
           True
     _ ->
       False
 
-mergeRequireList :: Hint -> [(RawRequire, C)] -> (RawRequire, C)
-mergeRequireList headHint requireList =
+mergeRequireList :: [(RawRequire, C)] -> (RawRequire, C)
+mergeRequireList requireList =
   case requireList of
-    [] -> do
-      let beginningOfFile = (1, 1)
-      (RawRequire [] headHint (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
-    (RawRequire c1 m requireItems loc, c) : rest -> do
-      let (RawRequire c1' _ requireItems' _, c') = mergeRequireList headHint rest
-      (RawRequire (c1 ++ c1') m (SE.appendLeftBiased requireItems requireItems') loc, c ++ c')
+    [] ->
+      (RawRequire [] (SE.emptySeries (Just SE.Brace) SE.Comma), [])
+    (RawRequire c1 requireItems, c) : rest -> do
+      let (RawRequire c1' requireItems', c') = mergeRequireList rest
+      (RawRequire (c1 ++ c1') (SE.appendLeftBiased requireItems requireItems'), c ++ c')
 
-mergeImportList :: Hint -> [(RawImport, C)] -> (RawImport, C)
-mergeImportList headHint importList =
+mergeImportList :: [(RawImport, C)] -> (RawImport, C)
+mergeImportList importList =
   case importList of
     [] -> do
       let beginningOfFile = (1, 1)
-      (RawImport [] headHint (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
-    (RawImport c1 m importItems loc, c) : rest -> do
-      let (RawImport c1' _ importItems' _, c') = mergeImportList headHint rest
-      (RawImport (c1 ++ c1') m (SE.appendLeftBiased importItems importItems') loc, c ++ c')
+      (RawImport [] (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
+    (RawImport c1 importItems loc, c) : rest -> do
+      let (RawImport c1' importItems' _, c') = mergeImportList rest
+      (RawImport (c1 ++ c1') (SE.appendLeftBiased importItems importItems') loc, c ++ c')
