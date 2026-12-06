@@ -97,7 +97,7 @@ isLive h =
 interpretImport :: Handle -> Hint -> Source.Source -> [(RawImport, C)] -> App [ImportItem]
 interpretImport h m currentSource importList = do
   presetImportList <- interpretPreset h m (Source.sourceModule currentSource)
-  let (importList'@((RawImport _ _ importItemList _)), _) = mergeImportList m importList
+  let (importList'@((RawImport _ importItemList _)), _) = mergeImportList importList
   if SE.isEmpty importItemList
     then return presetImportList
     else do
@@ -155,7 +155,7 @@ getRedundantAliases h presetBindings rawImportItem = do
             Nothing
     RawStaticFileKey {} ->
       return HS.empty
-    RawConditionalImport _ _ _ (thenSeries, _) _ elseSeries -> do
+    RawConditionalImport _ _ (thenSeries, _) _ elseSeries -> do
       thenAliases <- HS.unions <$> mapM (getRedundantAliases h presetBindings) (SE.extract thenSeries)
       elseAliases <- HS.unions <$> mapM (getRedundantAliases h presetBindings) (SE.extract elseSeries)
       return $ HS.intersection thenAliases elseAliases
@@ -179,7 +179,7 @@ interpretRawImportItem h presetLocators redundantAliases currentSource liveness 
       interpretImportItem h liveness mustUpdateTag mItem sgl locatorText entries
     RawStaticFileKey _ _ keys -> do
       interpretImportItemStaticFile h (Source.sourceModule currentSource) $ SE.extract keys
-    RawConditionalImport _ _ (mCapability, capabilityText, _) (thenSeries, _) _ elseSeries -> do
+    RawConditionalImport _ (mCapability, capabilityText, _) (thenSeries, _) _ elseSeries -> do
       capability <- interpretCapability mCapability capabilityText
       recordBranchAgreement h (SE.extract thenSeries) (SE.extract elseSeries)
       let thenLiveness = I.whereProvided capability liveness
@@ -221,7 +221,7 @@ branchNameMap h itemList = do
               Nothing
       RawStaticFileKey {} ->
         return []
-      RawConditionalImport _ _ _ (thenSeries, _) _ _ ->
+      RawConditionalImport _ _ (thenSeries, _) _ _ ->
         Map.toList <$> branchNameMap h (SE.extract thenSeries)
 
 ensureConditionalImportConsistency :: Bool -> RawImportItem -> App ()
@@ -237,7 +237,7 @@ ensureConditionalImportConsistency isInBranch rawImportItem = do
     RawStaticFileKey mItem _ _ ->
       when isInBranch $
         raiseError mItem "A static file cannot be supplied by a conditional import"
-    RawConditionalImport _ _ (mCapability, _, _) (thenSeries, _) _ elseSeries -> do
+    RawConditionalImport _ (mCapability, _, _) (thenSeries, _) _ elseSeries -> do
       let thenList = SE.extract thenSeries
       let elseList = SE.extract elseSeries
       mapM_ (ensureConditionalImportConsistency True) thenList

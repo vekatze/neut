@@ -613,7 +613,7 @@ parseSourceHeader h localHandle currentSource = do
   Import.interpretImport importHandle m currentSource importList
 
 requireItemsOf :: RawRequire -> SE.Series RawRequireItem
-requireItemsOf (RawRequire _ _ requireItems _) =
+requireItemsOf (RawRequire _ requireItems) =
   requireItems
 
 interpretRequireItem :: RawRequireItem -> App (Hint, Capability.Capability)

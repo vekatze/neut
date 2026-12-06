@@ -43,9 +43,9 @@ type CommentedDoc =
   (D.Doc, C)
 
 toText :: ImportInfo -> (C, RawProgram) -> T.Text
-toText importInfo (c1, RawProgram m importList requireList stmtList) = do
-  let (requireList', cRequire) = mergeRequireList m requireList
-  let (importList', cImport) = mergeImportList m importList
+toText importInfo (c1, RawProgram _ importList requireList stmtList) = do
+  let (requireList', cRequire) = mergeRequireList requireList
+  let (importList', cImport) = mergeImportList importList
   let (requireOrNone', c2) = second (++ cRequire) $ topDocFromRequire requireList'
   let (importOrNone', c3) = second (++ cImport) $ topDocFromImport importInfo importList'
   let stmtList' = map (first (Just . docFromStmt)) stmtList
@@ -53,7 +53,7 @@ toText importInfo (c1, RawProgram m importList requireList stmtList) = do
   D.layout $ docFromTopDocList c1 program'
 
 topDocFromRequire :: RawRequire -> TopDoc
-topDocFromRequire (RawRequire c _ requireItemList _) = do
+topDocFromRequire (RawRequire c requireItemList) = do
   if SE.isEmpty requireItemList
     then (Nothing, c)
     else do
@@ -99,7 +99,7 @@ docFromTopDocList c docList =
 
 topDocFromImport :: ImportInfo -> RawImport -> TopDoc
 topDocFromImport importInfo importStmt = do
-  let (RawImport c _ importItemList _) = importStmt
+  let (RawImport c importItemList _) = importStmt
   if isImportEmpty importStmt
     then (Nothing, c)
     else do
@@ -126,8 +126,8 @@ filterUnused importInfo rawImportItem = do
   case rawImportItem of
     RawStaticFileKey {} ->
       return rawImportItem
-    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
-      filterBranches (filterUnusedInBranch importInfo) m cIf condition thenBranch cElse elseSeries
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       if isUsedGL (unusedGlobalLocators importInfo) loc
         then do
@@ -140,8 +140,8 @@ filterUnusedInBranch importInfo rawImportItem = do
   case rawImportItem of
     RawStaticFileKey {} ->
       return rawImportItem
-    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
-      filterBranches (filterUnusedInBranch importInfo) m cIf condition thenBranch cElse elseSeries
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterUnusedInBranch importInfo) cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       let entries' = SE.filter (entryIsUsed importInfo) entries
       if null (SE.extract entries')
@@ -161,8 +161,8 @@ filterRedundant importInfo item = do
   case item of
     RawStaticFileKey {} ->
       return item
-    RawConditionalImport m cIf condition thenBranch cElse elseSeries ->
-      filterBranches (filterRedundant importInfo) m cIf condition thenBranch cElse elseSeries
+    RawConditionalImport cIf condition thenBranch cElse elseSeries ->
+      filterBranches (filterRedundant importInfo) cIf condition thenBranch cElse elseSeries
     RawImportItem m (loc, c) entries -> do
       let entries' = SE.filter (not . isRedundantEntry importInfo) entries
       let isLocatorRedundant = loc `elem` presetLocators importInfo
@@ -172,19 +172,18 @@ filterRedundant importInfo item = do
 
 filterBranches ::
   (RawImportItem -> Either C RawImportItem) ->
-  Hint ->
   C ->
   (Hint, T.Text, C) ->
   (SE.Series RawImportItem, C) ->
   C ->
   SE.Series RawImportItem ->
   Either C RawImportItem
-filterBranches filterItem m cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries = do
+filterBranches filterItem cIf condition@(_, _, cCapability) (thenSeries, cThen) cElse elseSeries = do
   let thenSeries' = SE.compressEither $ fmap filterItem thenSeries
   let elseSeries' = SE.compressEither $ fmap filterItem elseSeries
   if areBranchesEmpty thenSeries' elseSeries' && not (areBranchesEmpty thenSeries elseSeries)
     then Left $ cIf ++ cCapability ++ SE.comments thenSeries' ++ cThen ++ cElse ++ SE.comments elseSeries'
-    else return $ RawConditionalImport m cIf condition (thenSeries', cThen) cElse elseSeries'
+    else return $ RawConditionalImport cIf condition (thenSeries', cThen) cElse elseSeries'
 
 areBranchesEmpty :: SE.Series RawImportItem -> SE.Series RawImportItem -> Bool
 areBranchesEmpty thenSeries elseSeries =
@@ -212,7 +211,7 @@ compareImport item1 item2 =
       LT
     (RawStaticFileKey {}, RawImportItem {}) ->
       GT
-    (RawConditionalImport _ _ (_, cap1, _) _ _ _, RawConditionalImport _ _ (_, cap2, _) _ _ _) ->
+    (RawConditionalImport _ (_, cap1, _) _ _ _, RawConditionalImport _ (_, cap2, _) _ _ _) ->
       compare cap1 cap2
     (RawConditionalImport {}, _) ->
       GT
@@ -232,8 +231,8 @@ normalizeImportItem item =
       RawImportItem m (GL.normalizeText m loc, c) entries
     RawStaticFileKey {} ->
       item
-    RawConditionalImport m cIf capability (thenSeries, cThen) cElse elseSeries ->
-      RawConditionalImport m cIf capability (normalizeImportItem <$> thenSeries, cThen) cElse (normalizeImportItem <$> elseSeries)
+    RawConditionalImport cIf capability (thenSeries, cThen) cElse elseSeries ->
+      RawConditionalImport cIf capability (normalizeImportItem <$> thenSeries, cThen) cElse (normalizeImportItem <$> elseSeries)
 
 mergeAdjacentImport :: [(C, RawImportItem)] -> [(C, RawImportItem)]
 mergeAdjacentImport importList = do
@@ -272,8 +271,8 @@ sortImportEntries rawImportItem = do
     RawStaticFileKey m c ks -> do
       let cmp (_, x) (_, y) = compare x y
       RawStaticFileKey m c $ SE.sortSeriesBy cmp ks
-    RawConditionalImport m cIf capability (thenSeries, cThen) cElse elseSeries ->
-      RawConditionalImport m cIf capability (sortImport thenSeries, cThen) cElse (sortImport elseSeries)
+    RawConditionalImport cIf capability (thenSeries, cThen) cElse elseSeries ->
+      RawConditionalImport cIf capability (sortImport thenSeries, cThen) cElse (sortImport elseSeries)
 
 nubImportEntries :: RawImportItem -> RawImportItem
 nubImportEntries rawImportItem = do
@@ -303,7 +302,7 @@ commentedDocFromImportItem rawImportItem = do
         else do
           let ks' = D.text . snd <$> SE.pushComment c ks
           (D.join [D.text "static-file", D.text " ", SE.toDoc ks'], [])
-    RawConditionalImport _ cIf (_, capability, cCapability) (thenSeries, cThen) cElse elseSeries -> do
+    RawConditionalImport cIf (_, capability, cCapability) (thenSeries, cThen) cElse elseSeries -> do
       let thenDoc = SE.toDoc $ SE.assoc $ commentedDocFromImportItem <$> SE.pushComment cCapability thenSeries
       let elseDoc = SE.toDoc $ SE.assoc $ commentedDocFromImportItem <$> SE.pushComment (joinComments cThen cElse) elseSeries
       let doc =

@@ -115,10 +115,10 @@ type RawStmt =
   RawStmtF BN.BaseName
 
 data RawImport
-  = RawImport C Hint (SE.Series RawImportItem) Loc
+  = RawImport C (SE.Series RawImportItem) Loc
 
 data RawRequire
-  = RawRequire C Hint (SE.Series RawRequireItem) Loc
+  = RawRequire C (SE.Series RawRequireItem)
 
 data RawRequireItem
   = RawRequireItem Hint T.Text
@@ -163,7 +163,6 @@ data RawImportItem
   = RawImportItem Hint (T.Text, C) (SE.Series RawImportEntry)
   | RawStaticFileKey Hint C (SE.Series (Hint, T.Text))
   | RawConditionalImport
-      Hint
       C
       (Hint, T.Text, C)
       (SE.Series RawImportItem, C)
@@ -177,7 +176,7 @@ boundNameList item =
       map boundName $ SE.extract entries
     RawStaticFileKey _ _ keys ->
       map snd $ SE.extract keys
-    RawConditionalImport _ _ _ (thenSeries, _) _ _ ->
+    RawConditionalImport _ _ (thenSeries, _) _ _ ->
       concatMap boundNameList $ SE.extract thenSeries
 
 boundName :: RawImportEntry -> T.Text
@@ -223,28 +222,27 @@ data RawExposeItem
 isImportEmpty :: RawImport -> Bool
 isImportEmpty rawImport =
   case rawImport of
-    RawImport [] _ series _
+    RawImport [] series _
       | SE.isEmpty series ->
           True
     _ ->
       False
 
-mergeRequireList :: Hint -> [(RawRequire, C)] -> (RawRequire, C)
-mergeRequireList headHint requireList =
+mergeRequireList :: [(RawRequire, C)] -> (RawRequire, C)
+mergeRequireList requireList =
   case requireList of
-    [] -> do
-      let beginningOfFile = (1, 1)
-      (RawRequire [] headHint (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
-    (RawRequire c1 m requireItems loc, c) : rest -> do
-      let (RawRequire c1' _ requireItems' _, c') = mergeRequireList headHint rest
-      (RawRequire (c1 ++ c1') m (SE.appendLeftBiased requireItems requireItems') loc, c ++ c')
+    [] ->
+      (RawRequire [] (SE.emptySeries (Just SE.Brace) SE.Comma), [])
+    (RawRequire c1 requireItems, c) : rest -> do
+      let (RawRequire c1' requireItems', c') = mergeRequireList rest
+      (RawRequire (c1 ++ c1') (SE.appendLeftBiased requireItems requireItems'), c ++ c')
 
-mergeImportList :: Hint -> [(RawImport, C)] -> (RawImport, C)
-mergeImportList headHint importList =
+mergeImportList :: [(RawImport, C)] -> (RawImport, C)
+mergeImportList importList =
   case importList of
     [] -> do
       let beginningOfFile = (1, 1)
-      (RawImport [] headHint (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
-    (RawImport c1 m importItems loc, c) : rest -> do
-      let (RawImport c1' _ importItems' _, c') = mergeImportList headHint rest
-      (RawImport (c1 ++ c1') m (SE.appendLeftBiased importItems importItems') loc, c ++ c')
+      (RawImport [] (SE.emptySeries (Just SE.Brace) SE.Comma) beginningOfFile, [])
+    (RawImport c1 importItems loc, c) : rest -> do
+      let (RawImport c1' importItems' _, c') = mergeImportList rest
+      (RawImport (c1 ++ c1') (SE.appendLeftBiased importItems importItems') loc, c ++ c')

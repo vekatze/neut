@@ -27,7 +27,7 @@ data SummaryEntry
   = SummaryEntry (Maybe T.Text) T.Text
 
 fromRawImport :: RawImport -> RawImportSummary
-fromRawImport (RawImport _ _ itemSeries loc) =
+fromRawImport (RawImport _ itemSeries loc) =
   (catMaybes $ SE.extract $ fmap fromRawImportItem itemSeries, loc)
 
 fromRawImportItem :: RawImportItem -> Maybe RawImportSummaryItem

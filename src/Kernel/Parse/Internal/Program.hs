@@ -49,9 +49,8 @@ parseHeader = do
 parseSingleRequire :: Parser (RawRequire, C)
 parseSingleRequire = do
   c1 <- keyword "require"
-  m <- getCurrentHint
-  (requireItems, loc, c) <- seriesBrace' parseRequireItem
-  return (RawRequire c1 m requireItems loc, c)
+  (requireItems, _, c) <- seriesBrace' parseRequireItem
+  return (RawRequire c1 requireItems, c)
 
 parseRequireItem :: Parser (RawRequireItem, C)
 parseRequireItem = do
@@ -62,9 +61,8 @@ parseRequireItem = do
 parseSingleImport :: Parser (RawImport, C)
 parseSingleImport = do
   c1 <- keyword "import"
-  m <- getCurrentHint
   (importItems, loc, c) <- seriesBrace' parseImportItem
-  return (RawImport c1 m importItems loc, c)
+  return (RawImport c1 importItems loc, c)
 
 parseImportItem :: Parser (RawImportItem, C)
 parseImportItem = do
@@ -91,7 +89,7 @@ parseConditionalImport = do
   cElse <- keyword "else"
   (elseSeries, _, c) <- seriesBrace' parseImportItem
   let condition = (mCapability, capability, cCapability)
-  return (RawConditionalImport mCapability cIf condition (thenSeries, cThen) cElse elseSeries, c)
+  return (RawConditionalImport cIf condition (thenSeries, cThen) cElse elseSeries, c)
 
 parseStmt :: Bool -> Handle -> Parser (RawStmt, C)
 parseStmt isInNamespace h = do
