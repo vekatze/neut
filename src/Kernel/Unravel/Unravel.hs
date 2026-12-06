@@ -28,7 +28,6 @@ import Data.Sequence as Seq (Seq, empty, (><), (|>))
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Time
-import Gensym.CreateHandle qualified as Gensym
 import Kernel.Common.Artifact qualified as A
 import Kernel.Common.Capability qualified as Capability
 import Kernel.Common.CreateGlobalHandle qualified as Global
@@ -610,8 +609,7 @@ parseSourceHeader h localHandle currentSource = do
   requiredList <- mapM interpretRequireItem $ concatMap (SE.extract . requireItemsOf . fst) requireList
   liftIO $ insertAtomically (sourceRequireMapRef h) filePath requiredList
   let m = newSourceHint filePath
-  gensymHandle <- liftIO Gensym.createHandle
-  let importHandle = Import.new gensymHandle (globalHandle h) localHandle
+  let importHandle = Import.new (globalHandle h) localHandle
   Import.interpretImport importHandle m currentSource importList
 
 requireItemsOf :: RawRequire -> SE.Series RawRequireItem

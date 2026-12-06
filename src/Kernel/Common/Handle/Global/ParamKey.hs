@@ -22,7 +22,6 @@ import Data.IORef
 import Data.Text qualified as T
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
-import Kernel.Common.Module
 import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.IsConstLike
@@ -40,8 +39,7 @@ type DefaultKey =
   Key
 
 data Handle = Handle
-  { _mainModule :: MainModule,
-    _modulePathHandle :: ModulePath.Handle,
+  { _modulePathHandle :: ModulePath.Handle,
     _paramKeyMapRef :: IORef ParamKeyMap
   }
 
@@ -93,8 +91,8 @@ showKeyList :: [Key] -> T.Text
 showKeyList ks =
   T.intercalate "\n" $ map ("- " <>) ks
 
-new :: MainModule -> ModulePath.Handle -> IO Handle
-new _mainModule _modulePathHandle = do
+new :: ModulePath.Handle -> IO Handle
+new _modulePathHandle = do
   _paramKeyMapRef <- newIORef Map.empty
   return $ Handle {..}
 

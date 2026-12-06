@@ -25,10 +25,8 @@ import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.Text qualified as T
 import Kernel.Common.CreateGlobalHandle qualified as Global
-import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
-import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.Unused qualified as Unused
@@ -64,9 +62,7 @@ import SyntaxTree.Series qualified as SE
 import Prelude hiding (lookup)
 
 data Handle = Handle
-  { envHandle :: Env.Handle,
-    modulePathMap :: ModulePath.ModulePathMap,
-    platformHandle :: Platform.Handle,
+  { modulePathMap :: ModulePath.ModulePathMap,
     tagHandle :: Tag.Handle,
     unusedHandle :: Unused.Handle,
     topLevelReferenceLog :: UnusedTopLevelName.ReferenceLog,

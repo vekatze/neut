@@ -8,7 +8,6 @@ where
 import Data.HashMap.Strict qualified as Map
 import Data.IntMap qualified as IntMap
 import Data.Set qualified as S
-import Gensym.Handle qualified as Gensym
 import Language.Common.CellLayout qualified as CL
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
@@ -21,14 +20,13 @@ import Language.Comp.Subst qualified as Subst
 
 data Handle = Handle
   { substHandle :: Subst.Handle,
-    gensymHandle :: Gensym.Handle,
     defMap :: C.DefMap,
     subst :: C.SubstValue,
     unfolding :: S.Set DD.DefiniteDescription
   }
 
-new :: Subst.Handle -> Gensym.Handle -> C.DefMap -> Handle
-new substHandle gensymHandle defMap = do
+new :: Subst.Handle -> C.DefMap -> Handle
+new substHandle defMap = do
   let subst = IntMap.empty
   let unfolding = S.empty
   Handle {..}

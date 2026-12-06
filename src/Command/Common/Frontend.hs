@@ -65,7 +65,7 @@ interpret h target contentSeq = do
     liftIO $
       Logger.report (Global.loggerHandle h) $
         "Interpreting: " <> T.pack (toFilePath $ Source.sourceFilePath source)
-    interpretHandle <- liftIO $ Interpret.new gensymHandle h localHandle (Source.sourceModule source)
+    interpretHandle <- liftIO $ Interpret.new gensymHandle h localHandle
     item <- Interpret.interpret interpretHandle target source cacheOrProg
     return (gensymHandle, localHandle, (source, item))
 

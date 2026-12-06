@@ -23,7 +23,6 @@ import Data.Set qualified as S
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.HashMapRef (insertEntries)
-import Kernel.Common.Module qualified as Module
 import Kernel.Common.TopLevelReferences
 import Language.Common.Availability qualified as AV
 import Language.Common.DefiniteDescription qualified as DD
@@ -34,16 +33,15 @@ import Logger.Log qualified as L
 import Logger.LogLevel qualified as L
 
 data Handle = Handle
-  { mainModule :: Module.MainModule,
-    unusedTopLevelNameMapRef :: IORef (Map.HashMap DD.DefiniteDescription Hint),
+  { unusedTopLevelNameMapRef :: IORef (Map.HashMap DD.DefiniteDescription Hint),
     constructorOwnerMapRef :: IORef (Map.HashMap DD.DefiniteDescription DD.DefiniteDescription),
     referencesRef :: IORef TopLevelReferences
   }
 
 newtype ReferenceLog = ReferenceLog (IORef TopLevelReferences)
 
-new :: Module.MainModule -> IO Handle
-new mainModule = do
+new :: IO Handle
+new = do
   unusedTopLevelNameMapRef <- newIORef Map.empty
   constructorOwnerMapRef <- newIORef Map.empty
   referencesRef <- newIORef mempty

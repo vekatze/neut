@@ -17,12 +17,10 @@ import Data.IORef (IORef, atomicModifyIORef', readIORef)
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
-import Gensym.Handle qualified as Gensym
 import Kernel.Common.Capability qualified as Capability
 import Kernel.Common.Const
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
-import Kernel.Common.Handle.Global.GlobalNameMap qualified as GlobalNameMap
 import Kernel.Common.Handle.Global.Module qualified as Module
 import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Handle.Global.UnusedTopLevelName qualified as UnusedTopLevelName
@@ -73,12 +71,9 @@ data Handle = Handle
     shiftToLatestHandle :: STL.Handle,
     locatorHandle :: Locator.Handle,
     aliasHandle :: Alias.Handle,
-    gensymHandle :: Gensym.Handle,
     rawImportSummaryHandle :: RawImportSummary.Handle,
     moduleHandle :: Module.Handle,
-    globalNameMapHandle :: GlobalNameMap.Handle,
     tagHandle :: Tag.Handle,
-    platformHandle :: Platform.Handle,
     topLevelReferenceLog :: UnusedTopLevelName.ReferenceLog,
     targetCapabilities :: S.Set Capability.Capability,
     branchAgreementHandle :: BranchAgreement.Handle,
@@ -86,11 +81,10 @@ data Handle = Handle
   }
 
 new ::
-  Gensym.Handle ->
   Global.Handle ->
   Local.Handle ->
   Handle
-new gensymHandle globalHandle@(Global.Handle {..}) (Local.Handle {..}) = do
+new globalHandle@(Global.Handle {..}) (Local.Handle {..}) = do
   let getEnabledPresetHandle = GetEnabledPreset.new globalHandle
   let shiftToLatestHandle = STL.new antecedentHandle
   let targetCapabilities = Capability.providedBy (Platform.getTargetPlatform platformHandle)

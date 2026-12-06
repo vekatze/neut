@@ -106,8 +106,6 @@ data Handle = Handle
     sigmaHandle :: Sigma.Handle,
     dataHandle :: Data.Handle,
     optDataHandle :: OptimizableData.Handle,
-    resourceHandle :: Resource.Handle,
-    reduceHandle :: Reduce.Handle,
     substHandle :: Subst.Handle,
     typeHandle :: Type.Handle,
     typeDefHandle :: TypeDef.Handle,
@@ -142,7 +140,6 @@ new gensymHandle (Global.Handle {..}) traceConfig = do
   let dataSize = Platform.getDataSize platformHandle
   let substHandle = Subst.new gensymHandle
   let compSubstHandle = CompSubst.new gensymHandle
-  let reduceHandle = Reduce.new compSubstHandle gensymHandle mempty
   let utilityHandle = Utility.new gensymHandle compSubstHandle auxEnvHandle
   let linearizeHandle = Linearize.new gensymHandle utilityHandle
   let sigmaHandle = Sigma.new gensymHandle linearizeHandle utilityHandle dataSize
@@ -157,7 +154,6 @@ newReduceOnlyHandle h = do
   let utilityHandle' = Utility.new gensymHandle' compSubstHandle auxEnvHandle'
   let linearizeHandle' = Linearize.new gensymHandle' utilityHandle'
   let sigmaHandle' = Sigma.new gensymHandle' linearizeHandle' utilityHandle' (dataSize h)
-  let reduceHandle' = Reduce.new compSubstHandle gensymHandle' mempty
   return $
     Handle
       { gensymHandle = gensymHandle',
@@ -168,8 +164,6 @@ newReduceOnlyHandle h = do
         sigmaHandle = sigmaHandle',
         dataHandle = dataHandle h,
         optDataHandle = optDataHandle h,
-        resourceHandle = resourceHandle h,
-        reduceHandle = reduceHandle',
         substHandle = substHandle h,
         typeHandle = typeHandle h,
         typeDefHandle = typeDefHandle h,
@@ -183,7 +177,7 @@ newReduceOnlyHandle h = do
 newAuxReduceHandle :: Gensym.Handle -> C.DefMap -> IO Reduce.Handle
 newAuxReduceHandle gensymHandle defMap = do
   let compSubstHandle = CompSubst.new gensymHandle
-  return $ Reduce.new compSubstHandle gensymHandle defMap
+  return $ Reduce.new compSubstHandle defMap
 
 clarify :: Handle -> [Stmt] -> App ([C.CompStmt], [C.CompStmt], C.DefMap)
 clarify h stmtList = do
@@ -353,16 +347,15 @@ clarifyAliasTypeDef h name typeDefInfo = do
   return $ C.Def name O.Transparent (map fst params'') body'
 
 data MainHandle = MainHandle
-  { mainAuxEnvHandle :: AuxEnv.Handle,
-    mainSigmaHandle :: Sigma.Handle,
+  { mainSigmaHandle :: Sigma.Handle,
     mainGensymHandle :: Gensym.Handle
   }
 
 newMain :: Gensym.Handle -> DS.DataSize -> IO MainHandle
 newMain gensymHandle dataSize = do
-  mainAuxEnvHandle <- AuxEnv.new
+  auxEnvHandle <- AuxEnv.new
   let compSubstHandle = CompSubst.new gensymHandle
-  let utilityHandle = Utility.new gensymHandle compSubstHandle mainAuxEnvHandle
+  let utilityHandle = Utility.new gensymHandle compSubstHandle auxEnvHandle
   let linearizeHandle = Linearize.new gensymHandle utilityHandle
   let mainSigmaHandle = Sigma.new gensymHandle linearizeHandle utilityHandle dataSize
   let mainGensymHandle = gensymHandle
@@ -373,7 +366,7 @@ clarifyEntryPoint h = do
   baseAuxEnv <- makeBaseAuxEnv (mainSigmaHandle h)
   let defMap = C.toDefMap baseAuxEnv
   let compSubstHandle = CompSubst.new (mainGensymHandle h)
-  let reduceHandle = Reduce.new compSubstHandle (mainGensymHandle h) defMap
+  let reduceHandle = Reduce.new compSubstHandle defMap
   stmtList <- forM baseAuxEnv $ \stmt -> do
     case stmt of
       C.Def x opacity params e -> do

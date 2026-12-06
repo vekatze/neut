@@ -22,7 +22,6 @@ import Kernel.Common.CreateLocalHandle qualified as Local
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Module (extractModule)
-import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Load.Load qualified as Load
 import Kernel.Parse.Internal.Program qualified as Parse
@@ -74,8 +73,7 @@ _formatSource h shouldMinimizeImports filePath fileContent = do
         Nothing ->
           raiseError' "Nothing to format"
         Just (_, (rootGensymHandle, rootLocalHandle, (rootSource, rootCacheOrProg))) -> do
-          let rootModule = Source.sourceModule rootSource
-          interpretHandle <- liftIO $ Interpret.new rootGensymHandle (globalHandle h) rootLocalHandle rootModule
+          interpretHandle <- liftIO $ Interpret.new rootGensymHandle (globalHandle h) rootLocalHandle
           _ <- Interpret.interpret interpretHandle WholeModule rootSource rootCacheOrProg
           let unusedHandle = Local.unusedHandle rootLocalHandle
           (unusedGlobalLocators, unusedImportAliases) <- liftIO $ Unused.getUnusedImports unusedHandle

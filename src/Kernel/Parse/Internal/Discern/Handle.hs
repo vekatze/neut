@@ -20,7 +20,6 @@ import Data.IntMap.Strict qualified as IntMap
 import Gensym.Handle qualified as Gensym
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.CreateLocalHandle qualified as Local
-import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
@@ -32,7 +31,6 @@ import Kernel.Common.Handle.Local.SymLoc qualified as SymLoc
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
 import Kernel.Common.Handle.Local.Unused qualified as Unused
-import Kernel.Common.Module qualified as Module
 import Kernel.Common.VarDefKind
 import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.Layer
@@ -57,10 +55,8 @@ data Handle = Handle
     preDeclHandle :: PreDecl.Handle,
     optDataHandle :: OptimizableData.Handle,
     unusedHandle :: Unused.Handle,
-    envHandle :: Env.Handle,
     modulePathMap :: ModulePath.ModulePathMap,
     platformHandle :: Platform.Handle,
-    currentModule :: Module.Module,
     nsPath :: [BN.BaseName],
     nameEnv :: NameEnv,
     typeNameEnv :: NameEnv,
@@ -77,9 +73,8 @@ new ::
   Local.Handle ->
   NameMap.Handle ->
   ModulePath.ModulePathMap ->
-  Module.Module ->
   Handle
-new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePathMap currentModule = do
+new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePathMap = do
   let nsPath = []
   let nameEnv = emptyNameEnv
   let typeNameEnv = emptyNameEnv

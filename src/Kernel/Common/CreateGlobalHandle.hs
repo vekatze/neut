@@ -126,14 +126,14 @@ newHandle consoleHandle loggerHandle envHandle platformHandle zenConfig localArc
   moduleHandle <- Module.new mainModule reuseHandle
   antecedentHandle <- Antecedent.new
   modulePathHandle <- ModulePath.new moduleHandle antecedentHandle mainModule
-  paramKeyHandle <- ParamKey.new mainModule modulePathHandle
+  paramKeyHandle <- ParamKey.new modulePathHandle
   weakTypeDefHandle <- WeakTypeDef.new
   defHandle <- Definition.new
   tropeHandle <- Trope.new
   typeDefHandle <- TypeDef.new
   importedTypeDefCacheHandle <- ImportedTypeDefCache.new
   globalNameMapHandle <- GlobalNameMap.new
-  unusedTopLevelNameHandle <- UnusedTopLevelName.new mainModule
+  unusedTopLevelNameHandle <- UnusedTopLevelName.new
   termTraceHandle <- TermTrace.new
   publicModuleReachabilityRef <- newIORef Map.empty
   presetCacheRef <- newIORef Map.empty

@@ -23,7 +23,6 @@ data Handle = Handle
   { fetchHandle :: Fetch.Handle,
     envHandle :: Env.Handle,
     cleanHandle :: Clean.Handle,
-    checkHandle :: Check.Handle,
     processContext :: ProcessContext
   }
 
@@ -33,7 +32,6 @@ new ::
 new globalHandle = do
   let envHandle = Global.envHandle globalHandle
   let fetchHandle = Fetch.new globalHandle
-  let checkHandle = Check.new globalHandle
   cleanHandle <- Clean.new globalHandle
   let processContext = Global.getProcessContext globalHandle
   return $ Handle {..}

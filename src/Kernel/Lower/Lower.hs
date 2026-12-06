@@ -27,7 +27,7 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
 import Gensym.Handle qualified as Gensym
-import Kernel.Common.Allocator (Allocator, AllocatorSpec (..), allocatorForeignList, allocatorSpec)
+import Kernel.Common.Allocator (AllocatorSpec (..), allocatorForeignList, allocatorSpec)
 import Kernel.Common.Const
 import Kernel.Common.CreateGlobalHandle qualified as Global
 import Kernel.Common.Handle.Global.Env qualified as Env
@@ -75,8 +75,7 @@ import Logger.Debug qualified as Logger
 import Logger.Handle qualified as Logger
 
 data Handle = Handle
-  { allocator :: Allocator,
-    modulePathHandle :: ModulePath.Handle,
+  { modulePathHandle :: ModulePath.Handle,
     dataSize :: DS.DataSize,
     gensymHandle :: Gensym.Handle,
     envHandle :: Env.Handle,
@@ -113,7 +112,7 @@ new gensymHandle (Global.Handle {..}) traceConfig target defMap = do
   allocator <- Env.getAllocatorByTarget target
   let dataSize = Platform.getDataSize platformHandle
   let substHandle = Subst.new gensymHandle
-  let reduceHandle = Reduce.new substHandle gensymHandle defMap
+  let reduceHandle = Reduce.new substHandle defMap
   declEnv <- liftIO $ newIORef $ makeBaseDeclEnv dataSize (allocatorSpec allocator)
   globalEnv <- liftIO $ newIORef Map.empty
   staticTextList <- liftIO $ newIORef []

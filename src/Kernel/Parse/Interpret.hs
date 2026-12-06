@@ -26,7 +26,6 @@ import Kernel.Common.Handle.Local.TopCandidate qualified as TopCandidate
 import Kernel.Common.Handle.Local.Unused qualified as Unused
 import Kernel.Common.Import
 import Kernel.Common.ManageCache qualified as Cache
-import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Kernel.Common.Target
 import Kernel.Common.TopLevelReferences (TopLevelReferences)
@@ -65,12 +64,11 @@ new ::
   Gensym.Handle ->
   Global.Handle ->
   Local.Handle ->
-  Module.Module ->
   IO Handle
-new gensymHandle globalHandle localHandle currentModule = do
+new gensymHandle globalHandle localHandle = do
   let unusedHandle = Local.unusedHandle localHandle
   let pathHandle = Global.pathHandle globalHandle
-  let importHandle = Import.new gensymHandle globalHandle localHandle
+  let importHandle = Import.new globalHandle localHandle
   let globalNameMapHandle = Global.globalNameMapHandle globalHandle
   let aliasHandle = Local.aliasHandle localHandle
   let locatorHandle = Local.locatorHandle localHandle
@@ -82,7 +80,7 @@ new gensymHandle globalHandle localHandle currentModule = do
   let topCandidateHandle = Local.topCandidateHandle localHandle
   let rawImportSummaryHandle = Local.rawImportSummaryHandle localHandle
   modulePathMap <- liftIO $ ModulePath.get $ Global.modulePathHandle globalHandle
-  let discernHandle = Discern.new gensymHandle globalHandle localHandle nameMapHandle modulePathMap currentModule
+  let discernHandle = Discern.new gensymHandle globalHandle localHandle nameMapHandle modulePathMap
   return $ Handle {..}
 
 interpret ::
