@@ -187,16 +187,17 @@ requireBranchAgreement h = do
     thenType <- liftIO $ Type.lookup (typeHandle h) $ BranchAgreement.thenName obligation
     elseType <- liftIO $ Type.lookup (typeHandle h) $ BranchAgreement.elseName obligation
     case (thenType, elseType) of
-      (Just t1, Just t2) ->
-        liftIO $ Constraint.insert (constraintHandle h) t1 t2
+      (Just (_ :< t1), Just (_ :< t2)) -> do
+        let m = BranchAgreement.elseHint obligation
+        liftIO $ Constraint.insert (constraintHandle h) (m :< t1) (m :< t2)
       (Nothing, _) ->
-        raiseTypelessBranch h obligation $ BranchAgreement.thenName obligation
+        raiseTypelessBranch h (BranchAgreement.thenHint obligation) $ BranchAgreement.thenName obligation
       (_, Nothing) ->
-        raiseTypelessBranch h obligation $ BranchAgreement.elseName obligation
+        raiseTypelessBranch h (BranchAgreement.elseHint obligation) $ BranchAgreement.elseName obligation
 
-raiseTypelessBranch :: Handle -> BranchAgreement.Obligation -> DD.DefiniteDescription -> App ()
-raiseTypelessBranch h obligation dd = do
-  raiseError (BranchAgreement.obligationHint obligation) $
+raiseTypelessBranch :: Handle -> Hint -> DD.DefiniteDescription -> App ()
+raiseTypelessBranch h m dd = do
+  raiseError m $
     "A name without a type cannot be supplied by a conditional import: `"
       <> ModulePath.renderDD (modulePathMap h) dd
       <> "`"

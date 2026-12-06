@@ -12,8 +12,9 @@ import Language.Common.DefiniteDescription qualified as DD
 import Logger.Hint
 
 data Obligation = Obligation
-  { obligationHint :: Hint,
+  { thenHint :: Hint,
     thenName :: DD.DefiniteDescription,
+    elseHint :: Hint,
     elseName :: DD.DefiniteDescription
   }
 

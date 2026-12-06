@@ -187,31 +187,32 @@ interpretRawImportItem h presetLocators redundantAliases currentSource liveness 
       interpretImportItemStaticFile h (Source.sourceModule currentSource) $ SE.extract keys
     RawConditionalImport _ _ (mCapability, capabilityText, _) (thenSeries, _) _ elseSeries -> do
       capability <- interpretCapability mCapability capabilityText
-      recordBranchAgreement h mCapability (SE.extract thenSeries) (SE.extract elseSeries)
+      recordBranchAgreement h (SE.extract thenSeries) (SE.extract elseSeries)
       let thenLiveness = I.whereProvided capability liveness
       let elseLiveness = I.whereNotProvided capability liveness
       thenItems <- concat <$> mapM (interpretRawImportItem h presetLocators redundantAliases currentSource thenLiveness) (SE.extract thenSeries)
       elseItems <- concat <$> mapM (interpretRawImportItem h presetLocators redundantAliases currentSource elseLiveness) (SE.extract elseSeries)
       return $ thenItems ++ elseItems
 
-recordBranchAgreement :: Handle -> Hint -> [RawImportItem] -> [RawImportItem] -> App ()
-recordBranchAgreement h m thenList elseList = do
+recordBranchAgreement :: Handle -> [RawImportItem] -> [RawImportItem] -> App ()
+recordBranchAgreement h thenList elseList = do
   thenMap <- branchNameMap h thenList
   elseMap <- branchNameMap h elseList
-  forM_ (Map.toList thenMap) $ \(name, thenDD) ->
+  forM_ (Map.toList thenMap) $ \(name, (thenHint, thenDD)) ->
     case Map.lookup name elseMap of
       Nothing ->
         return ()
-      Just elseDD ->
+      Just (elseHint, elseDD) ->
         liftIO $
           BranchAgreement.insert (branchAgreementHandle h) $
             BranchAgreement.Obligation
-              { BranchAgreement.obligationHint = m,
+              { BranchAgreement.thenHint = thenHint,
                 BranchAgreement.thenName = thenDD,
+                BranchAgreement.elseHint = elseHint,
                 BranchAgreement.elseName = elseDD
               }
 
-branchNameMap :: Handle -> [RawImportItem] -> App (Map.HashMap T.Text DD.DefiniteDescription)
+branchNameMap :: Handle -> [RawImportItem] -> App (Map.HashMap T.Text (Hint, DD.DefiniteDescription))
 branchNameMap h itemList = do
   fmap (Map.fromList . concat) $ forM itemList $ \item ->
     case item of
@@ -219,9 +220,9 @@ branchNameMap h itemList = do
         sgl <- resolveLocator h mItem locatorText
         return $ flip mapMaybe (SE.extract entrySeries) $ \entry ->
           case entry of
-            RawImportName _ bp asClauseOrNone -> do
+            RawImportName mEntry bp asClauseOrNone -> do
               let name = maybe (BP.reify bp) (\(RawAsClause _ _ _ alias) -> BN.reify alias) asClauseOrNone
-              Just (name, DD.new sgl bp)
+              Just (name, (mEntry, DD.new sgl bp))
             RawImportWildcard {} ->
               Nothing
       RawStaticFileKey {} ->
