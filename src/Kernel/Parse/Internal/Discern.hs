@@ -175,7 +175,7 @@ discernStmt h stmt = do
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
       return [WeakStmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
-    PostRawStmtDefineResource m isActual dd discarder copier resourceSize -> do
+    PostRawStmtDefineResource m attrs dd discarder copier resourceSize -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
@@ -187,7 +187,7 @@ discernStmt h stmt = do
       liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
-      return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
+      return [WeakStmtDefineResource m attrs dd resourceID unitType discarder' copier' resourceSize']
     PostRawStmtTrope m dd tropeEntryList -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)

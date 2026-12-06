@@ -11,7 +11,9 @@ import CodeParser.Parser
 import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.Trans
+import Data.Bifunctor (first)
 import Data.Either (lefts, rights)
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
 import Language.Common.BaseName qualified as BN
@@ -23,6 +25,7 @@ import Language.Common.NominalTag qualified as NT
 import Language.Common.RuleKind
 import Language.Common.RuleKind qualified as RK
 import Language.Common.StmtKind qualified as SK
+import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.Name
 import Language.RawTerm.RawBinder
@@ -310,20 +313,24 @@ parseNominal h = do
 parseNominalEntry :: Handle -> Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
 parseNominalEntry h =
   choice
-    [ parseNominalItem Define (parseNominalGeist ArrowObject h baseName),
-      parseNominalItem Template (parseNominalGeist ArrowObject h baseName),
-      parseNominalItem DefineMeta (parseNominalGeist ArrowMeta h baseName),
-      parseNominalItem Data (parseNominalData h),
-      parseNominalItem ResourceActual (parseResourceGeist baseName),
-      parseNominalItem Resource (parseResourceGeist baseName)
+    [ parseNominalItem (parseNominalTag Define) (parseNominalGeist ArrowObject h baseName),
+      parseNominalItem (parseNominalTag Template) (parseNominalGeist ArrowObject h baseName),
+      parseNominalItem (parseNominalTag DefineMeta) (parseNominalGeist ArrowMeta h baseName),
+      parseNominalItem (parseNominalTag Data) (parseNominalData h),
+      parseNominalItem (first Resource <$> parseResourceHead) (parseResourceGeist baseName)
     ]
 
+parseNominalTag :: NominalTag -> Parser (NominalTag, C)
+parseNominalTag tag = do
+  c <- keyword $ NT.toText tag
+  return (tag, c)
+
 parseNominalItem ::
-  NominalTag ->
+  Parser (NominalTag, C) ->
   Parser (RT.RawNominalGeist BN.BaseName, C) ->
   Parser ((NominalTag, RT.RawNominalGeist BN.BaseName, Loc), C)
-parseNominalItem tag geistParser = do
-  cTag <- keyword $ NT.toText tag
+parseNominalItem tagParser geistParser = do
+  (tag, cTag) <- tagParser
   (geist, cGeist) <- geistParser
   loc <- getCurrentLoc
   return ((tag, RT.pushCommentToGeist cTag geist, loc), cGeist)
@@ -379,21 +386,23 @@ parseConsParams h = do
 
 parseResource :: Handle -> Parser (RawStmt, C)
 parseResource h = do
-  (isActual, c1) <-
-    choice
-      [ (True,) <$> keyword "resource-actual",
-        (False,) <$> keyword "resource"
-      ]
+  (attrs, c1) <- parseResourceHead
   m <- getCurrentHint
   (name, c2) <- baseName
   (handlers, c) <- seriesBrace $ rawExpr h
   case SE.elems handlers of
     [discarder, copier, resourceSize] -> do
-      return (RawStmtDefineResource c1 m isActual (name, c2) discarder copier resourceSize (SE.trailingComment handlers), c)
+      return (RawStmtDefineResource c1 m attrs (name, c2) discarder copier resourceSize (SE.trailingComment handlers), c)
     _ ->
       lift $
         raiseError m $
           "`resource` must have 3 elements, but found: " <> T.pack (show $ length $ SE.elems handlers)
+
+parseResourceHead :: Parser (S.Set VK.TypeAttr, C)
+parseResourceHead = do
+  c1 <- keyword "resource"
+  (attrs, c2) <- declaredAttrs
+  return (attrs, c1 ++ c2)
 
 parseRule :: Handle -> RuleKind -> Parser (RawStmt, C)
 parseRule h kind = do

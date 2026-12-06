@@ -48,12 +48,12 @@ weakenStmt stmt = do
       let codType' = weakenType codType
       let body' = weakenType body
       WeakStmtDefineType isConstLike stmtKind' m name impParams' expParams' defaultParams' codType' body'
-    StmtDefineResource (SavedHint m) isActual name resourceID unitType discarder copier resourceSize -> do
+    StmtDefineResource (SavedHint m) attrs name resourceID unitType discarder copier resourceSize -> do
       let discarder' = weaken discarder
       let copier' = weaken copier
       let resourceSize' = weaken resourceSize
       let unitType' = weakenType unitType
-      WeakStmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
+      WeakStmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize'
     StmtTrope (SavedHint m) name tropeEntryList -> do
       WeakStmtTrope m name $ map weakenTropeEntry tropeEntryList
     StmtRule kind (SavedHint m) name -> do

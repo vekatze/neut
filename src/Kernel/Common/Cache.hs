@@ -112,12 +112,12 @@ compressStmt stmt = do
       let codType' = TM.compressType codType
       let body' = TM.compressType body
       return (Stmt.StmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body', IntSet.empty)
-    Stmt.StmtDefineResource m isActual name resourceID unitType discarder copier resourceSize -> do
+    Stmt.StmtDefineResource m attrs name resourceID unitType discarder copier resourceSize -> do
       let unitType' = TM.compressType unitType
       discarder' <- TM.compressCollect discarder
       copier' <- TM.compressCollect copier
       resourceSize' <- TM.compressCollect resourceSize
-      return (Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize', IntSet.empty)
+      return (Stmt.StmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize', IntSet.empty)
     Stmt.StmtTrope m name tropeEntryList -> do
       tropeEntryList' <- mapM compressTropeEntry tropeEntryList
       return (Stmt.StmtTrope m name tropeEntryList', IntSet.empty)
@@ -156,12 +156,12 @@ extendStmt remapping stmt =
       let codType' = TM.extendType codType
       let body' = TM.extendType body
       Stmt.StmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body'
-    Stmt.StmtDefineResource m isActual name resourceID unitType discarder copier resourceSize -> do
+    Stmt.StmtDefineResource m attrs name resourceID unitType discarder copier resourceSize -> do
       let unitType' = TM.extendType unitType
       let discarder' = TM.extend remapping discarder
       let copier' = TM.extend remapping copier
       let resourceSize' = TM.extend remapping resourceSize
-      Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
+      Stmt.StmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize'
     Stmt.StmtTrope m name tropeEntryList -> do
       Stmt.StmtTrope m name $ map (extendTropeEntry remapping) tropeEntryList
     Stmt.StmtRule kind m name -> do

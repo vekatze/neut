@@ -13,6 +13,7 @@ module Kernel.Parse.Internal.RawTerm
     parseAliasDef,
     parseNominalGeist,
     parseResourceGeist,
+    declaredAttrs,
     parseConstantDef,
     binderOrType,
     parseImplicitParams,
@@ -882,28 +883,25 @@ parseImplicitParam h = do
     ]
 
 typeAttrMarks :: Parser ([VK.TypeAttr], C)
-typeAttrMarks = do
-  results <- many typeAttrMark
-  let (attrs, cs) = unzip results
-  return (attrs, concat cs)
+typeAttrMarks =
+  attrMarks VK.reifyAttr [minBound .. maxBound]
 
-typeAttrMark :: Parser (VK.TypeAttr, C)
-typeAttrMark =
-  choice $ flip map [minBound .. maxBound] $ \attr -> do
-    c <- keyword (VK.reifyAttr attr)
-    return (attr, c)
+declaredAttrs :: Parser (S.Set VK.TypeAttr, C)
+declaredAttrs = do
+  (attrs, c) <- attrMarks VK.reifyAttr VK.declarableAttrs
+  return (S.fromList attrs, c)
 
 unsafeTypeAttrMarks :: Parser ([VK.TypeAttr], C)
-unsafeTypeAttrMarks = do
-  results <- many unsafeTypeAttrMark
+unsafeTypeAttrMarks =
+  attrMarks VK.reifyUnsafeAttr [minBound .. maxBound]
+
+attrMarks :: (VK.TypeAttr -> T.Text) -> [VK.TypeAttr] -> Parser ([VK.TypeAttr], C)
+attrMarks reify candidates = do
+  results <- many $ choice $ flip map candidates $ \attr -> do
+    c <- keyword (reify attr)
+    return (attr, c)
   let (attrs, cs) = unzip results
   return (attrs, concat cs)
-
-unsafeTypeAttrMark :: Parser (VK.TypeAttr, C)
-unsafeTypeAttrMark =
-  choice $ flip map [minBound .. maxBound] $ \attr -> do
-    c <- keyword (VK.reifyUnsafeAttr attr)
-    return (attr, c)
 
 ensureDistinctBinderNames :: [RawBinder a] -> App ()
 ensureDistinctBinderNames binders =

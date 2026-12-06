@@ -13,7 +13,9 @@ module Language.Common.VarKind
     attrList,
     attrClosure,
     reifyAttr,
+    reifyAttrs,
     reifyUnsafeAttr,
+    declarableAttrs,
   )
 where
 
@@ -90,6 +92,14 @@ reifyAttr attr =
       "sized"
     Actual ->
       "actual"
+
+reifyAttrs :: S.Set TypeAttr -> [T.Text]
+reifyAttrs attrs =
+  map reifyAttr $ S.toAscList attrs
+
+declarableAttrs :: [TypeAttr]
+declarableAttrs =
+  [Actual]
 
 reifyUnsafeAttr :: TypeAttr -> T.Text
 reifyUnsafeAttr attr =

@@ -28,16 +28,17 @@ module Language.RawTerm.RawStmt
   )
 where
 
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Language.Common.BaseName qualified as BN
 import Language.Common.BodyPath qualified as BP
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.ForeignCodType qualified as F
-import Language.Common.IsActual (IsActual)
 import Language.Common.NominalTag
 import Language.Common.RuleKind
 import Language.Common.StmtKind qualified as SK
+import Language.Common.VarKind qualified as VK
 import Language.RawTerm.Name qualified as N
 import Language.RawTerm.RawBinder
 import Language.RawTerm.RawTerm qualified as RT
@@ -89,7 +90,7 @@ data RawStmtF name
   | RawStmtDefineResource
       C
       Hint
-      IsActual
+      (S.Set VK.TypeAttr)
       (name, C)
       (C, RT.RawTerm) -- discarder
       (C, RT.RawTerm) -- copier
@@ -135,7 +136,7 @@ data PostRawStmt
       (RT.RawTypeDef DD.DefiniteDescription)
   | PostRawStmtDefineResource
       Hint
-      IsActual
+      (S.Set VK.TypeAttr)
       DD.DefiniteDescription
       RT.RawTerm -- discarder
       RT.RawTerm -- copier

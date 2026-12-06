@@ -355,7 +355,7 @@ docFromStmt stmt =
             D.text " ",
             SE.toDoc $ fmap docFromConsInfo consInfo
           ]
-    RawStmtDefineResource c1 _ isActual (name, c2) discarder copier resourceSize trailingComment -> do
+    RawStmtDefineResource c1 _ attrs (name, c2) discarder copier resourceSize trailingComment -> do
       let series =
             SE.Series
               { elems = [discarder, copier, resourceSize],
@@ -367,7 +367,7 @@ docFromStmt stmt =
               }
       attachStmtComment (c1 ++ c2) $
         PI.arrange
-          [ PI.horizontal $ D.text $ if isActual then "resource-actual" else "resource",
+          [ PI.horizontal $ D.text $ NT.toText (NT.Resource attrs),
             PI.horizontal $ D.text $ BN.reify name,
             PI.inject $ SE.toDoc $ fmap RT.toDoc series
           ]

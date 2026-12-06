@@ -387,7 +387,7 @@ elaborateStmt' h stmt = do
             StmtDefineType isConstLike stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' body''
       register h $ makeRegistration Nothing result
       return ([result], [])
-    WeakStmtDefineResource m isActual dd resourceID unitType discarder copier resourceSize -> do
+    WeakStmtDefineResource m attrs dd resourceID unitType discarder copier resourceSize -> do
       discarder' <- elaborate' h discarder
       copier' <- elaborate' h copier
       resourceSize' <- elaborate' h resourceSize
@@ -403,7 +403,7 @@ elaborateStmt' h stmt = do
         Nothing ->
           raiseError mSize "Could not reduce the size of this resource into an integer"
       unitType'' <- inlineType h m unitType'
-      let result = StmtDefineResource (SavedHint m) isActual dd resourceID unitType'' discarder'' copier'' resourceSize''
+      let result = StmtDefineResource (SavedHint m) attrs dd resourceID unitType'' discarder'' copier'' resourceSize''
       register h $ makeRegistration Nothing result
       return ([result], remarks)
     WeakStmtTrope m name tropeEntryList -> do
@@ -609,10 +609,10 @@ checkActualityType h dataNameSet m t = do
     _ :< TM.Void ->
       return $ Right ()
     _ :< TM.Resource dd _ -> do
-      isActual <- liftIO $ Resource.isActual (Global.resourceHandle (globalHandle h)) dd
+      isActual <- liftIO $ Resource.hasAttr (Global.resourceHandle (globalHandle h)) VK.Actual dd
       if isActual
         then return $ Right ()
-        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `resource-actual`"
+        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `actual`"
     _ :< TM.TyVar x -> do
       isActual <- hasTypeAttr h VK.Actual x
       if isActual
@@ -657,11 +657,11 @@ makeTermRegistration knownTraceSiteIDs stmt =
           dataInfoEntries = makeDataInfoEntries f stmtKind,
           typeDefEntries = [(f, TypeDef.TypeDefInfo allParams body)]
         }
-    StmtDefineResource (SavedHint m) isActual dd resourceID _ _ _ resourceSize ->
+    StmtDefineResource (SavedHint m) attrs dd resourceID _ _ _ resourceSize ->
       mempty
         { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) [] [] [] (m :< TM.Tau)))],
           typeDefEntries = [(dd, TypeDef.TypeDefInfo [] (m :< TM.Resource dd resourceID))],
-          resourceEntries = [(dd, Resource.ResourceInfo layout isActual) | layout <- toList $ Resource.layoutOf resourceSize]
+          resourceEntries = [(dd, Resource.ResourceInfo layout attrs) | layout <- toList $ Resource.layoutOf resourceSize]
         }
     StmtTrope _ name tropeEntryList ->
       mempty {tropeEntries = [(name, tropeEntryList)]}

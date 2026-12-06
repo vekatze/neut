@@ -9,8 +9,10 @@ module Language.Common.NominalTag
 where
 
 import Binary.Derive (deriveBinary)
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Language.Common.HeadOnlyKind qualified as HOK
+import Language.Common.VarKind qualified as VK
 
 data NominalTag
   = Define
@@ -19,8 +21,7 @@ data NominalTag
   | Template
   | DefineMeta
   | Data
-  | Resource
-  | ResourceActual
+  | Resource (S.Set VK.TypeAttr)
   deriving (Eq, Ord, Show)
 
 toText :: NominalTag -> T.Text
@@ -38,10 +39,8 @@ toText tag =
       "define-meta"
     Data ->
       "data"
-    Resource ->
-      "resource"
-    ResourceActual ->
-      "resource-actual"
+    Resource attrs ->
+      T.unwords $ "resource" : VK.reifyAttrs attrs
 
 isTermTag :: NominalTag -> Bool
 isTermTag tag =
@@ -58,9 +57,7 @@ isTermTag tag =
       True
     Data ->
       False
-    Resource ->
-      False
-    ResourceActual ->
+    Resource _ ->
       False
 
 isExpandedTag :: NominalTag -> Bool
