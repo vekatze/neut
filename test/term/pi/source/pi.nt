@@ -1,5 +1,6 @@
 import {
   core::debug {assert},
+  core::int.io {print-int-line},
   core::rc {rc},
   this::capture,
   this::pi-keyword,
@@ -132,10 +133,21 @@ define test-exact-copied-param() -> unit {
   assert("`exact` on a function that copies a parameter", eq-int(g(3, (y) => {add-int(y, 2)}), 7));
 }
 
+define _noisy-successor() -> (x: int) -> int {
+  print-int-line(1);
+  (x: int) => {add-int(x, 1)}
+}
+
+define test-exact-evaluated-once() -> unit {
+  let !g = exact _noisy-successor();
+  assert("`exact` evaluates its function once", eq-int(g(g(0)), 2));
+}
+
 define main() -> unit {
   test-higher-kinded();
   test-local-function-applied-twice();
   test-exact-copied-param();
+  test-exact-evaluated-once();
   test-syntax();
   test-resource();
   this::pi-term::test-syntax();
