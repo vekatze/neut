@@ -288,7 +288,7 @@ data Primitive
   | AllocOpaque Value -- number of bytes to allocate; never canceled
   | Realloc Value Value -- ptr, size-in-bytes
   | Memcpy Value Value Value -- (dest, src, size-in-bytes)
-  | Magic (LowMagic BaseLowType Value Value)
+  | Magic (LowMagic BaseLowType () Value)
   deriving (Show)
 
 type SubstValue =

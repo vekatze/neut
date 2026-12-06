@@ -1396,20 +1396,17 @@ clarifyMagic h context der = do
   case der of
     M.LowMagic magic -> do
       case magic of
-        LM.Cast from to value -> do
-          (fromVarName, from', fromVar) <- clarifyTypePlus h context from
-          (toVarName, to', toVar) <- clarifyTypePlus h context to
+        LM.Cast _ _ value -> do
           (valueVarName, value', valueVar) <- clarifyPlus h context value
           return $
-            Utility.bindLet [(fromVarName, from'), (toVarName, to'), (valueVarName, value')] $
-              C.Primitive (C.Magic (LM.Cast fromVar toVar valueVar))
-        LM.Store lt unit value pointer -> do
-          (unitVarName, unit', unitVar) <- clarifyTypePlus h context unit
+            Utility.bindLet [(valueVarName, value')] $
+              C.Primitive (C.Magic (LM.Cast () () valueVar))
+        LM.Store lt _ value pointer -> do
           (valueVarName, value', valueVar) <- clarifyPlus h context value
           (pointerVarName, pointer', pointerVar) <- clarifyPlus h context pointer
           return $
-            Utility.bindLet [(unitVarName, unit'), (valueVarName, value'), (pointerVarName, pointer')] $
-              C.Primitive (C.Magic (LM.Store lt unitVar valueVar pointerVar))
+            Utility.bindLet [(valueVarName, value'), (pointerVarName, pointer')] $
+              C.Primitive (C.Magic (LM.Store lt () valueVar pointerVar))
         LM.Load lt pointer -> do
           (pointerVarName, pointer', pointerVar) <- clarifyPlus h context pointer
           return $
@@ -1872,7 +1869,7 @@ storeValuesInSlots h valueList slotVarList = do
   let storeBinderList =
         zip ignoredVarList $
           zipWith
-            (\value slotVar -> C.Primitive (C.Magic (LM.Store BLT.slot C.null value slotVar)))
+            (\value slotVar -> C.Primitive (C.Magic (LM.Store BLT.slot () value slotVar)))
             valueList
             slotVarList
   return $ Utility.bindLet storeBinderList (C.UpIntro C.null)

@@ -232,7 +232,7 @@ copyDirectValueIntoField h dest layout slotIndex width x t = do
   copy <- Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
   let destSlot = fieldAddress dest layout slotIndex
   let lowType = CL.widthBaseLowType width
-  let store = C.Primitive $ C.Magic $ LM.Store lowType C.null (C.VarLocal copiedName) (C.VarLocal destSlotName)
+  let store = C.Primitive $ C.Magic $ LM.Store lowType () (C.VarLocal copiedName) (C.VarLocal destSlotName)
   return $
     C.UpElim True destSlotName destSlot $
       C.UpElim True copiedName copy $
