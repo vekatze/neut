@@ -27,14 +27,12 @@ import Kernel.Clarify.Internal.Linearize qualified as Linearize
 import Kernel.Clarify.Internal.Utility (MuxSpec (..))
 import Kernel.Clarify.Internal.Utility qualified as Utility
 import Language.Common.Arity qualified as Arity
-import Language.Common.BaseLowType qualified as BLT
 import Language.Common.CellLayout qualified as CL
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DataSize qualified as DS
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify (toInt)
 import Language.Common.LowMagic qualified as LM
@@ -70,7 +68,7 @@ new gensymHandle linearizeHandle utilityHandle dataSize = do
 
 globalPointer :: DD.DefiniteDescription -> Arity.Arity -> C.Value
 globalPointer name arity =
-  C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+  C.VarGlobal name arity
 
 makeImmediateMux :: Handle -> IO C.CompStmt
 makeImmediateMux h = do

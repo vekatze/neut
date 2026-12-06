@@ -47,7 +47,7 @@ reduce h term = do
       let v' = Subst.substValue (subst h) v
       let ds' = map (Subst.substValue (subst h)) ds
       case v' of
-        C.VarGlobal x _ _ -> do
+        C.VarGlobal x _ -> do
           case Map.lookup x (defMap h) of
             Just (opacity, xs, body)
               | (forceInline || opacity == O.Transparent) && S.notMember x (unfolding h) -> do

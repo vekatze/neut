@@ -59,7 +59,6 @@ import Language.Common.DataSize qualified as DS
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.LamKind qualified as LK
@@ -436,7 +435,7 @@ clarifyStmt h stmt =
       copy <- clarifyTerm h context (m :< TM.PiElim noTrace CC.normal copier [] resourceArgs [])
       let muxSpec = Utility.MuxSpec {selector, arg, extra, discard, copy, size, defaultValues = []}
       liftIO $ Utility.registerMux (utilityHandle h) O.Transparent liftedName muxSpec
-      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.muxArity (FCT.Cod BLT.Pointer))
+      return $ C.Def dd O.Transparent [] (C.UpIntro $ C.VarGlobal liftedName Arity.muxArity)
     StmtTrope {} -> do
       return $ C.Foreign [] -- nop
     StmtRule {} -> do
@@ -444,7 +443,7 @@ clarifyStmt h stmt =
     StmtForeign foreignList ->
       return $ C.Foreign foreignList
     StmtExpose exportList ->
-      return $ C.Expose $ map (\(SavedHint m, dd, extName, signature) -> (m, dd, extName, signature)) exportList
+      return $ C.Expose $ map (\(_, dd, extName, signature) -> (dd, extName, signature)) exportList
     StmtNamespace {} -> do
       return $ C.Foreign [] -- nop
 
@@ -541,12 +540,12 @@ envTypeForGlobal h name = do
   return $
     if useImmediate
       then Sigma.immediateMux
-      else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity (FCT.Cod BLT.Pointer)
+      else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity
 
-getGlobalRefInfo :: AttrVG.Attr -> (Arity.Arity, FCT.ForeignCodType BLT.BaseLowType)
-getGlobalRefInfo AttrVG.Attr {arity, isDestinationPassing} = do
+getGlobalArity :: AttrVG.Attr -> Arity.Arity
+getGlobalArity AttrVG.Attr {arity, isDestinationPassing} = do
   let extraArity = if isDestinationPassing then 3 else 2
-  (Arity.add arity (Arity.fromInt extraArity), FCT.Cod BLT.Pointer)
+  Arity.add arity (Arity.fromInt extraArity)
 
 defaultLabelName :: DD.DefiniteDescription -> Int -> DD.DefiniteDescription
 defaultLabelName dd index =
@@ -612,7 +611,7 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
         let sourceFlags = map (const False) params
         liftIO $ registerClosure h labelName O.Transparent False codType' sourceFlags params envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
-      let labelValue = C.VarGlobal labelName arity (FCT.Cod BLT.Pointer)
+      let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context
       let params' = params ++ [(x, codType')]
       restValues <- registerDefaultFunctions' h context' name envLayout fvs params' (index + 1) rest
@@ -661,14 +660,14 @@ clarifyTerm h context term =
       return $ C.UpIntro $ C.VarLocal x
     _ :< TM.VarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
-      let (globalArity, globalCodType) = getGlobalRefInfo AttrVG.Attr {..}
+      let globalArity = getGlobalArity AttrVG.Attr {..}
       return $
         C.UpIntro $
           C.SigmaIntro
             (DI.closureLayout (dataSize h))
             [ envType,
               C.null,
-              C.VarGlobal x globalArity globalCodType
+              C.VarGlobal x globalArity
             ]
     _ :< TM.PiIntro attr impParams expParams defaultParams e -> do
       clarifyLambda h context attr (TM.chainOf (typeEnv context) [term]) impParams expParams defaultParams e
@@ -771,14 +770,14 @@ clarifyType h context ty =
       return $ C.UpIntro $ C.VarLocal x
     _ :< TM.TyVarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
-      let (globalArity, globalCodType) = getGlobalRefInfo AttrVG.Attr {..}
+      let globalArity = getGlobalArity AttrVG.Attr {..}
       return $
         C.UpIntro $
           C.SigmaIntro
             (DI.closureLayout (dataSize h))
             [ envType,
               C.null,
-              C.VarGlobal x globalArity globalCodType
+              C.VarGlobal x globalArity
             ]
     _ :< TM.TyApp t args -> do
       t' <- clarifyType h context t
@@ -803,7 +802,7 @@ clarifyType h context ty =
                     (DI.closureLayout (dataSize h))
                     [ envType,
                       C.null,
-                      C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+                      C.VarGlobal name arity
                     ]
           dataArgs' <- mapM (clarifyTypePlus h context) dataArgs
           liftIO $ callClosure h CC.normal cls dataArgs' [] []
@@ -818,7 +817,7 @@ clarifyType h context ty =
     _ :< TM.PrimType {} ->
       return Sigma.returnImmediateMux
     _ :< TM.Resource dd resourceID -> do
-      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity (FCT.Cod BLT.Pointer)
+      return $ C.UpIntro $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity
     _ :< TM.Void ->
       return Sigma.returnImmediateMux
 
@@ -1047,7 +1046,7 @@ staticMux h context ty =
           specializedArgType <- specializeUnaryDataType h m name dataArgs
           staticMux h context specializedArgType
         _ ->
-          return $ C.VarGlobal (DD.getFormDD name) Arity.muxArity (FCT.Cod BLT.Pointer)
+          return $ C.VarGlobal (DD.getFormDD name) Arity.muxArity
     _ :< TM.Box t ->
       staticMux h context t
     _ :< TM.BoxNoema {} ->
@@ -1061,7 +1060,7 @@ staticMux h context ty =
     _ :< TM.Void ->
       return Sigma.immediateMux
     _ :< TM.Resource dd resourceID ->
-      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity (FCT.Cod BLT.Pointer)
+      return $ C.VarGlobal (DD.makeResourceName dd resourceID) Arity.muxArity
     m :< TM.TyVarGlobal {} ->
       clarifyType h context ty >>= staticClosureOf h m
     _ :< TM.TyApp {} ->
@@ -1080,7 +1079,7 @@ registerTypeStub h context ty = do
   (typeName, typeVar) <- liftIO $ Gensym.createVar (gensymHandle h) "type"
   let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [selectorVar, argVar, extraVar])
   liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [selectorName, argName, extraName] body)
-  return $ C.VarGlobal name Arity.muxArity (FCT.Cod BLT.Pointer)
+  return $ C.VarGlobal name Arity.muxArity
 
 newStaticDataLabel :: Handle -> IO T.Text
 newStaticDataLabel h = do
@@ -1650,7 +1649,7 @@ returnClosure h context lamID mName opacity isDestinationPassing codType fvs xts
         (DI.closureLayout (dataSize h))
         [ fvEnvSigma,
           fvEnv,
-          C.VarGlobal name arity (FCT.Cod BLT.Pointer)
+          C.VarGlobal name arity
         ]
 
 closureEnvLayout :: Handle -> [BinderF TM.Type] -> App CL.CellLayout

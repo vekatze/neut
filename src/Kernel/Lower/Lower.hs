@@ -184,7 +184,7 @@ lowerStmt h stmt = do
     C.Foreign {} -> do
       return Nothing
     C.Expose exposeList -> do
-      forM_ exposeList $ \(_, dd, extName, signature) -> do
+      forM_ exposeList $ \(dd, extName, signature) -> do
         liftIO $ insertReferencedName h dd
         entry <- makeExposedEntry h dd signature
         liftIO $ modifyIORef' (exportListRef h) $ (:) (extName, entry)
@@ -299,7 +299,7 @@ cIntLowType =
 hasMatchingSignature :: Handle -> C.Value -> Int -> Bool
 hasMatchingSignature h callee argCount =
   case (currentArity h, callee) of
-    (Just arity, C.VarGlobal _ calleeArity _) ->
+    (Just arity, C.VarGlobal _ calleeArity) ->
       arity == argCount && Arity.reify calleeArity == argCount
     _ ->
       False
@@ -774,11 +774,11 @@ loadElements h basePointer values cont =
 lowerValue :: Handle -> Ident -> C.Value -> LC.Comp -> App LC.Comp
 lowerValue h resultVar v cont =
   case v of
-    C.VarGlobal globalName arity cod -> do
+    C.VarGlobal globalName arity -> do
       liftIO $ insertReferencedName h globalName
       lowNameSet <- liftIO $ getDefinedNameSet h
       unless (S.member globalName lowNameSet) $ do
-        liftIO $ insDeclEnvForGlobalFunc h globalName arity cod
+        liftIO $ insDeclEnvForGlobalFunc h globalName arity
       uncast h resultVar (LC.VarGlobal globalName) LT.Pointer cont
     C.VarLocal y ->
       return $ LC.Let resultVar (moveOf (LT.slotLowType) (LC.VarLocal y)) cont
@@ -837,8 +837,8 @@ insDeclEnv :: Handle -> DN.DeclarationName -> Arity.Arity -> FCT.ForeignCodType 
 insDeclEnv h k arity cod = do
   insDeclEnv' h k (BLT.toSlotSeq arity) cod
 
-insDeclEnvForGlobalFunc :: Handle -> DD.DefiniteDescription -> Arity.Arity -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
-insDeclEnvForGlobalFunc h globalName arity _ =
+insDeclEnvForGlobalFunc :: Handle -> DD.DefiniteDescription -> Arity.Arity -> IO ()
+insDeclEnvForGlobalFunc h globalName arity =
   insDeclEnv' h (DN.Internal globalName) (BLT.toSlotSeq arity) (FCT.Cod BLT.slot)
 
 insDeclEnv' :: Handle -> DN.DeclarationName -> [BLT.BaseLowType] -> FCT.ForeignCodType BLT.BaseLowType -> IO ()
@@ -911,11 +911,11 @@ lowerStaticValue h v =
       return LC.StaticNull
     C.VarStaticBytes bytes -> do
       LC.StaticSymbol <$> liftIO (registerStaticBytes h bytes)
-    C.VarGlobal globalName arity cod -> do
+    C.VarGlobal globalName arity -> do
       liftIO $ insertReferencedName h globalName
       lowNameSet <- liftIO $ getDefinedNameSet h
       unless (S.member globalName lowNameSet) $ do
-        liftIO $ insDeclEnvForGlobalFunc h globalName arity cod
+        liftIO $ insDeclEnvForGlobalFunc h globalName arity
       return $ LC.StaticGlobal globalName
     C.Int size l ->
       return $ LC.StaticInt size l

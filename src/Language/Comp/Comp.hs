@@ -32,7 +32,6 @@ import Language.Common.CellLayout qualified as CL
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
-import Language.Common.ForeignCodType qualified as FCT
 import Language.Common.Ident
 import Language.Common.Ident.Reify
 import Language.Common.LowMagic
@@ -40,12 +39,11 @@ import Language.Common.Opacity
 import Language.Common.PrimNumSize
 import Language.Common.PrimOp
 import Language.Comp.EnumCase hiding (Int)
-import Logger.Hint (Hint)
 import Prelude hiding (null)
 
 data Value
   = VarLocal Ident
-  | VarGlobal DD.DefiniteDescription Arity (FCT.ForeignCodType BaseLowType)
+  | VarGlobal DD.DefiniteDescription Arity
   | VarStaticBytes BS.ByteString
   | SigmaIntro CL.CellLayout [Value]
   | StaticSigmaIntro T.Text CL.CellLayout [Value]
@@ -58,7 +56,7 @@ instance Show Value where
     case v of
       VarLocal x ->
         T.unpack $ toText' x
-      VarGlobal dd _ _ ->
+      VarGlobal dd _ ->
         T.unpack $ DD.reify dd
       VarStaticBytes bytes ->
         show $ BS.unpack bytes
@@ -257,7 +255,7 @@ renderValueBuilder value =
   case value of
     VarLocal x ->
       B.fromText $ toText' x
-    VarGlobal dd _ _ ->
+    VarGlobal dd _ ->
       B.fromText $ DD.reify dd
     VarStaticBytes bytes ->
       B.fromString $ show $ BS.unpack bytes
@@ -299,7 +297,7 @@ type SubstValue =
 data CompStmt
   = Def DD.DefiniteDescription Opacity [Ident] Comp
   | Foreign [F.Foreign]
-  | Expose [(Hint, DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
+  | Expose [(DD.DefiniteDescription, EN.ExternalName, F.FunctionSignature)]
 
 fromCompStmt :: CompStmt -> Maybe (Opacity, [Ident], Comp)
 fromCompStmt cs =
