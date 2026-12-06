@@ -53,8 +53,8 @@ main = do
             Create.create createHandle cfg
           C.LSP -> do
             LSP.lsp consoleHandle loggerHandle localArchiveMap
-          C.ShowVersion cfg ->
-            liftIO $ Version.showVersion cfg
+          C.ShowVersion ->
+            liftIO Version.showVersion
       C.Internal cmd -> do
         let buildTargetName =
               case cmd of
@@ -74,7 +74,7 @@ main = do
             Check.check (Check.new h) cfg
           C.Describe cfg -> do
             Describe.describe (Describe.new h) cfg
-          C.Clean _ -> do
+          C.Clean -> do
             cleanHandle <- liftIO $ Clean.new h
             Clean.clean cleanHandle
           C.Archive cfg -> do
