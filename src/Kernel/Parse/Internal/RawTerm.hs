@@ -262,8 +262,8 @@ rawTermBase mode h m headSymbol c = do
           let parseByKey = do
                 (fieldsWithRest, cArgs) <- keyValueArgs $ rawTermMarkedKeyValuePair h
                 (fields, restArg) <- lift $ extractRestArg fieldsWithRest
-                let ArgPrefix {destinationMark, impArgs, prefixComment} = prefix
-                let byKeyTerm = RT.PiElimByKey name nameC impArgs (isJust destinationMark) prefixComment fields restArg
+                let ArgPrefix {hasDestinationMark, impArgs, prefixComment} = prefix
+                let byKeyTerm = RT.PiElimByKey name nameC impArgs hasDestinationMark prefixComment fields restArg
                 return (m :< byKeyTerm, cArgs)
           let parseCont =
                 rawTermPiElimCont h m name nameC prefix
@@ -274,7 +274,7 @@ rawTermBase mode h m headSymbol c = do
               parseCont
 
 data ArgPrefix = ArgPrefix
-  { destinationMark :: Maybe C,
+  { hasDestinationMark :: Bool,
     impArgs :: Maybe (SE.Series RT.RawType),
     prefixComment :: C
   }
@@ -283,7 +283,7 @@ argPrefix :: Handle -> Parser ArgPrefix
 argPrefix h = do
   mDest <- optional $ delimiter "@"
   (mImpArgs, cImpArgs) <- parseImplicitArgsMaybe h
-  return $ ArgPrefix {destinationMark = mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
+  return $ ArgPrefix {hasDestinationMark = isJust mDest, impArgs = mImpArgs, prefixComment = fromMaybe [] mDest ++ cImpArgs}
 
 optionalArgList :: Handle -> Hint -> ArgPrefix -> Parser (Maybe PiElimArgList)
 optionalArgList h m prefix = do
@@ -292,7 +292,7 @@ optionalArgList h m prefix = do
     Just _ ->
       return mArgs
     Nothing -> do
-      when (isJust (destinationMark prefix)) $
+      when (hasDestinationMark prefix) $
         lift $
           raiseError m "`@` must introduce the argument list of a call"
       return Nothing
@@ -350,14 +350,14 @@ rawTermPiElimArgs ::
   Handle ->
   ArgPrefix ->
   Parser PiElimArgList
-rawTermPiElimArgs h (ArgPrefix {destinationMark, impArgs, prefixComment}) = do
+rawTermPiElimArgs h (ArgPrefix {hasDestinationMark, impArgs, prefixComment}) = do
   (expArgs, c2) <- seriesParen (rawTermMarkedArg h)
   mDefaultArgs <- optional $ seriesBracket $ rawTermKeyValuePair h
   case mDefaultArgs of
     Nothing ->
-      return ((impArgs, prefixComment, isJust destinationMark, expArgs, [], Nothing), c2)
+      return ((impArgs, prefixComment, hasDestinationMark, expArgs, [], Nothing), c2)
     Just (defaultArgs, c3) ->
-      return ((impArgs, prefixComment, isJust destinationMark, expArgs, c2, Just defaultArgs), c3)
+      return ((impArgs, prefixComment, hasDestinationMark, expArgs, c2, Just defaultArgs), c3)
 
 rawTypeTyAppCont :: Handle -> (RT.RawType, C) -> Parser (RT.RawType, C)
 rawTypeTyAppCont h (t@(m :< _), c) = do
