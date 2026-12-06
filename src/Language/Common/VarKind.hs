@@ -11,6 +11,7 @@ module Language.Common.VarKind
     withoutCopy,
     withAttr,
     attrList,
+    isPreservedByNoema,
     reifyAttr,
     reifyAttrs,
     reifyUnsafeAttr,
@@ -25,6 +26,7 @@ import Data.Text qualified as T
 data TypeAttr
   = Sized
   | Actual
+  | Sync
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 data CopyKind
@@ -76,6 +78,16 @@ attrList :: VarKind -> [TypeAttr]
 attrList k =
   S.toAscList $ typeAttrs k
 
+isPreservedByNoema :: TypeAttr -> Bool
+isPreservedByNoema attr =
+  case attr of
+    Sized ->
+      False
+    Actual ->
+      False
+    Sync ->
+      True
+
 reifyAttr :: TypeAttr -> T.Text
 reifyAttr attr =
   case attr of
@@ -83,6 +95,8 @@ reifyAttr attr =
       "sized"
     Actual ->
       "actual"
+    Sync ->
+      "sync"
 
 reifyAttrs :: S.Set TypeAttr -> [T.Text]
 reifyAttrs attrs =
@@ -90,7 +104,7 @@ reifyAttrs attrs =
 
 declarableAttrs :: [TypeAttr]
 declarableAttrs =
-  [Actual]
+  [Actual, Sync]
 
 reifyUnsafeAttr :: TypeAttr -> T.Text
 reifyUnsafeAttr attr =

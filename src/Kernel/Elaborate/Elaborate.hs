@@ -546,7 +546,9 @@ checkTypeAttr h attr m t =
     VK.Sized ->
       fmap (const ()) <$> resolveMixedOrError h S.empty m t
     VK.Actual ->
-      checkActualityType h S.empty m t
+      checkStructuralAttr h attr S.empty m t
+    VK.Sync ->
+      checkStructuralAttr h attr S.empty m t
 
 obligationErrorMessage :: VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
 obligationErrorMessage attr site message =
@@ -579,15 +581,15 @@ undeclaredTypeVarMessage :: VK.TypeAttr -> Ident -> T.Text
 undeclaredTypeVarMessage attr x =
   "the type variable `" <> Ident.toText x <> "`, which is not declared `" <> VK.reifyAttr attr <> "`"
 
-checkActualityType :: Handle -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text ())
-checkActualityType h dataNameSet m t = do
+checkStructuralAttr :: Handle -> VK.TypeAttr -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text ())
+checkStructuralAttr h attr dataNameSet m t = do
   t' <- inlineType h m t
   case t' of
     _ :< TM.Tau ->
       return $ Right ()
     _ :< TM.Data _ dataName dataArgs -> do
       let dataNameSet' = S.insert dataName dataNameSet
-      resultFromArgs <- checkActualityTypeList h dataNameSet' m dataArgs
+      resultFromArgs <- checkStructuralAttrList h attr dataNameSet' m dataArgs
       case resultFromArgs of
         Left message ->
           return $ Left message
@@ -599,9 +601,12 @@ checkActualityType h dataNameSet m t = do
               forM_ (concatMap DI.consImpParams consInfoList) $ \(_, k, x, _) ->
                 declareTypeAttrs h k x
               let consParamTypes = map (\(_, _, _, consParamType) -> consParamType) $ concatMap DI.consParams consInfoList
-              checkActualityTypeList h dataNameSet' m consParamTypes
+              checkStructuralAttrList h attr dataNameSet' m consParamTypes
     _ :< TM.Box tInner ->
-      checkActualityType h dataNameSet m tInner
+      checkStructuralAttr h attr dataNameSet m tInner
+    _ :< TM.BoxNoema tInner
+      | VK.isPreservedByNoema attr ->
+          checkStructuralAttr h attr dataNameSet m tInner
     _ :< TM.Embed _ ->
       return $ Right ()
     _ :< TM.PrimType {} ->
@@ -609,30 +614,30 @@ checkActualityType h dataNameSet m t = do
     _ :< TM.Void ->
       return $ Right ()
     _ :< TM.Resource dd _ -> do
-      isActual <- liftIO $ Resource.hasAttr (Global.resourceHandle (globalHandle h)) VK.Actual dd
-      if isActual
+      hasAttr <- liftIO $ Resource.hasAttr (Global.resourceHandle (globalHandle h)) attr dd
+      if hasAttr
         then return $ Right ()
-        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `actual`"
+        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `" <> VK.reifyAttr attr <> "`"
     _ :< TM.TyVar x -> do
-      isActual <- hasTypeAttr h VK.Actual x
-      if isActual
+      hasAttr <- hasTypeAttr h attr x
+      if hasAttr
         then return $ Right ()
-        else return $ Left $ undeclaredTypeVarMessage VK.Actual x
+        else return $ Left $ undeclaredTypeVarMessage attr x
     _ ->
-      return $ Left $ "the type `" <> toTextType (weakenType t') <> "`, whose values might be noetic"
+      return $ Left $ "the type `" <> toTextType (weakenType t') <> "`, which is not `" <> VK.reifyAttr attr <> "`"
 
-checkActualityTypeList :: Handle -> S.Set DD.DefiniteDescription -> Hint -> [TM.Type] -> App (Either T.Text ())
-checkActualityTypeList h dataNameSet m ts =
+checkStructuralAttrList :: Handle -> VK.TypeAttr -> S.Set DD.DefiniteDescription -> Hint -> [TM.Type] -> App (Either T.Text ())
+checkStructuralAttrList h attr dataNameSet m ts =
   case ts of
     [] ->
       return $ Right ()
     t : rest -> do
-      result <- checkActualityType h dataNameSet m t
+      result <- checkStructuralAttr h attr dataNameSet m t
       case result of
         Left message ->
           return $ Left message
         Right () ->
-          checkActualityTypeList h dataNameSet m rest
+          checkStructuralAttrList h attr dataNameSet m rest
 
 makeRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeRegistration knownTraceSiteIDs stmt =

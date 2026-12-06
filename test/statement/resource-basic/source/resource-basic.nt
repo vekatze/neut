@@ -4,7 +4,15 @@ import {
   core::memory.unsafe {free, load-int, store-int},
 }
 
-resource noisy-boxed-int {
+nominal {
+  resource actual sync noisy-boxed-int,
+}
+
+define keep-attributed<actual sync a>(x: a) -> a {
+  x
+}
+
+resource actual sync noisy-boxed-int {
   (v: pointer, _: int) => {
     print("discarded.\n");
     free(v);
@@ -27,7 +35,7 @@ define create-new-noisy-boxed-int(x: int) -> noisy-boxed-int {
 }
 
 define main() -> unit {
-  let !i = create-new-noisy-boxed-int(10);
+  let !i = keep-attributed(create-new-noisy-boxed-int(10));
   let _ = i;
   let _ = i;
   let _ = i;
