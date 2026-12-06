@@ -143,11 +143,11 @@ activateImportedName h currentGlobalLocator topNameMap mustUpdateTag sgl mImport
       (GN.Namespace, Just _) -> do
         liftIO $ Tag.insertNamespaceView tagHandle mImportAlias (BN.reify importAlias) mImportAlias mImportedName
         let importedLen = T.length $ BP.reify bp
-        liftIO $ Tag.insertLocator tagHandle mImportedName dd (GN.getIsConstLike gn) importedLen mDef
+        liftIO $ Tag.insertLocator tagHandle mImportedName dd importedLen mDef
       _ -> do
-        liftIO $ Tag.insertLocator tagHandle mImportAlias dd (GN.getIsConstLike gn) len mImportedName
+        liftIO $ Tag.insertLocator tagHandle mImportAlias dd len mImportedName
         let importedLen = T.length $ BP.reify bp
-        liftIO $ Tag.insertLocator tagHandle mImportedName dd (GN.getIsConstLike gn) importedLen mDef
+        liftIO $ Tag.insertLocator tagHandle mImportedName dd importedLen mDef
   importEnv <- liftIO $ readIORef (_importEnvRef h)
   case Map.lookup importAlias importEnv of
     Just (ImportedName existingDD _)

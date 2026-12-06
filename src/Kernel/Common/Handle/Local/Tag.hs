@@ -25,7 +25,6 @@ import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Ident
-import Language.Common.IsConstLike
 import Logger.Hint
 import Path (Abs, File, Path, toFilePath)
 import Prelude hiding (lookup, read)
@@ -56,10 +55,10 @@ insertBinder :: Handle -> BinderF a -> IO ()
 insertBinder h (m, _, ident, _) =
   insertLocalVar h m ident m
 
-insertGlobalVar :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Hint -> IO ()
-insertGlobalVar h mUse dd isConstLike mDef = do
+insertGlobalVar :: Handle -> Hint -> DD.DefiniteDescription -> Hint -> IO ()
+insertGlobalVar h mUse dd mDef = do
   let nameLength = T.length (DD.baseNameText dd)
-  insert h mUse (LT.Global dd isConstLike) nameLength mDef
+  insert h mUse (LT.Global dd) nameLength mDef
 
 insert :: Handle -> Hint -> LT.SymbolName -> Int -> Hint -> IO ()
 insert h =
@@ -75,13 +74,13 @@ insertInto ref mUse symbolName nameLength mDef = do
     let (l, c) = hintLocation mUse
     modifyIORef' ref $ LT.insert symbolName (l, (c, c + nameLength)) mDef
 
-insertLocator :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Int -> Hint -> IO ()
-insertLocator h mUse dd isConstLike nameLength mDef = do
-  insert h mUse (LT.Global dd isConstLike) nameLength mDef
+insertLocator :: Handle -> Hint -> DD.DefiniteDescription -> Int -> Hint -> IO ()
+insertLocator h mUse dd nameLength mDef = do
+  insert h mUse (LT.Global dd) nameLength mDef
 
-insertLocatorSuspended :: Handle -> Hint -> DD.DefiniteDescription -> IsConstLike -> Int -> Hint -> IO ()
-insertLocatorSuspended h mUse dd isConstLike nameLength mDef = do
-  insertSuspended h mUse (LT.Global dd isConstLike) nameLength mDef
+insertLocatorSuspended :: Handle -> Hint -> DD.DefiniteDescription -> Int -> Hint -> IO ()
+insertLocatorSuspended h mUse dd nameLength mDef = do
+  insertSuspended h mUse (LT.Global dd) nameLength mDef
 
 insertNamespaceView :: Handle -> Hint -> T.Text -> Hint -> Hint -> IO ()
 insertNamespaceView h mUse importAliasText mImportAlias mDef = do

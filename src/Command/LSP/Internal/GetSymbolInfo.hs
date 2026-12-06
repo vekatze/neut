@@ -47,7 +47,7 @@ getSymbolInfo globalHandle params = do
           t <- liftMaybe $ IntMap.lookup varID weakTypeEnv
           t' <- Elaborate.elaborateType handle t
           return $ toTextType $ weakenType t'
-        LT.Global dd _ -> do
+        LT.Global dd -> do
           let typeHandle = Global.typeHandle h
           t <- lift (liftIO $ Type.lookup typeHandle dd) >>= liftMaybe
           return $ toTextType t

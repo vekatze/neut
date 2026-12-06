@@ -161,9 +161,9 @@ insertLocatorTag :: H.Handle -> Hint -> DD.DefiniteDescription -> GN.GlobalName 
 insertLocatorTag h m dd gn nameLength mDef =
   case gn of
     GN.TopLevelMetaTerm {} ->
-      Tag.insertLocatorSuspended (H.tagHandle h) m dd (GN.getIsConstLike gn) nameLength mDef
+      Tag.insertLocatorSuspended (H.tagHandle h) m dd nameLength mDef
     _ ->
-      Tag.insertLocator (H.tagHandle h) m dd (GN.getIsConstLike gn) nameLength mDef
+      Tag.insertLocator (H.tagHandle h) m dd nameLength mDef
 
 lookupOwnName :: H.Handle -> Hint -> BP.BodyPath -> App (Maybe (DD.DefiniteDescription, (Hint, GN.GlobalName)))
 lookupOwnName h m bp = do
@@ -251,7 +251,7 @@ resolveImportedDottedName h m headText headBaseName rest = do
                 Just importAliasHint ->
                   liftIO $ Tag.insertNamespaceView (H.tagHandle h) m headText importAliasHint importAliasHint
                 Nothing ->
-                  liftIO $ Tag.insertLocator (H.tagHandle h) m dd' (GN.getIsConstLike gn) (T.length headText) mDef
+                  liftIO $ Tag.insertLocator (H.tagHandle h) m dd' (T.length headText) mDef
               resolveNamespaceMember h m headText rest (Just $ DD.extendBody dd) $ DD.extendBody dd rest
             _ ->
               return $ Left $ "`" <> headText <> "` is not a namespace"
@@ -279,7 +279,7 @@ resolveNamespaceMember h m headText rest resolverOrNone dd = do
           let nameLen = T.length $ showDottedName headText rest
           liftIO $ insertLocatorTag h m dd' gn nameLen mDef
         Just resolveMemberDD ->
-          insertMemberTags h m (T.length headText + T.length nsSep) [] rest resolveMemberDD (dd', mDef, gn)
+          insertMemberTags h m (T.length headText + T.length nsSep) [] rest resolveMemberDD (dd', mDef)
       return $ Right globalVar
     Hidden ->
       return $ Left $ hiddenNameMessage $ showDottedName headText rest
@@ -305,21 +305,21 @@ insertMemberTags ::
   [BN.BaseName] ->
   [BN.BaseName] ->
   ([BN.BaseName] -> DD.DefiniteDescription) ->
-  (DD.DefiniteDescription, Hint, GN.GlobalName) ->
+  (DD.DefiniteDescription, Hint) ->
   App ()
 insertMemberTags h m columnOffset prefix rest resolveMemberDD finalInfo =
   case rest of
     [] ->
       return ()
     [b] -> do
-      let (dd, mDef, gn) = finalInfo
-      insertMemberTag h m columnOffset b dd mDef gn
+      let (dd, mDef) = finalInfo
+      insertMemberTag h m columnOffset b dd mDef
     b : bs -> do
       let prefix' = prefix ++ [b]
       lookupResult <- lookupNameMap h m $ resolveMemberDD prefix'
       case lookupResult of
-        Found (dd, (mDef, gn)) ->
-          insertMemberTag h m columnOffset b dd mDef gn
+        Found (dd, (mDef, _)) ->
+          insertMemberTag h m columnOffset b dd mDef
         _ ->
           return ()
       let nextOffset = columnOffset + T.length (BN.reify b) + T.length nsSep
@@ -332,13 +332,12 @@ insertMemberTag ::
   BN.BaseName ->
   DD.DefiniteDescription ->
   Hint ->
-  GN.GlobalName ->
   App ()
-insertMemberTag h m columnOffset name dd mDef gn = do
+insertMemberTag h m columnOffset name dd mDef = do
   let (line, column) = hintLocation m
   let memberHint = m {hintLocation = (line, column + columnOffset)}
   let memberLen = T.length $ BN.reify name
-  liftIO $ Tag.insertLocator (H.tagHandle h) memberHint dd (GN.getIsConstLike gn) memberLen mDef
+  liftIO $ Tag.insertLocator (H.tagHandle h) memberHint dd memberLen mDef
 
 ensureSourceIsNamable :: H.Handle -> Hint -> L.Locator -> SGL.StrictGlobalLocator -> App ()
 ensureSourceIsNamable h m locator sgl = do
@@ -367,7 +366,7 @@ resolveLocator h m locator shouldInsertTag = do
       raiseError m $ "Undefined constant: " <> L.reify locator
     Hidden ->
       raiseError m $ hiddenNameMessage $ L.reify locator
-    Found globalVar@(dd, (mDef, gn)) -> do
+    Found globalVar@(dd, (mDef, _)) -> do
       when shouldInsertTag $ do
         let sepLen = T.length doubleColon
         when (hintShouldSaveLocation m) $ do
@@ -383,7 +382,7 @@ resolveLocator h m locator shouldInsertTag = do
         let bodySegments = BP.baseNameList bp
         let bodySGL = DD.strictGlobalLocator dd
         let resolveMemberDD = toMemberDD bodySGL
-        insertMemberTags h bodyHint 0 [] bodySegments resolveMemberDD (dd, mDef, gn)
+        insertMemberTags h bodyHint 0 [] bodySegments resolveMemberDD (dd, mDef)
       return globalVar
 
 resolveDefiniteDescription ::

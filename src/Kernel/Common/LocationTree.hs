@@ -16,7 +16,6 @@ import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
-import Language.Common.IsConstLike
 import Logger.Hint
 
 type ColFrom =
@@ -33,7 +32,7 @@ type ColInterval =
 
 data SymbolName
   = Local Int DefSymbolLen FilePath Loc
-  | Global DD.DefiniteDescription IsConstLike
+  | Global DD.DefiniteDescription
   | Foreign EN.ExternalName
   | NamespaceView FilePath Loc
   | StaticFile T.Text
@@ -76,7 +75,7 @@ getDefinitionLength s =
   case s of
     Local _ len _ _ ->
       len
-    Global dd _ ->
+    Global dd ->
       T.length $ DD.baseNameText dd
     Foreign externalName ->
       T.length $ EN.reify externalName

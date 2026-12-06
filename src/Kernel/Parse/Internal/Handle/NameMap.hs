@@ -175,7 +175,7 @@ ensureDefFreshness h m name mTag isConstLike = do
         _ -> do
           liftIO $ removeFromGeistMap h name
           liftIO $ removeFromDefNameMap h name
-          liftIO $ Tag.insertGlobalVar (tagHandle h) mGeist name isConstLike m
+          liftIO $ Tag.insertGlobalVar (tagHandle h) mGeist name m
     (Nothing, Just _) -> do
       let name' = renderDD (modulePathMap h) name
       raiseError m $ "`" <> name' <> "` is already defined"

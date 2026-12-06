@@ -142,7 +142,7 @@ discernStmt h stmt = do
       codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindTerm h' stmtKind m
       body' <- discern hParams body
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName m
       when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
           TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindTerm stmtKind'}
@@ -167,7 +167,7 @@ discernStmt h stmt = do
       codType' <- discernType hParams codType
       stmtKind' <- discernStmtKindType h' stmtKind
       body' <- discernType hParams typeBody
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName isConstLike m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m functionName m
       when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
           TopCandidate {loc = hintLocation m, dd = functionName, kind = toCandidateKindType stmtKind'}
@@ -184,7 +184,7 @@ discernStmt h stmt = do
       discarder' <- discern h' discarder
       copier' <- discern h' copier
       resourceSize' <- discern h' resourceSize
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd True m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h') m dd m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
@@ -193,7 +193,7 @@ discernStmt h stmt = do
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
       tropeEntryList' <- zipWithM (discernTropeEntry h' . DD.getKnotDD dd) [0 ..] $ SE.extract tropeEntryList
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd False m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
       when (hintShouldSaveLocation m) $ do
         liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
           TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
@@ -201,7 +201,7 @@ discernStmt h stmt = do
     PostRawStmtRule kind m dd -> do
       registerTopLevelName h stmt
       liftIO $ NameMap.recordRuleParts (H.nameMapHandle h) dd
-      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd True m
+      liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtRule kind m dd]
@@ -293,7 +293,7 @@ registerNamespaceName :: H.Handle -> Hint -> DD.DefiniteDescription -> App ()
 registerNamespaceName h m dd = do
   ensureNotReservedByImport h m dd
   NameMap.insert (H.nameMapHandle h) [(dd, (m, Nothing, GN.Namespace))]
-  liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd (GN.getIsConstLike GN.Namespace) m
+  liftIO $ Tag.insertGlobalVar (H.tagHandle h) m dd m
 
 ensureNotReservedByImport :: H.Handle -> Hint -> DD.DefiniteDescription -> App ()
 ensureNotReservedByImport h m dd = do
