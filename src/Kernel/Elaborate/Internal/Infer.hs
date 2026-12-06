@@ -1279,14 +1279,10 @@ primOpToType h m op = do
 
 declareTypeAttrs :: Handle -> Hint -> VK.VarKind -> Ident -> WT.WeakType -> App ()
 declareTypeAttrs h m k x kind = do
-  let attrs = closedTypeAttrs k
+  let attrs = VK.typeAttrs k
   unless (S.null attrs) $ do
     liftIO $ Constraint.insert (constraintHandle h) (m :< WT.Tau) kind
     liftIO $ modifyIORef' (attributedTypeVars h) $ IntMap.insertWith S.union (Ident.toInt x) attrs
-
-closedTypeAttrs :: VK.VarKind -> S.Set VK.TypeAttr
-closedTypeAttrs k =
-  S.unions $ map VK.attrClosure $ VK.attrList k
 
 require :: Handle -> VK.TypeAttr -> ObligationSite -> Hint -> WT.WeakType -> App ()
 require h attr site m t = do
@@ -1303,7 +1299,7 @@ requireSizedForDestinationPassingResult h piKind m cod =
 requireAttrsForInstantiation :: Handle -> Hint -> [BinderF WT.WeakType] -> [WT.WeakType] -> App ()
 requireAttrsForInstantiation h m params args =
   forM_ (zip params args) $ \((_, k, _, _), t) ->
-    forM_ (S.toAscList (closedTypeAttrs k)) $ \attr -> do
+    forM_ (S.toAscList (VK.typeAttrs k)) $ \attr -> do
       require h attr Instantiation m t
 
 substTermBinders :: Handle -> Subst.TypeSubst -> [BinderF WT.WeakType] -> App [BinderF WT.WeakType]

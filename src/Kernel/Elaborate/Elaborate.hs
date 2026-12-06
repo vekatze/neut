@@ -564,7 +564,7 @@ obligationErrorMessage attr site message =
 
 declareTypeAttrs :: Handle -> VK.VarKind -> Ident -> App ()
 declareTypeAttrs h k x = do
-  let attrs = S.unions $ map VK.attrClosure $ VK.attrList k
+  let attrs = VK.typeAttrs k
   unless (S.null attrs) $
     liftIO $
       modifyIORef' (attributedTypeVars h) $

@@ -11,7 +11,6 @@ module Language.Common.VarKind
     withoutCopy,
     withAttr,
     attrList,
-    attrClosure,
     reifyAttr,
     reifyAttrs,
     reifyUnsafeAttr,
@@ -76,14 +75,6 @@ withAttr attr k =
 attrList :: VarKind -> [TypeAttr]
 attrList k =
   S.toAscList $ typeAttrs k
-
-attrClosure :: TypeAttr -> S.Set TypeAttr
-attrClosure attr =
-  case attr of
-    Sized ->
-      S.singleton Sized
-    Actual ->
-      S.singleton Actual
 
 reifyAttr :: TypeAttr -> T.Text
 reifyAttr attr =
