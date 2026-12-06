@@ -124,38 +124,33 @@ data RawRequireItem
   = RawRequireItem Hint T.Text
 
 data PostRawProgram
-  = PostRawProgram Hint [(RawImport, C)] [(RawRequire, C)] [PostRawStmt]
+  = PostRawProgram Hint [(RawImport, C)] [PostRawStmt]
 
 data PostRawStmt
   = PostRawStmtDefineTerm
-      C
       (RawStmtKindTerm DD.DefiniteDescription)
       (RT.RawDef DD.DefiniteDescription)
   | PostRawStmtDefineType
-      C
       RawStmtKindType
       (RT.RawTypeDef DD.DefiniteDescription)
   | PostRawStmtDefineResource
-      C
       Hint
       IsActual
-      (DD.DefiniteDescription, C)
-      (C, RT.RawTerm) -- discarder
-      (C, RT.RawTerm) -- copier
-      (C, RT.RawTerm) -- resourceSize
-      C
+      DD.DefiniteDescription
+      RT.RawTerm -- discarder
+      RT.RawTerm -- copier
+      RT.RawTerm -- resourceSize
   | PostRawStmtTrope
-      C
       Hint
-      (DD.DefiniteDescription, C)
+      DD.DefiniteDescription
       (SE.Series RawTropeEntry)
   | PostRawStmtRule
       RuleKind
       Hint
       DD.DefiniteDescription
-  | PostRawStmtNominal C (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
-  | PostRawStmtForeign C (SE.Series RawForeignItem)
-  | PostRawStmtExpose C [RawExposeItem]
+  | PostRawStmtNominal (SE.Series (NominalTag, RT.RawNominalGeist DD.DefiniteDescription, Loc))
+  | PostRawStmtForeign (SE.Series RawForeignItem)
+  | PostRawStmtExpose [RawExposeItem]
   | PostRawStmtNamespace Hint DD.DefiniteDescription [PostRawStmt]
 
 data RawImportItem

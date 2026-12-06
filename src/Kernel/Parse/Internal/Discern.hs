@@ -123,7 +123,7 @@ raiseInvalidNumericLiteral m numericClass text =
 discernStmt :: H.Handle -> PostRawStmt -> App [WeakStmt]
 discernStmt h stmt = do
   case stmt of
-    PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist, body, endLoc}) -> do
+    PostRawStmtDefineTerm stmtKind (RT.RawDef {geist, body, endLoc}) -> do
       registerTopLevelName h stmt
       let functionName = fst $ RT.name geist
       let baseStage = if SK.isMetaStmtKind stmtKind then 1 else 0
@@ -150,7 +150,7 @@ discernStmt h stmt = do
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
       return [WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
-    PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
+    PostRawStmtDefineType stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
       registerTopLevelName h stmt
       let impParams = RT.extractParams $ RT.impParams typeGeist
       let defaultParams = SE.extract $ fst $ RT.defaultParams typeGeist
@@ -175,7 +175,7 @@ discernStmt h stmt = do
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
       return [WeakStmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
-    PostRawStmtDefineResource _ m isActual (dd, _) (_, discarder) (_, copier) (_, resourceSize) _ -> do
+    PostRawStmtDefineResource m isActual dd discarder copier resourceSize -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
@@ -188,7 +188,7 @@ discernStmt h stmt = do
       liftIO $ TopCandidate.insert (H.topCandidateHandle h') $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Constant}
       return [WeakStmtDefineResource m isActual dd resourceID unitType discarder' copier' resourceSize']
-    PostRawStmtTrope _ m (dd, _) tropeEntryList -> do
+    PostRawStmtTrope m dd tropeEntryList -> do
       registerTopLevelName h stmt
       let nameMapHandle' = NameMap.withCurrentTopLevelName (Just dd) (H.nameMapHandle h)
       let h' = h {H.nameMapHandle = nameMapHandle'}
@@ -205,19 +205,19 @@ discernStmt h stmt = do
       liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ do
         TopCandidate {loc = hintLocation m, dd = dd, kind = Function}
       return [WeakStmtRule kind m dd]
-    PostRawStmtNominal _ geistList -> do
+    PostRawStmtNominal geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
         NameMap.registerGeist (H.nameMapHandle h) tag geist
         geist' <- discernGeist h endLoc geist
         return (tag, geist')
       return [WeakStmtNominal geistList']
-    PostRawStmtForeign _ foreignList -> do
+    PostRawStmtForeign foreignList -> do
       let foreignList' = SE.extract foreignList
       ensureNoDuplicateForeignName h S.empty foreignList'
       foreignList'' <- mapM (mapM (discernType h)) foreignList'
       foreign' <- liftIO $ interpretForeign h foreignList''
       return [WeakStmtForeign foreign']
-    PostRawStmtExpose _ exportList -> do
+    PostRawStmtExpose exportList -> do
       exportList' <- mapM (discernExposeItem h) exportList
       return [WeakStmtExpose exportList']
     PostRawStmtNamespace m dd children -> do

@@ -108,7 +108,7 @@ interpret h t source cacheOrContent = do
       return (Right prog', logs)
 
 interpret' :: Handle -> Source.Source -> PostRawProgram -> App (([WeakStmt], TopLevelReferences), [L.Log])
-interpret' h currentSource (PostRawProgram m importList _ stmtList) = do
+interpret' h currentSource (PostRawProgram m importList stmtList) = do
   Import.interpretImport (importHandle h) m currentSource importList >>= activateImport h m currentSource
   stmtList'' <- Discern.discernStmtList (discernHandle h) stmtList
   NameMap.reportMissingDefinitions (Discern.nameMapHandle (discernHandle h))

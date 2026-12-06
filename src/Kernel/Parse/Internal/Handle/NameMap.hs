@@ -236,17 +236,17 @@ getGlobalNames stmtList = do
 _getGlobalNames :: PostRawStmt -> [NameEntry]
 _getGlobalNames stmt = do
   case stmt of
-    PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist}) ->
+    PostRawStmtDefineTerm stmtKind (RT.RawDef {geist}) ->
       getGlobalNamesFromDefTerm stmtKind geist
-    PostRawStmtDefineType _ stmtKind (RT.RawTypeDef {typeGeist}) ->
+    PostRawStmtDefineType stmtKind (RT.RawTypeDef {typeGeist}) ->
       getGlobalNamesFromDefType stmtKind typeGeist
     PostRawStmtRule kind m name -> do
       [(name, (m, Nothing, GN.Rule kind))]
     PostRawStmtNominal {} -> do
       []
-    PostRawStmtDefineResource _ m isActual (name, _) _ _ _ _ -> do
+    PostRawStmtDefineResource m isActual name _ _ _ -> do
       [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
-    PostRawStmtTrope _ m (name, _) _ -> do
+    PostRawStmtTrope m name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
       []

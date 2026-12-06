@@ -44,7 +44,6 @@ defineData m dataName dataParamsOrNone consInfoList loc = do
           }
   let formRule =
         PostRawStmtDefineType
-          []
           stmtKind
           ( RT.RawTypeDef
               { typeGeist = geist,
@@ -117,7 +116,6 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
                   m :< RT.DataIntro attr (name consInfo) dataArgs'' consImpArgs' (map fst expConsArgs')
       let introRule =
             PostRawStmtDefineTerm
-              []
               (SK.DataIntro (name consInfo) dataParams' consImpParams expConsParams discriminant)
               ( RT.RawDef
                   { geist =

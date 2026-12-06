@@ -117,16 +117,16 @@ parseSource h source cacheOrContent = do
       return $ Right $ snd prog
 
 postprocess :: Locator.Handle -> RawProgram -> PostRawProgram
-postprocess h (RawProgram m importList requireList stmtList) = do
+postprocess h (RawProgram m importList _ stmtList) = do
   let stmtList' = concatMap (postprocess' h [] . fst) stmtList
   let nominalNameList = concatMap collectNominalDecls stmtList'
   let stmtList'' = map (markNominalData nominalNameList) stmtList'
-  PostRawProgram m importList requireList stmtList''
+  PostRawProgram m importList stmtList''
 
 collectNominalDecls :: PostRawStmt -> [DD.DefiniteDescription]
 collectNominalDecls stmt =
   case stmt of
-    PostRawStmtNominal _ geistList ->
+    PostRawStmtNominal geistList ->
       flip map (SE.extract geistList) $ \(_, geist, _) -> fst $ RT.name geist
     PostRawStmtNamespace _ _ children ->
       concatMap collectNominalDecls children
@@ -136,9 +136,9 @@ collectNominalDecls stmt =
 markNominalData :: [DD.DefiniteDescription] -> PostRawStmt -> PostRawStmt
 markNominalData nominalNameList stmt =
   case stmt of
-    PostRawStmtDefineType c (SK.Data dataName dataParams consInfoList _) def
+    PostRawStmtDefineType (SK.Data dataName dataParams consInfoList _) def
       | dataName `elem` nominalNameList ->
-          PostRawStmtDefineType c (SK.Data dataName dataParams consInfoList True) def
+          PostRawStmtDefineType (SK.Data dataName dataParams consInfoList True) def
     PostRawStmtNamespace m name children ->
       PostRawStmtNamespace m name (map (markNominalData nominalNameList) children)
     _ ->
@@ -147,33 +147,33 @@ markNominalData nominalNameList stmt =
 postprocess' :: Locator.Handle -> [BN.BaseName] -> RawStmt -> [PostRawStmt]
 postprocess' h nsPath stmt = do
   case stmt of
-    RawStmtDefineTerm c stmtKind rawDef@(RT.RawDef {geist}) -> do
+    RawStmtDefineTerm _ stmtKind rawDef@(RT.RawDef {geist}) -> do
       let geist' = liftGeist h nsPath geist
       let stmtKind' = liftStmtKindTerm h nsPath stmtKind
-      [PostRawStmtDefineTerm c stmtKind' (rawDef {RT.geist = geist'})]
-    RawStmtDefineAlias c rawDef@(RT.RawTypeDef {typeGeist}) -> do
+      [PostRawStmtDefineTerm stmtKind' (rawDef {RT.geist = geist'})]
+    RawStmtDefineAlias _ rawDef@(RT.RawTypeDef {typeGeist}) -> do
       let geist' = liftGeist h nsPath typeGeist
-      [PostRawStmtDefineType c SK.Alias (rawDef {RT.typeGeist = geist'})]
+      [PostRawStmtDefineType SK.Alias (rawDef {RT.typeGeist = geist'})]
     RawStmtDefineData _ m (name, _) params consInfo loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let consInfo' = fmap (liftRawCons h nsPath) consInfo
       defineData m name' params (SE.extract consInfo') loc
-    RawStmtDefineResource c m isActual (name, c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5 -> do
+    RawStmtDefineResource _ m isActual (name, _) (_, discarder) (_, copier) (_, resourceSize) _ -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtDefineResource c m isActual (name', c1) (c2, discarder) (c3, copier) (c4, resourceSize) c5]
-    RawStmtTrope c m (name, c1) tropeEntryList -> do
+      [PostRawStmtDefineResource m isActual name' discarder copier resourceSize]
+    RawStmtTrope _ m (name, _) tropeEntryList -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtTrope c m (name', c1) tropeEntryList]
+      [PostRawStmtTrope m name' tropeEntryList]
     RawStmtRule kind _ m (name, _) (_, leaf, leafType) (_, node, nodeType) (_, root, rootType) _ loc -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       defineRule kind m name' (leaf, leafType) (node, nodeType) (root, rootType) loc
-    RawStmtNominal c geistList -> do
+    RawStmtNominal _ geistList -> do
       let geistList' = fmap (\(tag, geist, endLoc) -> (tag, liftGeist h nsPath geist, endLoc)) geistList
-      [PostRawStmtNominal c geistList']
-    RawStmtForeign m foreignList -> do
-      [PostRawStmtForeign m foreignList]
-    RawStmtExpose c exportList -> do
-      [PostRawStmtExpose c (SE.extract exportList)]
+      [PostRawStmtNominal geistList']
+    RawStmtForeign _ foreignList -> do
+      [PostRawStmtForeign foreignList]
+    RawStmtExpose _ exportList -> do
+      [PostRawStmtExpose (SE.extract exportList)]
     RawStmtNamespace _ m (name, _) _ children -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let children' = concatMap (postprocess' h (nsPath ++ [name]) . fst) children
@@ -219,7 +219,7 @@ registerTopLevelNames h source cacheOrContent = do
       let nameArrowList = NameMap.getGlobalNames' stmtList
       liftIO $ saveTopLevelNames h source nameArrowList
       ParamKey.insertMany (paramKeyHandle h) $ concatMap cachedParamKeyEntries stmtList
-    Right (PostRawProgram _ _ _ stmtList) -> do
+    Right (PostRawProgram _ _ stmtList) -> do
       let nameArrowList = NameMap.getGlobalNames stmtList
       liftIO $ saveTopLevelNames h source nameArrowList
       ParamKey.insertMany (paramKeyHandle h) $ concatMap rawParamKeyEntries stmtList
@@ -248,7 +248,7 @@ unusedTopLevelNameEntries (dd, (m, _, gn)) =
 rawParamKeyEntries :: PostRawStmt -> [ParamKey.Entry]
 rawParamKeyEntries stmt = do
   case stmt of
-    PostRawStmtDefineTerm _ stmtKind (RT.RawDef {geist}) -> do
+    PostRawStmtDefineTerm stmtKind (RT.RawDef {geist}) -> do
       let name = fst $ RT.name geist
       let isConstLike = RT.isConstLike geist
       let m = RT.hint geist
@@ -279,7 +279,7 @@ rawParamKeyEntries stmt = do
             ]
     PostRawStmtDefineType {} ->
       []
-    PostRawStmtNominal _ geistList ->
+    PostRawStmtNominal geistList ->
       flip concatMap (SE.extract geistList) $ \(tag, geist, _) ->
         if NT.isTermTag tag
           then do
