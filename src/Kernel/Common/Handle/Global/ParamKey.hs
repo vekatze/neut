@@ -25,7 +25,7 @@ import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.IsConstLike
-import Language.RawTerm.Key
+import Language.Common.Key
 import Logger.Hint
 import Prelude hiding (lookup, read)
 

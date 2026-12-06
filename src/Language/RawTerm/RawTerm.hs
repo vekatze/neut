@@ -55,11 +55,11 @@ import Language.Common.GlobalName qualified as GN
 import Language.Common.HoleID
 import Language.Common.IsConstLike
 import Language.Common.IsDestinationPassing
+import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Noema qualified as N
 import Language.Common.Rune qualified as R
 import Language.Common.VarKind (VarKind)
-import Language.RawTerm.Key
 import Language.RawTerm.LetKind (LetKind)
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant (NecessityVariant)

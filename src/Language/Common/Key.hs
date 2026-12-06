@@ -1,4 +1,4 @@
-module Language.RawTerm.Key (Key) where
+module Language.Common.Key (Key) where
 
 import Data.Text qualified as T
 

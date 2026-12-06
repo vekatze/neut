@@ -27,10 +27,10 @@ import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (isAnonymousName)
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
+import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
-import Language.RawTerm.Key
 import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as Locator
 import Language.RawTerm.Name qualified as N

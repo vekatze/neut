@@ -8,9 +8,9 @@ module Language.RawTerm.RawPattern
 where
 
 import Language.Common.CallSite (IsSourceArg)
+import Language.Common.Key
 import Language.Common.Rune qualified as RU
 import Language.Common.VarKind
-import Language.RawTerm.Key
 import Language.RawTerm.Name
 import Language.RawTerm.RawIdent
 import Logger.Hint

@@ -68,6 +68,7 @@ import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.IsConstLike (IsConstLike)
+import Language.Common.Key
 import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LocalDefKind qualified as LDK
@@ -85,7 +86,6 @@ import Language.Common.StmtKind qualified as SK
 import Language.Common.Text.Util
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
-import Language.RawTerm.Key
 import Language.RawTerm.LetKind (LetKind)
 import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as L
