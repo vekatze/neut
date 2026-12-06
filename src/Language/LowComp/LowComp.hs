@@ -105,7 +105,6 @@ type IsPure =
 data StackAllocInfo = StackAllocInfo
   { stackSlotID :: StackSlotID,
     stackElemType :: LowType,
-    stackIndexType :: LowType,
     stackSize :: Either Integer Value
   }
   deriving (Show)

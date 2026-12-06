@@ -23,16 +23,16 @@ import Language.LowComp.LowComp qualified as LC
 
 data Handle = Handle
   { dataSize :: DataSize,
-    intType :: LT.LowType,
-    stackSlotAlignment :: Int,
     allocatorSpec :: AllocatorSpec
   }
 
 new :: DataSize -> AllocatorSpec -> Handle
-new dataSize allocatorSpec = do
-  let intType = LT.PrimNum $ PT.Int $ dataSizeToIntSize dataSize
-  let stackSlotAlignment = slotByteSize
+new dataSize allocatorSpec =
   Handle {..}
+
+getIntType :: Handle -> LT.LowType
+getIntType ax =
+  LT.PrimNum $ PT.Int $ dataSizeToIntSize (dataSize ax)
 
 emitLowOp :: Handle -> LC.Op -> Builder
 emitLowOp ax lowOp = do
@@ -77,10 +77,10 @@ emitLowOp ax lowOp = do
       unwordsL
         [ "alloca",
           emitLowType (LC.stackElemType stackAllocInfo) <> ",",
-          emitLowType (LC.stackIndexType stackAllocInfo),
+          emitLowType (getIntType ax),
           emitSize (dataSize ax) (LC.stackSize stackAllocInfo)
             <> ", align "
-            <> intDec (stackSlotAlignment ax)
+            <> intDec slotByteSize
         ]
     LC.StackLifetimeStart {} ->
       ""
@@ -93,11 +93,11 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (callocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' num
             <> ", "
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"
@@ -109,7 +109,7 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (mallocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitSize (dataSize ax) size
             <> ")"
@@ -121,7 +121,7 @@ emitLowOp ax lowOp = do
           "@"
             <> TE.encodeUtf8Builder (mallocName $ allocatorSpec ax)
             <> "("
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"
@@ -135,7 +135,7 @@ emitLowOp ax lowOp = do
             <> "(ptr "
             <> emitValue' ptr
             <> ", "
-            <> emitLowType (intType ax)
+            <> emitLowType (getIntType ax)
             <> " "
             <> emitValue' size
             <> ")"

@@ -9,7 +9,7 @@ import Language.Common.DataSize qualified as DS
 import Language.Common.Ident
 import Language.Common.Ident.Reify
 import Language.Common.LowType qualified as LT
-import Language.Common.PrimNumSize (IntSize (IntSize8), dataSizeToIntSize)
+import Language.Common.PrimNumSize (IntSize (IntSize8))
 import Language.Common.PrimType qualified as PT
 import Language.LowComp.LowComp qualified as LC
 
@@ -288,7 +288,6 @@ cancelMallocFree dataSize axis lowComp =
                     LC.StackAllocInfo
                       { stackSlotID = allocID,
                         stackElemType = LT.PrimNum $ PT.Int IntSize8,
-                        stackIndexType = LT.PrimNum $ PT.Int (dataSizeToIntSize dataSize),
                         stackSize = size
                       }
               LC.Let x (LC.StackAlloc stackAllocInfo) $

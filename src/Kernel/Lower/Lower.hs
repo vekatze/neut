@@ -575,7 +575,6 @@ lowerCompPrimitive h codeOp k =
                     LC.StackAllocInfo
                       { stackSlotID = stackSlotID,
                         stackElemType = t',
-                        stackIndexType = indexType,
                         stackSize = Left n
                       }
               return . LC.Let ptrVar (LC.StackAlloc stackAllocInfo)
@@ -591,7 +590,6 @@ lowerCompPrimitive h codeOp k =
                         LC.StackAllocInfo
                           { stackSlotID = stackSlotID,
                             stackElemType = t',
-                            stackIndexType = indexType,
                             stackSize = Right sizeValue
                           }
                     )

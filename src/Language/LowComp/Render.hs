@@ -72,7 +72,7 @@ renderOp op =
     LC.Store lowType value pointer ->
       "store " <> renderLowType lowType <> " " <> renderValue value <> " " <> renderValue pointer
     LC.StackAlloc info ->
-      "stack-alloc " <> renderLowType (LC.stackElemType info) <> " " <> renderLowType (LC.stackIndexType info)
+      "stack-alloc " <> renderLowType (LC.stackElemType info)
     LC.StackLifetimeStart slot ->
       "stack-lifetime-start " <> tshow slot
     LC.StackLifetimeEnd slot ->

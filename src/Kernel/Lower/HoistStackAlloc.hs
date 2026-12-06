@@ -21,14 +21,12 @@ type ConflictGraph =
   IntMap.IntMap IntSet.IntSet
 
 data HoistableSlot = HoistableSlot
-  { hoistableByteSize :: Integer,
-    hoistableIndexType :: LT.LowType
+  { hoistableByteSize :: Integer
   }
 
 data PhysicalSlot = PhysicalSlot
   { physicalSlotID :: LC.StackSlotID,
     physicalByteSize :: Integer,
-    physicalIndexType :: LT.LowType,
     physicalMembers :: IntSet.IntSet
   }
 
@@ -60,8 +58,7 @@ collectHoistableSlotMap dataSize lowComp =
               IntMap.insert
                 (LC.stackSlotID stackAllocInfo)
                 ( HoistableSlot
-                    { hoistableByteSize = byteSize,
-                      hoistableIndexType = LC.stackIndexType stackAllocInfo
+                    { hoistableByteSize = byteSize
                     }
                 )
                 (collectHoistableSlotMap dataSize cont)
@@ -180,7 +177,6 @@ assignPhysicalSlot conflictGraph (physicalSlots, slotAssignment) (stackSlotID, h
             PhysicalSlot
               { physicalSlotID = stackSlotID,
                 physicalByteSize = hoistableByteSize hoistableSlot,
-                physicalIndexType = hoistableIndexType hoistableSlot,
                 physicalMembers = IntSet.singleton stackSlotID
               }
       (physicalSlot : physicalSlots, IntMap.insert stackSlotID stackSlotID slotAssignment)
@@ -260,7 +256,6 @@ prependPhysicalSlot physicalSlotIdentMap physicalSlot =
       LC.StackAllocInfo
         { stackSlotID = physicalSlotID physicalSlot,
           stackElemType = LT.PrimNum $ PT.Int IntSize8,
-          stackIndexType = physicalIndexType physicalSlot,
           stackSize = Left $ physicalByteSize physicalSlot
         }
   where
