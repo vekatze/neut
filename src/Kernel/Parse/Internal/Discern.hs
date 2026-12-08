@@ -397,9 +397,9 @@ discern h term =
     m :< RT.VarGlobal {} ->
       discernBareName h m term
     m :< RT.PiIntro _ def -> do
-      discernLambda h m def
+      discernLambda h m Nothing def
     m :< RT.PiIntroFunction _ def -> do
-      discernLambda h m def
+      discernLambda h m (Just $ fst $ RT.name $ RT.geist def) def
     m :< RT.PiElim e _ mImpArgs isDestinationCall _ expArgs _ mDefaultArgs -> do
       discernPiElim h m isDestinationCall e mImpArgs expArgs mDefaultArgs
     m :< RT.PiElimImplicit name _ impArgs -> do
@@ -1462,10 +1462,9 @@ plainKeyValueArg m key value isSourceArg =
       RT.kvValue = (value, isSourceArg)
     }
 
-discernLambda :: H.Handle -> Hint -> RT.FuncInfo -> App WT.WeakTerm
-discernLambda h m (RT.RawDef {geist, body, endLoc}) = do
+discernLambda :: H.Handle -> Hint -> Maybe T.Text -> RT.RawDef a -> App WT.WeakTerm
+discernLambda h m name (RT.RawDef {geist, body, endLoc}) = do
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let (name, _) = RT.name geist
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist

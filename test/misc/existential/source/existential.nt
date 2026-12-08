@@ -134,7 +134,7 @@ define named-in-every-position(s: shown) -> int {
   match s {
   | Shown<a>(v, f) =>
     let relay =
-      function (x: a) -> a {
+      function relay(x: a) -> a {
         x
       };
     define keep(x: a) -> a {

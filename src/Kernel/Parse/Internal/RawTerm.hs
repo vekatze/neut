@@ -392,7 +392,7 @@ rawTermLambda h = do
   let geist =
         RT.RawGeist
           { hint = m,
-            name = (Nothing, []),
+            name = ((), []),
             isConstLike = False,
             isDestinationPassing,
             impParams,
@@ -415,14 +415,10 @@ rawTermFunction h m c0 = do
   (defInfo, c) <- parseDef ArrowObject h functionName
   return (m :< RT.PiIntroFunction c0 defInfo, c)
 
-functionName :: Parser (Maybe T.Text, C)
-functionName =
-  choice
-    [ do
-        (name, c) <- baseName
-        return (Just $ BN.reify name, c),
-      return (Nothing, [])
-    ]
+functionName :: Parser (T.Text, C)
+functionName = do
+  (name, c) <- baseName
+  return (BN.reify name, c)
 
 rawTermKeyValuePair :: Handle -> Parser ((Hint, Key, C, C, RT.RawTerm), C)
 rawTermKeyValuePair h = do
@@ -1720,7 +1716,7 @@ withSourceMark isSource k =
 baseName :: Parser (BN.BaseName, C)
 baseName = do
   m <- getCurrentHint
-  (rawName, c) <- lexeme $ takeWhile1P Nothing (`S.notMember` nonBaseNameCharSet)
+  (rawName, c) <- lexeme $ takeWhile1P (Just "name") (`S.notMember` nonBaseNameCharSet)
   case BN.reflect m rawName of
     Left err ->
       lift $ throwError err

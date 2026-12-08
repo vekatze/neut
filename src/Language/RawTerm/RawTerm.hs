@@ -124,7 +124,7 @@ data RawTermF a
   = Var Name
   | VarGlobal DD.DefiniteDescription GN.GlobalName
   | PiIntro C FuncInfo
-  | PiIntroFunction C FuncInfo
+  | PiIntroFunction C DefInfo
   | PiElim a C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimImplicit Name C (SE.Series RawType)
   | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
@@ -262,7 +262,7 @@ type DefInfo =
   RawDef RawIdent
 
 type FuncInfo =
-  RawDef (Maybe T.Text)
+  RawDef ()
 
 data GeistKeys = GeistKeys
   { geistImpKeys :: [Key],
@@ -300,7 +300,7 @@ lam loc m varList codType e =
           { geist =
               RawGeist
                 { hint = m,
-                  name = (Nothing, []),
+                  name = ((), []),
                   isConstLike = False,
                   isDestinationPassing = False,
                   impParams = (SE.emptySeries (Just SE.Angle) SE.Comma, []),

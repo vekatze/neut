@@ -58,7 +58,7 @@ toDoc term =
     _ :< PiIntro c def -> do
       docFromLambda c def
     _ :< PiIntroFunction c def -> do
-      docFromDef (maybe D.Nil D.text) docFromDefaultParam "function" c def
+      docFromDef D.text docFromDefaultParam "function" c def
     _ :< PiElim e c1 mImpArgs isDestinationCall c2 expArgs c3 mDefaultArgs -> do
       PI.arrange
         [ PI.inject $ attachComment (c1 ++ c2 ++ c3) $ D.join [toDoc e, docFromDestinationMark isDestinationCall],
