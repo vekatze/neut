@@ -18,6 +18,7 @@ import {
   core::int.io {print-int-line},
   core::show.generic {to-doc},
   core::vector {access, from-list, length},
+  this::key-callee {add-key},
   this::key-caller {add-key-to},
 }
 
@@ -410,6 +411,10 @@ define apply-to-list(f: (xs: list(int))[n: int] -> int, xs: list(int)) -> int {
   f(xs)
 }
 
+define apply-to-five(f: (x: int)[k: int] -> int) -> int {
+  f(5)
+}
+
 define first-plus(!xs: list(int))[n: int := head-plus(xs)] -> int {
   add-int(head-plus(xs), n)
 }
@@ -442,6 +447,7 @@ define call-omitted-defaults() -> unit {
   expect-int("the default expression uses a list created at the call site\n", apply-to-new-list(first-plus), 4);
   expect-int("a generic function uses its first argument as the default value\n", head-of-second(pick-twice), 1);
   expect-int("the default expression needs a copy of `xs` after inlining\n", apply-to-new-list(nested-first), 6);
+  expect-int("a function passed from another file keeps its default value\n", apply-to-five(add-key), 5);
 }
 
 define main() -> unit {

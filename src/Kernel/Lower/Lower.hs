@@ -140,6 +140,7 @@ lower h stmtList auxStmtList = do
   liftIO $ forM DD.baseTypes $ \dd ->
     insDeclEnv h (DN.Internal dd) Arity.muxArity (FCT.Cod BLT.Pointer)
   stmtDefList <- catMaybes <$> mapM (lowerStmt h) stmtList
+  liftIO $ forM_ (mapMaybe C.getCompStmtName stmtList) $ insertReferencedName h . DD.getDefaultEnvDD
   auxDefList <- lowerAuxStmtList h auxNameSet auxStmtList
   LC.LowCodeNormal <$> liftIO (summarize h (stmtDefList ++ auxDefList))
 

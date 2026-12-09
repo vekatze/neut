@@ -519,10 +519,6 @@ toDestinationPassing h codType e = do
   sizeComp <- getSizeComp h codType
   return (Just dest, C.DestinationReturn (C.VarLocal dest) sizeComp e)
 
-defaultEnvTypeName :: DD.DefiniteDescription -> DD.DefiniteDescription
-defaultEnvTypeName dd =
-  DD.appendText dd "#default-env"
-
 hasDefaultParams :: Handle -> DD.DefiniteDescription -> IO Bool
 hasDefaultParams h name = do
   mType <- Type.lookup (typeHandle h) name
@@ -540,7 +536,7 @@ envTypeForGlobal h name = do
   return $
     if useImmediate
       then Sigma.immediateMux
-      else C.VarGlobal (defaultEnvTypeName name) Arity.muxArity
+      else C.VarGlobal (DD.getDefaultEnvDD name) Arity.muxArity
 
 getGlobalArity :: AttrVG.Attr -> Arity.Arity
 getGlobalArity AttrVG.Attr {arity, isDestinationPassing} = do
@@ -554,7 +550,7 @@ defaultLabelName dd index =
 registerDefaultEnvType :: Handle -> DD.DefiniteDescription -> [C.Value] -> IO ()
 registerDefaultEnvType h name defaultValues = do
   unless (null defaultValues) $ do
-    let envTypeName = defaultEnvTypeName name
+    let envTypeName = DD.getDefaultEnvDD name
     isAlreadyRegistered <- AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) envTypeName
     unless isAlreadyRegistered $ do
       selector <- Gensym.newIdentFromText (gensymHandle h) "selector"

@@ -21,6 +21,7 @@ module Language.Common.DefiniteDescription
     getRootDD,
     getClosureEnvDD,
     getLambdaDD,
+    getDefaultEnvDD,
     getMuDD,
     getKnotDD,
     getInstanceDD,
@@ -141,6 +142,10 @@ getRootDD dd =
 getClosureEnvDD :: DefiniteDescription -> DefiniteDescription
 getClosureEnvDD closureName =
   appendText closureName "#env"
+
+getDefaultEnvDD :: DefiniteDescription -> DefiniteDescription
+getDefaultEnvDD dd =
+  appendText dd "#default-env"
 
 getLambdaDD :: DefiniteDescription -> Maybe T.Text -> Int -> DefiniteDescription
 getLambdaDD dd mName i =
