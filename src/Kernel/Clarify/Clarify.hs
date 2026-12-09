@@ -608,8 +608,15 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
       isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) labelName
       unless isAlreadyRegistered $ do
         body <- clarifyTerm h labelContext value
-        let sourceFlags = map (const False) params
-        liftIO $ registerClosure h labelName O.Transparent False codType' sourceFlags params envLayout fvs body
+        keptParams <- liftIO $ forM params $ \(y, t) ->
+          if S.member y (freeVars value)
+            then do
+              keptName <- Gensym.newIdentFromText (gensymHandle h) (Ident.toText y <> "-kept")
+              copy <- Utility.toCopyApp (utilityHandle h) (C.VarLocal keptName) t
+              let paramCopy = ParamCopy {copyName = y, copyComp = copy}
+              return ClosureParam {paramName = keptName, paramType = t, paramIsSource = False, paramMode = Kept (Just paramCopy)}
+            else return ClosureParam {paramName = y, paramType = t, paramIsSource = False, paramMode = Kept Nothing}
+        liftIO $ registerClosure h labelName O.Transparent False codType' keptParams envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
       let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context
@@ -1639,7 +1646,8 @@ returnClosure h context lamID mName opacity isDestinationPassing codType fvs xts
   unless isAlreadyRegistered $ do
     let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
     codType' <- clarifyType h codTypeContext codType
-    liftIO $ registerClosure h name opacity isDestinationPassing codType' sourceFlags xts'' envLayout fvs'' e
+    let params = zipWith (\isSource (x, t) -> ClosureParam {paramName = x, paramType = t, paramIsSource = isSource, paramMode = Consumed}) sourceFlags xts''
+    liftIO $ registerClosure h name opacity isDestinationPassing codType' params envLayout fvs'' e
   return $
     C.UpIntro $
       C.SigmaIntro
@@ -1655,19 +1663,56 @@ closureEnvLayout h fvs = do
     StorageWidth.storageWidthOf (dataHandle h) (optDataHandle h) (substHandle h) m t
   return $ CL.naturalCell (dataSize h) $ map CL.StoredDirect widths
 
+data ParamCopy = ParamCopy
+  { copyName :: Ident,
+    copyComp :: C.Comp
+  }
+
+data ParamMode
+  = Consumed
+  | Kept (Maybe ParamCopy)
+
+data ClosureParam = ClosureParam
+  { paramName :: Ident,
+    paramType :: C.Comp,
+    paramIsSource :: Bool,
+    paramMode :: ParamMode
+  }
+
+getConsumedBinders :: [ClosureParam] -> [(Ident, C.Comp)]
+getConsumedBinders params =
+  flip mapMaybe params $ \param ->
+    case paramMode param of
+      Consumed ->
+        Just (paramName param, paramType param)
+      Kept Nothing ->
+        Nothing
+      Kept (Just copy) ->
+        Just (copyName copy, paramType param)
+
+getCopyBindings :: [ClosureParam] -> [(Ident, C.Comp)]
+getCopyBindings params =
+  flip mapMaybe params $ \param ->
+    case paramMode param of
+      Consumed ->
+        Nothing
+      Kept Nothing ->
+        Nothing
+      Kept (Just copy) ->
+        Just (copyName copy, copyComp copy)
+
 registerClosure ::
   Handle ->
   DD.DefiniteDescription ->
   O.Opacity ->
   Bool ->
   C.Comp ->
-  [Bool] ->
-  [(Ident, C.Comp)] ->
+  [ClosureParam] ->
   CL.CellLayout ->
   [(Ident, C.Comp)] ->
   C.Comp ->
   IO ()
-registerClosure h name opacity isDestinationPassing codType sourceFlags xts envLayout fvs e = do
+registerClosure h name opacity isDestinationPassing codType params envLayout fvs e = do
   (envVarName, envVar) <- Gensym.createVar (gensymHandle h) "env"
   (switchVarName, switchVar) <- Gensym.createVar (gensymHandle h) "switch"
   let envEntries = fvs
@@ -1687,7 +1732,11 @@ registerClosure h name opacity isDestinationPassing codType sourceFlags xts envL
         zipWith (\(x, _) slotVar -> (x, C.Primitive (C.Magic (LM.Load BLT.slot slotVar)))) envEntries slotVarList
   let unpackEnv = Utility.bindLet (allocList ++ [(hole, enumElim)] ++ loadList)
   let suffixParams = [envVarName, switchVarName]
-  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts (fvs ++ xts) suffixParams unpackEnv e'
+  let xts = map (\param -> (paramName param, paramType param)) params
+  let sourceFlags = map paramIsSource params
+  let consumedBinders = getConsumedBinders params
+  let bindCopies = Utility.bindLet $ getCopyBindings params
+  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts (fvs ++ consumedBinders) suffixParams (unpackEnv . bindCopies) e'
   AuxEnv.insert (auxEnvHandle h) name stmt
 
 callClosure ::
@@ -1711,10 +1760,12 @@ callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
   let args = impVals ++ expArgVals ++ defVals ++ [envVar, flag]
   callComp <- buildCall h kind lamVar args
   let closureLayout = DI.closureLayout (dataSize h)
+  let overridesAllDefaults = all (isJust . snd) defaultArgsWithPassings
+  let argBindings = zip (impNames ++ expNames ++ defNames) (impComps ++ expComps ++ defComps)
   return $
     Utility.bindLet [(closureVarName, e)] $
       C.SigmaElim (not $ CC.isNoetic kind) 0 closureLayout [envTypeVarName, envVarName, lamVarName] closureVar $
-        Utility.bindLet (zip (impNames ++ expNames ++ defNames) (impComps ++ expComps ++ defComps)) $
+        Utility.bindLetWithReducibility overridesAllDefaults argBindings $
           foldr ($) callComp expArgBindings
 
 passExpArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)

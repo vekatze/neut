@@ -397,6 +397,53 @@ define scale-early(x: int)[factor: int := 2] -> int {
   mul-int(x, factor)
 }
 
+define head-plus(xs: list(int))[n: int := 1] -> int {
+  match xs {
+  | Cons(x, _) =>
+    add-int(x, n)
+  | Nil =>
+    n
+  }
+}
+
+define apply-to-list(f: (xs: list(int))[n: int] -> int, xs: list(int)) -> int {
+  f(xs)
+}
+
+define first-plus(!xs: list(int))[n: int := head-plus(xs)] -> int {
+  add-int(head-plus(xs), n)
+}
+
+define apply-to-new-list(f: (!xs: list(int))[n: int] -> int) -> int {
+  f(Cons(1, Cons(2, Nil)))
+}
+
+define pick-twice<a>(!x: a)[y: a := x] -> pair(a, a) {
+  Pair(x, y)
+}
+
+define head-of-second(f: <a>(!x: a)[y: a] -> pair(a, a)) -> int {
+  let Pair(xs, ys) = f(Cons(1, Cons(2, Nil)));
+  let _ = xs;
+  match ys {
+  | Cons(z, _) =>
+    z
+  | Nil =>
+    0
+  }
+}
+
+define nested-first(!xs: list(int))[n: int := first-plus(xs)] -> int {
+  add-int(head-plus(xs), n)
+}
+
+define call-omitted-defaults() -> unit {
+  expect-int("computing the default value leaves the linear argument available to the function\n", apply-to-list(head-plus, Cons(10, Nil)), 11);
+  expect-int("the default expression uses a list created at the call site\n", apply-to-new-list(first-plus), 4);
+  expect-int("a generic function uses its first argument as the default value\n", head-of-second(pick-twice), 1);
+  expect-int("the default expression needs a copy of `xs` after inlining\n", apply-to-new-list(nested-first), 6);
+}
+
 define main() -> unit {
   call-default-top();
   call-default-list();
@@ -415,6 +462,7 @@ define main() -> unit {
   expect-int("key argument names a variable of the caller\n", add-key-to(7), 107);
   call-defaults-evaluated-once();
   call-scale-early();
+  call-omitted-defaults();
 }
 
 define zen() -> unit {
