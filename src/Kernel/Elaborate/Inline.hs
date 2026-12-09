@@ -533,8 +533,19 @@ inlineNormal h term = do
   case rawTerm of
     m :< TM.Var x ->
       fromMaybe (asValue rawTerm) <$> lookupPendingTerm h m x
-    _ :< TM.VarGlobal {} ->
-      return $ asValue rawTerm
+    m :< TM.VarGlobal attr dd
+      | not (isCompileStage (currentStage h)),
+        not (isInsideBoundaryUnquote h),
+        Just defInfo <- Map.lookup dd (dmap (definitions h)),
+        defKind defInfo == DefineMeta -> do
+          instanceName <- findOrCreateRunTimeInstance h m dd defInfo
+          return $ asValue $ m :< TM.VarGlobal attr instanceName
+      | not (isInsideBoundaryUnquote h),
+        HS.member dd (declaredExpandedSet (definitions h)),
+        not (Map.member dd (dmap (definitions h))) ->
+          raiseUseBeforeDefinition h m dd
+      | otherwise ->
+          return $ asValue rawTerm
     m :< TM.PiIntro attr@(AttrL.Attr {lamKind}) impParams expParams defaultParams e
       | Just _ <- getTemplateSelf lamKind ->
           asValue <$> liftIO (applyPending h rawTerm)
@@ -600,7 +611,7 @@ inlineNormal h term = do
                   template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
                   instantiate m template
           | otherwise -> do
-              let canReduce = canReduceByLamKind lamKind
+              let canReduce = canReduceByLamKind h lamKind
               let selfBinding = withSelfReference lamKind e'
               reduceApplication selfBinding (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
                 let paramIds = map (\((_, _, x, _), _) -> x) params
@@ -619,7 +630,7 @@ inlineNormal h term = do
                 else instantiate mUse template
           | Just defInfo <- Map.lookup dd dmap -> do
               let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
-              let canReduce = canInlineDefKind defKind
+              let canReduce = canInlineDefKind h defKind
               reduceApplication id (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
                 let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
                 remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
@@ -640,8 +651,7 @@ inlineNormal h term = do
                   registerResidual h residual
         (mUse :< TM.VarGlobal _ dd)
           | HS.member dd declaredExpandedSet ->
-              raiseError mUse $
-                "`" <> ModulePath.renderDD (modulePathMap h) dd <> "` cannot be evaluated before its definition"
+              raiseUseBeforeDefinition h mUse dd
         _ ->
           registerResidual h residual
     m :< TM.DataIntro attr consName dataArgs consImpArgs consArgs -> do
@@ -1461,6 +1471,23 @@ findOrCreateTemplateInstance h m isDestinationPassing template instanceKey calle
     TD.Definition {..} <- generalizeOverTypeVars h m callerTypeVars inlined
     return $ Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType body
 
+findOrCreateRunTimeInstance :: Handle -> Hint -> DD.DefiniteDescription -> DefInfo -> App DD.DefiniteDescription
+findOrCreateRunTimeInstance h m dd defInfo = do
+  let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType} = defInfo
+  let definition =
+        TD.Definition
+          { TD.impParams = defImpParams,
+            TD.expParams = defExpParams,
+            TD.defaultParams = defDefaultParams,
+            TD.codType = codType,
+            TD.body = defBody
+          }
+  (instanceKey, _) <- makeInstanceKey h m []
+  findOrCreateInstance h dd instanceKey $ \instanceName -> do
+    inlined <- inlineInstanceDefinition h m dd DefineMeta (Subst.typeOnly IntMap.empty) [] definition
+    let TD.Definition {TD.impParams, TD.expParams, TD.defaultParams, TD.codType = codType', TD.body} = inlined
+    return $ Stmt.StmtDefineTerm False False SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType' body
+
 findOrCreateInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> (DD.DefiniteDescription -> App Stmt.Stmt) -> App DD.DefiniteDescription
 findOrCreateInstance h dd instanceKey makeStmt = do
   mInstanceName <- lookupInstance h dd instanceKey
@@ -1549,11 +1576,13 @@ registerLocalTemplate h m templateTerm identity (_, _, selfId, codType) impParam
       liftIO $ modifyIORef' (localTemplateMap h) $ Map.insert g template
       return template
 
-canReduceByLamKind :: LK.LamKindF a -> Bool
-canReduceByLamKind lamKind =
+canReduceByLamKind :: Handle -> LK.LamKindF a -> Bool
+canReduceByLamKind h lamKind =
   case lamKind of
     LK.Normal {} ->
       True
+    LK.Fix LDK.DefineMeta _ _ ->
+      isCompileStage (currentStage h)
     LK.Fix kind _ _ ->
       not $ O.isOpaque $ LDK.toOpacity kind
 
@@ -1573,10 +1602,17 @@ isCompileStage :: Int -> Bool
 isCompileStage stage =
   stage >= 1
 
-canInlineDefKind :: DefKind -> Bool
-canInlineDefKind dk =
+raiseUseBeforeDefinition :: Handle -> Hint -> DD.DefiniteDescription -> App a
+raiseUseBeforeDefinition h m dd =
+  raiseError m $
+    "`" <> ModulePath.renderDD (modulePathMap h) dd <> "` cannot be evaluated before its definition"
+
+canInlineDefKind :: Handle -> DefKind -> Bool
+canInlineDefKind h dk =
   case dk of
     Define ->
       False
+    DefineMeta ->
+      isCompileStage (currentStage h)
     _ ->
       True

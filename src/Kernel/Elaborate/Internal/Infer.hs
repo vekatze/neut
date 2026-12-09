@@ -43,7 +43,6 @@ import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
-import Language.Common.CodeVariant qualified as CV
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
@@ -333,7 +332,6 @@ infer h term =
       return (m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2', t2)
     m :< WT.CodeIntro codeVariant e -> do
       (e', t) <- infer h e
-      requirePromotable h codeVariant m t
       return (m :< WT.CodeIntro codeVariant e', m :< WT.Code t)
     m :< WT.CodeElim e -> do
       tInner <- liftIO $ newTypeHole h m (varEnv h)
@@ -558,8 +556,7 @@ check h term expected =
       e2' <- check h e2 expected
       return $ m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2'
     m :< WT.CodeIntro codeVariant e -> do
-      (e', t) <- checkContent h m (\t -> m :< WT.Code t) expected e
-      requirePromotable h codeVariant m t
+      (e', _) <- checkContent h m (\t -> m :< WT.Code t) expected e
       return $ m :< WT.CodeIntro codeVariant e'
     m :< WT.CodeElim e -> do
       e' <- check h e (m :< WT.Code expected)
@@ -1294,14 +1291,6 @@ closedTypeAttrs k =
 require :: Handle -> VK.TypeAttr -> ObligationSite -> Hint -> WT.WeakType -> App ()
 require h attr site m t = do
   liftIO $ modifyIORef' (typeObligations h) (TypeObligation attr site m t :)
-
-requirePromotable :: Handle -> CV.CodeVariant -> Hint -> WT.WeakType -> App ()
-requirePromotable h codeVariant m t =
-  case codeVariant of
-    CV.CodeVariantC ->
-      require h VK.Actual PromoteTarget m t
-    CV.CodeVariantK ->
-      return ()
 
 requireSizedForDestinationPassingResult :: Handle -> PK.PiKind -> Hint -> WT.WeakType -> App ()
 requireSizedForDestinationPassingResult h piKind m cod =

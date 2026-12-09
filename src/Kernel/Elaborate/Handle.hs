@@ -121,7 +121,6 @@ data ObligationSite
   | DestinationPassingResult
   | Instantiation
   | LiftTarget
-  | PromoteTarget
   | InlineField
 
 data TypeObligation
