@@ -210,6 +210,9 @@ rawTerm' mode h m headSymbol c = do
       rawTermWith h m c
     "admit" -> do
       rawTermAdmit m c
+    "inferred" -> do
+      spec <- liftIO $ AS.createHole (gensymHandle h)
+      rawTermLambda h m spec c
     _
       | Just attr <- VK.fromDeclarableText headSymbol -> do
           (attrs, c') <- declaredAttrsAfter attr c
@@ -426,10 +429,17 @@ rawTermFunction h m c0 = do
   (defInfo, c) <- parseDef ArrowObject h functionName
   return (m :< RT.PiIntroFunction c0 defInfo, c)
 
-attrSpec :: Parser (AS.AttrSpec, C)
-attrSpec = do
-  (attrs, c) <- declaredAttrs
-  return (AS.Declared attrs, c)
+attrSpec :: Handle -> Parser (AS.AttrSpec, C)
+attrSpec h =
+  choice
+    [ do
+        c <- keyword "inferred"
+        spec <- liftIO $ AS.createHole (gensymHandle h)
+        return (spec, c),
+      do
+        (attrs, c) <- declaredAttrs
+        return (AS.Declared attrs, c)
+    ]
 
 functionName :: Parser (T.Text, C)
 functionName = do
@@ -742,7 +752,7 @@ parseGeistWith ::
   Parser (a, C) ->
   Parser (RT.RawGeistF v a, C)
 parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
-  (typeAttrs, cAttrs) <- attrSpec
+  (typeAttrs, cAttrs) <- attrSpec h
   m <- getCurrentHint
   (name, cName) <- nameParser
   impParams <- impParamsParser
@@ -1445,7 +1455,7 @@ rawTermEmbedIntro h m c1 = do
 
 rawTermCodeIntro :: Handle -> CV.CodeVariant -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermCodeIntro h codeVariant m c1 = do
-  (spec, cSpec) <- attrSpec
+  (spec, cSpec) <- attrSpec h
   (c2, (e, c)) <- betweenBrace $ rawExpr h
   return (m :< RT.CodeIntro codeVariant spec (c1 ++ cSpec) c2 e, c)
 

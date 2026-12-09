@@ -58,6 +58,10 @@ define-meta _promoted-sync-code(n: int) -> sync 'int {
   promote sync {n}
 }
 
+define-meta _promoted-inferred-code(n: int) -> actual sync 'int {
+  promote inferred {n}
+}
+
 define-meta _add-in-sync-function(c: sync 'int) -> 'int {
   quote {
     _apply-sync(
@@ -96,6 +100,7 @@ define test-code() -> unit {
   assert("`quote` with `sync`", eq-int(unquote {_sync-code()}, 3));
   assert("`quote` with `actual` and `sync`", eq-int(unquote {_actual-sync-code(5)}, 7));
   assert("`promote` with `sync`", eq-int(unquote {_promoted-sync-code(4)}, 4));
+  assert("`promote` with inferred attributes", eq-int(unquote {_promoted-inferred-code(6)}, 6));
   assert("a `sync` function captures `sync` code", eq-int(unquote {_add-in-sync-function(quote sync {2})}, 3));
   _check-switch-and-free-variables(2);
 }
@@ -182,11 +187,34 @@ define test-meta() -> unit {
   assert("a promoted `sync` lambda", eq-int(_apply-sync(unquote {_promote-sync()}, 3), 4));
 }
 
+define-meta _add-sync(c: sync 'int, d: 'int) -> 'int {
+  quote {
+    _apply-sync(
+      sync (x: int) => {
+        add-int(x, unquote {c})
+      },
+      unquote {d},
+    )
+  }
+}
+
+define test-inferred() -> unit {
+  let k = 10;
+  assert("a lambda with inferred attributes", eq-int(_apply-sync(inferred (x: int) => {add-int(x, k)}, 1), 11));
+  assert("a named function with inferred attributes", eq-int(_apply-sync(function inferred g(x: int) -> int {add-int(x, k)}, 2), 12));
+  assert("`quote` with inferred attributes", eq-int(unquote {_add-sync(quote inferred {k}, quote inferred {3})}, 13));
+  let g = inferred (x: int) => {add-int(x, k)};
+  assert("a later use determines the lambda's attributes", eq-int(_apply-sync(g, 5), 15));
+  let f = if eq-int(k, 10) {inferred (x: int) => {x}} else {inferred (x: int) => {add-int(x, k)}};
+  assert("a later use determines the attributes of both branches", eq-int(_apply-sync(f, 6), 6));
+}
+
 define test-attribute() -> unit {
   test-syntax();
   test-capture();
   test-value();
   test-exact();
   test-meta();
-  test-code()
+  test-code();
+  test-inferred()
 }

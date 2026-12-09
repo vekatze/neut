@@ -2048,7 +2048,7 @@ getDeclaredAttrs m spec =
     AS.Declared attrs ->
       return attrs
     AS.Inferred _ ->
-      raiseError m "Could not infer the attributes here"
+      raiseError m "A top-level definition cannot be `inferred`"
 
 ensureLocalDefStage :: Hint -> H.Handle -> LDK.LocalDefKind -> App ()
 ensureLocalDefStage m h kind =
