@@ -112,8 +112,8 @@ toTextIndented kit term =
           <> toTextIndented (atLevel kit 0) e1
           <> "; "
           <> toTextIndented (atLevel kit 0) e2
-    _ :< WT.CodeIntro codeVariant _ e ->
-      indentText (level kit) (CV.toText codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
+    _ :< WT.CodeIntro codeVariant attrs e ->
+      indentText (level kit) (CV.toText codeVariant <> " " <> showAttrs (AS.reifyAttrs attrs) <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.CodeElim e ->
       indentText (level kit) ("unquote " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.TauIntro ty ->
@@ -579,8 +579,8 @@ toTextType' h ty =
       "&" <> toTextType' h t
     _ :< WT.Embed t ->
       "$" <> toTextType' h t
-    _ :< WT.Code _ t ->
-      "'" <> toTextType' h t
+    _ :< WT.Code attrs t ->
+      showAttrs (AS.reifyAttrs attrs) <> "'" <> toTextType' h t
     _ :< WT.PrimType pt ->
       PT.toText pt
     _ :< WT.Void ->

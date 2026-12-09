@@ -150,7 +150,10 @@ rawType' h m headSymbol c =
     _
       | Just attr <- VK.fromDeclarableText headSymbol -> do
           (attrs, c') <- declaredAttrsAfter attr c
-          rawTypePi h m attrs c'
+          choice
+            [ rawTypeCode h m attrs c',
+              rawTypePi h m attrs c'
+            ]
     _ -> do
       (nameText, c') <- extendLocatorSuffix headSymbol c
       if T.null nameText
@@ -161,7 +164,7 @@ rawType' h m headSymbol c =
               rawTypeBox h,
               rawTypeBoxNoema h,
               rawTypeEmbed h,
-              rawTypeCode h,
+              rawTypeCode h m S.empty [],
               rawTypeOption h
             ]
         else do
@@ -1442,8 +1445,9 @@ rawTermEmbedIntro h m c1 = do
 
 rawTermCodeIntro :: Handle -> CV.CodeVariant -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermCodeIntro h codeVariant m c1 = do
+  (spec, cSpec) <- attrSpec
   (c2, (e, c)) <- betweenBrace $ rawExpr h
-  return (m :< RT.CodeIntro codeVariant AS.empty c1 c2 e, c)
+  return (m :< RT.CodeIntro codeVariant spec (c1 ++ cSpec) c2 e, c)
 
 rawTermTauIntro :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermTauIntro h m c1 = do
@@ -1476,12 +1480,11 @@ rawTypeEmbed h = do
   (t, c) <- rawType h
   return (m :< RT.Embed t, c1 ++ c)
 
-rawTypeCode :: Handle -> Parser (RT.RawType, C)
-rawTypeCode h = do
-  m <- getCurrentHint
+rawTypeCode :: Handle -> Hint -> S.Set VK.TypeAttr -> C -> Parser (RT.RawType, C)
+rawTypeCode h m attrs cAttrs = do
   c1 <- delimiter "'"
   (t, c) <- rawType h
-  return (m :< RT.Code S.empty t, c1 ++ c)
+  return (m :< RT.Code attrs t, cAttrs ++ c1 ++ c)
 
 rawTypeOption :: Handle -> Parser (RT.RawType, C)
 rawTypeOption h = do

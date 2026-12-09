@@ -44,6 +44,7 @@ import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
+import Language.Common.CodeVariant qualified as CV
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
@@ -332,9 +333,8 @@ infer h term =
       (castSeq', mxt', e1', uncastSeq') <- inferBoxElimHead h castSeq mxt e1 uncastSeq
       (e2', t2) <- infer h e2
       return (m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2', t2)
-    m :< WT.CodeIntro codeVariant attrs e -> do
-      (e', t) <- infer h e
-      return (m :< WT.CodeIntro codeVariant attrs e', m :< WT.Code attrs t)
+    m :< WT.CodeIntro codeVariant attrs e ->
+      inferCodeIntro h m Nothing codeVariant attrs e
     m :< WT.CodeElim e -> do
       (e', _, tInner) <- inferCode h m e
       return (m :< WT.CodeElim e', tInner)
@@ -498,7 +498,8 @@ infer h term =
           let intType = WT.intType m
           (fallback', attrs, contentType) <- inferCode h m fallback
           let fallbackType = m :< WT.Code attrs contentType
-          (key', _) <- checkCode h m key intType
+          (key', keyAttrs) <- checkCode h m key intType
+          requireAttrs h attrs SwitchKey m (m :< WT.Code keyAttrs intType)
           let clauseType = makeWeakPairType m moduleID intType fallbackType
           clauses' <- check h clauses $ makeWeakListType m moduleID clauseType
           return (m :< WT.Magic (M.WeakMagic $ M.MakeSwitch moduleID key' fallback' clauses'), fallbackType)
@@ -554,9 +555,8 @@ check h term expected =
       (castSeq', mxt', e1', uncastSeq') <- inferBoxElimHead h castSeq mxt e1 uncastSeq
       e2' <- check h e2 expected
       return $ m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2'
-    m :< WT.CodeIntro codeVariant attrs e -> do
-      (e', _) <- checkContent h m (\t -> m :< WT.Code attrs t) expected e
-      return $ m :< WT.CodeIntro codeVariant attrs e'
+    m :< WT.CodeIntro codeVariant attrs e ->
+      fst <$> inferCodeIntro h m (Just expected) codeVariant attrs e
     m :< WT.CodeElim e -> do
       (e', _) <- checkCode h m e expected
       return $ m :< WT.CodeElim e'
@@ -596,6 +596,25 @@ checkCode h m e content = do
   attrs <- liftIO $ AS.createHole (gensymHandle h)
   e' <- check h e (m :< WT.Code attrs content)
   return (e', attrs)
+
+inferCodeIntro ::
+  Handle ->
+  Hint ->
+  Maybe WT.WeakType ->
+  CV.CodeVariant ->
+  AS.AttrSpec ->
+  WT.WeakTerm ->
+  App (WT.WeakTerm, WT.WeakType)
+inferCodeIntro h m expected codeVariant attrs e = do
+  (e', t) <-
+    case expected of
+      Nothing ->
+        infer h e
+      Just expectedType ->
+        checkContent h m (\t -> m :< WT.Code attrs t) expectedType e
+  let code = m :< WT.CodeIntro codeVariant attrs e'
+  requireAttrsForCapture h m CodeClosure attrs code
+  return (code, m :< WT.Code attrs t)
 
 checkContent ::
   Handle ->

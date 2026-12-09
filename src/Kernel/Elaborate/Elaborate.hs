@@ -565,12 +565,16 @@ obligationErrorMessage attrs attr site message =
       "An inline field cannot have " <> message <> "."
     Capture closureKind x ->
       describeClosureKind closureKind <> " with `" <> T.unwords (VK.reifyAttrs attrs) <> "` cannot capture `" <> Ident.toText x <> "` of " <> message <> "."
+    SwitchKey ->
+      describeClosureKind CodeClosure <> " with `" <> T.unwords (VK.reifyAttrs attrs) <> "` cannot use a key of " <> message <> "."
 
 describeClosureKind :: ClosureKind -> T.Text
 describeClosureKind closureKind =
   case closureKind of
     FunctionClosure ->
       "A function"
+    CodeClosure ->
+      "Code"
 
 declareTypeAttrs :: Handle -> VK.VarKind -> Ident -> App ()
 declareTypeAttrs h k x = do
@@ -616,6 +620,9 @@ checkStructuralAttr h attr dataNameSet m t = do
       | VK.isPreservedByNoema attr ->
           checkStructuralAttr h attr dataNameSet m tInner
     _ :< TM.Pi _ attrs _ _ _ _
+      | S.member attr attrs ->
+          return $ Right ()
+    _ :< TM.Code attrs _
       | S.member attr attrs ->
           return $ Right ()
     _ :< TM.Embed _ ->

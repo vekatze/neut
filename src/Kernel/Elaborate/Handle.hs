@@ -126,9 +126,11 @@ data ObligationSite
   | LiftTarget
   | InlineField
   | Capture ClosureKind Ident
+  | SwitchKey
 
 data ClosureKind
   = FunctionClosure
+  | CodeClosure
 
 data TypeObligation
   = TypeObligation AS.AttrSpec ObligationSite Hint WT.WeakType
