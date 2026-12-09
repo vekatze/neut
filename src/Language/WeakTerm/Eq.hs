@@ -45,9 +45,9 @@ eqType (_ :< ty1) (_ :< ty2)
   | WT.Embed t1 <- ty1,
     WT.Embed t2 <- ty2 =
       eqType t1 t2
-  | WT.Code t1 <- ty1,
-    WT.Code t2 <- ty2 =
-      eqType t1 t2
+  | WT.Code attrs1 t1 <- ty1,
+    WT.Code attrs2 t2 <- ty2 =
+      attrs1 == attrs2 && eqType t1 t2
   | WT.PrimType pt1 <- ty1,
     WT.PrimType pt2 <- ty2 =
       pt1 == pt2

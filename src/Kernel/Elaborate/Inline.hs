@@ -924,9 +924,9 @@ inlineType' h ty = do
     m :< TM.Embed t -> do
       t' <- inlineType' h t
       return $ m :< TM.Embed t'
-    m :< TM.Code t -> do
+    m :< TM.Code attrs t -> do
       t' <- inlineType' h t
-      return $ m :< TM.Code t'
+      return $ m :< TM.Code attrs t'
     _ :< TM.PrimType {} ->
       return ty
     _ :< TM.Void ->

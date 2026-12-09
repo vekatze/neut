@@ -1414,7 +1414,7 @@ rawTermEmbedIntro h m c1 = do
 rawTermCodeIntro :: Handle -> CV.CodeVariant -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermCodeIntro h codeVariant m c1 = do
   (c2, (e, c)) <- betweenBrace $ rawExpr h
-  return (m :< RT.CodeIntro codeVariant c1 c2 e, c)
+  return (m :< RT.CodeIntro codeVariant AS.empty c1 c2 e, c)
 
 rawTermTauIntro :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermTauIntro h m c1 = do
@@ -1452,7 +1452,7 @@ rawTypeCode h = do
   m <- getCurrentHint
   c1 <- delimiter "'"
   (t, c) <- rawType h
-  return (m :< RT.Code t, c1 ++ c)
+  return (m :< RT.Code S.empty t, c1 ++ c)
 
 rawTypeOption :: Handle -> Parser (RT.RawType, C)
 rawTypeOption h = do

@@ -331,12 +331,12 @@ infer h term =
       (castSeq', mxt', e1', uncastSeq') <- inferBoxElimHead h castSeq mxt e1 uncastSeq
       (e2', t2) <- infer h e2
       return (m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2', t2)
-    m :< WT.CodeIntro codeVariant e -> do
+    m :< WT.CodeIntro codeVariant attrs e -> do
       (e', t) <- infer h e
-      return (m :< WT.CodeIntro codeVariant e', m :< WT.Code t)
+      return (m :< WT.CodeIntro codeVariant attrs e', m :< WT.Code attrs t)
     m :< WT.CodeElim e -> do
       tInner <- liftIO $ newTypeHole h m (varEnv h)
-      e' <- check h e (m :< WT.Code tInner)
+      e' <- check h e (m :< WT.Code AS.empty tInner)
       return (m :< WT.CodeElim e', tInner)
     m :< WT.TauIntro ty -> do
       ty' <- inferType h ty
@@ -497,15 +497,15 @@ infer h term =
         M.MakeSwitch moduleID key fallback clauses -> do
           let intType = WT.intType m
           hole <- liftIO $ newTypeHole h m (varEnv h)
-          let fallbackType = m :< WT.Code hole
-          key' <- check h key (m :< WT.Code intType)
+          let fallbackType = m :< WT.Code AS.empty hole
+          key' <- check h key (m :< WT.Code AS.empty intType)
           fallback' <- check h fallback fallbackType
           let clauseType = makeWeakPairType m moduleID intType fallbackType
           clauses' <- check h clauses $ makeWeakListType m moduleID clauseType
           return (m :< WT.Magic (M.WeakMagic $ M.MakeSwitch moduleID key' fallback' clauses'), fallbackType)
         M.FreeVariables moduleID code -> do
           hole <- liftIO $ newTypeHole h m (varEnv h)
-          code' <- check h code (m :< WT.Code hole)
+          code' <- check h code (m :< WT.Code AS.empty hole)
           let variablesType = makeWeakListType m moduleID (makeWeakCodeVariableType m moduleID)
           return (m :< WT.Magic (M.WeakMagic $ M.FreeVariables moduleID code'), variablesType)
         M.CompileError msg -> do
@@ -556,11 +556,11 @@ check h term expected =
       (castSeq', mxt', e1', uncastSeq') <- inferBoxElimHead h castSeq mxt e1 uncastSeq
       e2' <- check h e2 expected
       return $ m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2'
-    m :< WT.CodeIntro codeVariant e -> do
-      (e', _) <- checkContent h m (\t -> m :< WT.Code t) expected e
-      return $ m :< WT.CodeIntro codeVariant e'
+    m :< WT.CodeIntro codeVariant attrs e -> do
+      (e', _) <- checkContent h m (\t -> m :< WT.Code attrs t) expected e
+      return $ m :< WT.CodeIntro codeVariant attrs e'
     m :< WT.CodeElim e -> do
-      e' <- check h e (m :< WT.Code expected)
+      e' <- check h e (m :< WT.Code AS.empty expected)
       return $ m :< WT.CodeElim e'
     m :< WT.TauElim mkx e1 e2 -> do
       (e1', h') <- inferTauElimHead h mkx e1
@@ -807,9 +807,9 @@ inferTypeWithKind h ty =
     m :< WT.Embed t -> do
       t' <- inferType h t
       return (m :< WT.Embed t', m :< WT.Tau)
-    m :< WT.Code t -> do
+    m :< WT.Code attrs t -> do
       t' <- inferType h t
-      return (m :< WT.Code t', m :< WT.Tau)
+      return (m :< WT.Code attrs t', m :< WT.Tau)
     m :< WT.PrimType {} ->
       return (ty, m :< WT.Tau)
     m :< WT.Void ->

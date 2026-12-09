@@ -137,7 +137,7 @@ toDoc term =
           D.line,
           attachLeadingComment (c4 ++ c5) $ toDoc cont
         ]
-    m :< CodeIntro codeVariant c1 c2 (e, c3) -> do
+    m :< CodeIntro codeVariant _ c1 c2 (e, c3) -> do
       PI.arrange
         [ PI.horizontal $ attachComment c1 $ D.text (CV.toText codeVariant),
           PI.inject $ toDoc $ m :< Brace c2 (e, c3)
@@ -477,7 +477,7 @@ docFromType ty =
       D.join [D.text "&", docFromType t]
     _ :< Embed t ->
       D.join [D.text "$", docFromType t]
-    _ :< Code t -> do
+    _ :< Code _ t -> do
       D.join [D.text "'", docFromType t]
     _ :< Rune ->
       D.text "rune"

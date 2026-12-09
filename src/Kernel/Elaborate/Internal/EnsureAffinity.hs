@@ -353,7 +353,7 @@ analyzeType h ty =
       analyzeType h t
     _ :< TM.Embed t -> do
       analyzeType h t
-    _ :< TM.Code t -> do
+    _ :< TM.Code _ t -> do
       analyzeType h t
     _ :< TM.PrimType {} ->
       return []

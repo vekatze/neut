@@ -92,7 +92,7 @@ data RawTypeF a
   | Box a
   | BoxNoema a
   | Embed a
-  | Code a
+  | Code (S.Set VK.TypeAttr) a
   | Rune
   | Pointer
   | Void
@@ -141,7 +141,7 @@ data RawTermF a
   | BoxIntroLift C C (a, C)
   | EmbedIntro C C (a, C)
   | BoxElim NecessityVariant Bool C (PatBinder RawType) C (SE.Series (Hint, VarKind, RawIdent)) C a C Loc C a Loc
-  | CodeIntro CodeVariant C C (a, C)
+  | CodeIntro CodeVariant AS.AttrSpec C C (a, C)
   | CodeElim C C (a, C)
   | TauIntro C (EL RawType)
   | TauElim C (Hint, VarKind, RawIdent, C) C a C Loc C a Loc

@@ -986,7 +986,7 @@ elaborate' h term = do
       uncastSeq' <- mapM (elaborateLet h) uncastSeq
       e2' <- elaborate' h e2
       return $ m :< TM.BoxElim noTrace castSeq' mxt' e1' uncastSeq' e2'
-    m :< WT.CodeIntro codeVariant e -> do
+    m :< WT.CodeIntro codeVariant _ e -> do
       e' <- elaborate' h e
       return $ m :< TM.CodeIntro codeVariant e'
     m :< WT.CodeElim e -> do
@@ -1172,9 +1172,10 @@ elaborateType h ty =
     m :< WT.Embed t -> do
       t' <- elaborateType h t
       return $ m :< TM.Embed t'
-    m :< WT.Code t -> do
+    m :< WT.Code spec t -> do
+      attrs <- elaborateAttrSpec h m spec
       t' <- elaborateType h t
-      return $ m :< TM.Code t'
+      return $ m :< TM.Code attrs t'
     m :< WT.PrimType pt ->
       return $ m :< TM.PrimType pt
     m :< WT.Void ->

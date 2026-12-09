@@ -55,7 +55,7 @@ data WeakTypeF a
   | Box a
   | BoxNoema a
   | Embed a
-  | Code a
+  | Code AS.AttrSpec a
   | PrimType PT.PrimType
   | Void
   | Resource DD.DefiniteDescription Int
@@ -76,7 +76,7 @@ data WeakTermF a
   | BoxIntroLift (Maybe WeakType) a
   | EmbedIntro a
   | BoxElim [(BinderF WeakType, a)] (BinderF WeakType) a [(BinderF WeakType, a)] a
-  | CodeIntro CV.CodeVariant a
+  | CodeIntro CV.CodeVariant AS.AttrSpec a
   | CodeElim a
   | TauIntro WeakType
   | TauElim (Hint, VK.VarKind, Ident) a a

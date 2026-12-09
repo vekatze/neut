@@ -448,7 +448,7 @@ discern h term =
       let leafTM = m :< RT.piElim (RT.force (m :< RT.VarGlobal leafDD leafGN)) [size]
       let nodeTM = RT.force (m :< RT.VarGlobal nodeDD nodeGN)
       let rootTM = RT.force (m :< RT.VarGlobal rootDD rootGN)
-      let quoteArg e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK [] [] (e, [])
+      let quoteArg e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, [])
       let args = map quoteArg $ SE.extract es
       let unquote e = m :< RT.CodeElim [] [] (e, [])
       case kind of
@@ -470,7 +470,7 @@ discern h term =
                   "`" <> renderDD (H.modulePathMap h) dd <> "` is a rule and must be used with `::[...]`"
               _ ->
                 return $ m :< RT.VarGlobal dd gn
-      let quote e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK [] [] (e, [])
+      let quote e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, [])
       let args = fmap (\e -> (quote e, False)) es
       let defaultArgs = mDefaultArgs <&> fmap (\(mx, k, c1, c2, e) -> (mx, k, c1, c2, quote e))
       discern h $ m :< RT.CodeElim [] [] (m :< RT.PiElim headTerm [] mImpArgs False [] args [] defaultArgs, [])
@@ -482,7 +482,7 @@ discern h term =
                 RT.kvKeyComment = c1,
                 RT.kvValueComment = c2,
                 RT.kvPrevValue = Nothing,
-                RT.kvValue = (me :< RT.CodeIntro CV.CodeVariantK [] [] (e, []), False)
+                RT.kvValue = (me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, []), False)
               }
       let args = fmap quote kvs
       let call = m :< RT.PiElimByKey name [] mImpArgs False [] args Nothing
@@ -563,11 +563,11 @@ discern h term =
       when mustIgnoreRelayedVars $ do
         forM_ ysCont $ \(_, y) -> liftIO (Unused.deleteVariable (H.unusedHandle h) y)
       return $ m :< WT.BoxElim yetsInner mxt' e1' yetsCont e2''
-    m :< RT.CodeIntro codeVariant _ _ (body, _) -> do
+    m :< RT.CodeIntro codeVariant attrs _ _ (body, _) -> do
       let innerStage = H.currentStage h - CV.getStageOffset codeVariant
       let hInner = h {H.currentStage = innerStage}
       body' <- discern hInner body
-      let code = m :< WT.CodeIntro codeVariant body'
+      let code = m :< WT.CodeIntro codeVariant attrs body'
       ensureLayerClosedness "code" m h code
       return code
     m :< RT.CodeElim _ _ (body, _) -> do
@@ -905,9 +905,9 @@ discernType h ty =
     m :< RT.Embed t -> do
       t' <- discernType h t
       return $ m :< WT.Embed t'
-    m :< RT.Code t -> do
+    m :< RT.Code attrs t -> do
       t' <- discernType h t
-      return $ m :< WT.Code t'
+      return $ m :< WT.Code (AS.Declared attrs) t'
     m :< RT.Rune ->
       return $ m :< WT.PrimType PT.Rune
     m :< RT.Pointer ->

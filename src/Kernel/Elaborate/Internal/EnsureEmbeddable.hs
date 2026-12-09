@@ -117,7 +117,7 @@ stuckTypeOf h m visited ty0 = do
       stuckTypeOf h m visited t
     _ :< TM.Embed t ->
       stuckTypeOf h m visited t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       stuckTypeOf h m visited t
     _ :< TM.Data _ dataName dataArgs -> do
       stuckOrNone <- stuckTypeOfList h m visited dataArgs

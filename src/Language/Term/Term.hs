@@ -54,7 +54,7 @@ data TypeF a
   | Box a
   | BoxNoema a
   | Embed a
-  | Code a
+  | Code (S.Set VK.TypeAttr) a
   | PrimType PT.PrimType
   | Void
   | Resource DD.DefiniteDescription ID
@@ -158,7 +158,7 @@ getTypeSize (_ :< t) =
       1 + getTypeSize t1
     Embed t1 ->
       1 + getTypeSize t1
-    Code t1 ->
+    Code _ t1 ->
       1 + getTypeSize t1
     _ ->
       1

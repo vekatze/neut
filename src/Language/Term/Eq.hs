@@ -46,8 +46,8 @@ eqTypeWithEnv env (_ :< type1) (_ :< type2) =
       eqTypeWithEnv env t1 t2
     (TM.Embed t1, TM.Embed t2) ->
       eqTypeWithEnv env t1 t2
-    (TM.Code t1, TM.Code t2) ->
-      eqTypeWithEnv env t1 t2
+    (TM.Code attrs1 t1, TM.Code attrs2 t2) ->
+      attrs1 == attrs2 && eqTypeWithEnv env t1 t2
     (TM.PrimType pt1, TM.PrimType pt2) ->
       pt1 == pt2
     (TM.Void, TM.Void) ->

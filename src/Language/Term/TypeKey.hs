@@ -29,7 +29,7 @@ data TypeKey
   | BoxKey TypeKey
   | BoxNoemaKey TypeKey
   | EmbedKey TypeKey
-  | CodeKey TypeKey
+  | CodeKey (S.Set VK.TypeAttr) TypeKey
   | PrimTypeKey PT.PrimType
   | VoidKey
   | ResourceKey DD.DefiniteDescription Int
@@ -85,8 +85,8 @@ makeTypeKey levels (_ :< t) =
       BoxNoemaKey <$> makeTypeKey levels t1
     TM.Embed t1 ->
       EmbedKey <$> makeTypeKey levels t1
-    TM.Code t1 ->
-      CodeKey <$> makeTypeKey levels t1
+    TM.Code attrs t1 ->
+      CodeKey attrs <$> makeTypeKey levels t1
     TM.PrimType pt ->
       return $ PrimTypeKey pt
     TM.Void ->

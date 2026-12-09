@@ -141,7 +141,7 @@ collectGlobalDDs ty =
       collectGlobalDDs t
     _ :< WT.Embed t ->
       collectGlobalDDs t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectGlobalDDs t
     _ :< WT.Resource dd _ ->
       [dd]
@@ -198,8 +198,11 @@ simplify h susList constraintList =
               simplify h susList $ (C.Eq t1 t2, orig) : cs
             (_ :< WT.Embed t1, _ :< WT.Embed t2) ->
               simplify h susList $ (C.Eq t1 t2, orig) : cs
-            (_ :< WT.Code t1, _ :< WT.Code t2) ->
-              simplify h susList $ (C.Eq t1 t2, orig) : cs
+            (_ :< WT.Code attrs1 t1, _ :< WT.Code attrs2 t2) -> do
+              attrsAgree <- unifyAttrs h attrs1 attrs2
+              if attrsAgree
+                then simplify h susList $ (C.Eq t1 t2, orig) : cs
+                else suspend
             (t1, t2) -> do
               sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
               let fvs1 = freeVarsType t1

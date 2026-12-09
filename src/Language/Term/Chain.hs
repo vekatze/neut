@@ -103,7 +103,7 @@ chainOfType tenv ty =
       chainOfType tenv t
     _ :< TM.Embed t ->
       chainOfType tenv t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       chainOfType tenv t
     _ :< TM.PrimType {} ->
       []

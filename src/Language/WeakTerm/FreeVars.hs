@@ -43,7 +43,7 @@ freeVars term =
     _ :< WT.BoxElim castSeq mxt e1 uncastSeq e2 -> do
       let (xts, es) = unzip $ castSeq ++ [(mxt, e1)] ++ uncastSeq
       removeBinders xts (S.unions $ map freeVars $ es ++ [e2])
-    _ :< WT.CodeIntro _ e ->
+    _ :< WT.CodeIntro _ _ e ->
       freeVars e
     _ :< WT.CodeElim e ->
       freeVars e
@@ -115,7 +115,7 @@ freeVarsType ty =
       freeVarsType t
     _ :< WT.Embed t ->
       freeVarsType t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       freeVarsType t
     _ :< WT.PrimType {} ->
       S.empty

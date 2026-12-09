@@ -27,7 +27,7 @@ holesType ty =
       holesType t
     _ :< WT.Embed t ->
       holesType t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       holesType t
     _ :< WT.PrimType {} ->
       S.empty

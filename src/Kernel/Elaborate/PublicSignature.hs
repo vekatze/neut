@@ -137,7 +137,7 @@ collectTypeDDs typ =
       collectTypeDDs t
     _ :< TM.Embed t ->
       collectTypeDDs t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       collectTypeDDs t
     _ :< TM.PrimType {} ->
       []

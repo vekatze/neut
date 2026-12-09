@@ -112,7 +112,7 @@ toTextIndented kit term =
           <> toTextIndented (atLevel kit 0) e1
           <> "; "
           <> toTextIndented (atLevel kit 0) e2
-    _ :< WT.CodeIntro codeVariant e ->
+    _ :< WT.CodeIntro codeVariant _ e ->
       indentText (level kit) (CV.toText codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.CodeElim e ->
       indentText (level kit) ("unquote " <> inBrace (toTextIndented (atLevel kit 0) e))
@@ -477,7 +477,7 @@ collectPrintedTypeVars bound ty =
       collectPrintedTypeVars bound t
     _ :< WT.Embed t ->
       collectPrintedTypeVars bound t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectPrintedTypeVars bound t
     _ :< WT.PrimType _ ->
       []
@@ -514,7 +514,7 @@ collectPrintedHoles ty =
       collectPrintedHoles t
     _ :< WT.Embed t ->
       collectPrintedHoles t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectPrintedHoles t
     _ :< WT.PrimType _ ->
       []
@@ -573,7 +573,7 @@ toTextType' h ty =
       "&" <> toTextType' h t
     _ :< WT.Embed t ->
       "$" <> toTextType' h t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       "'" <> toTextType' h t
     _ :< WT.PrimType pt ->
       PT.toText pt

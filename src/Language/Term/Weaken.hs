@@ -125,7 +125,7 @@ weaken term =
       let e2' = weaken e2
       m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2'
     m :< TM.CodeIntro codeVariant e ->
-      m :< WT.CodeIntro codeVariant (weaken e)
+      m :< WT.CodeIntro codeVariant AS.empty (weaken e)
     m :< TM.CodeElim _ e ->
       m :< WT.CodeElim (weaken e)
     m :< TM.TauIntro ty ->
@@ -166,8 +166,8 @@ weakenType ty =
       m :< WT.BoxNoema (weakenType t)
     m :< TM.Embed t ->
       m :< WT.Embed (weakenType t)
-    m :< TM.Code t ->
-      m :< WT.Code (weakenType t)
+    m :< TM.Code attrs t ->
+      m :< WT.Code (AS.Declared attrs) (weakenType t)
     m :< TM.PrimType pt ->
       m :< WT.PrimType pt
     m :< TM.Void ->

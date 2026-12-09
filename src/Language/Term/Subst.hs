@@ -524,10 +524,10 @@ substTy h env ty =
       t' <- substTy h env t
       let change = changeOf t'
       return $ build change $ m :< TM.Embed (valueOr t t')
-    m :< TM.Code t -> do
+    m :< TM.Code attrs t -> do
       t' <- substTy h env t
       let change = changeOf t'
-      return $ build change $ m :< TM.Code (valueOr t t')
+      return $ build change $ m :< TM.Code attrs (valueOr t t')
     _ :< TM.PrimType {} ->
       return Kept
     _ :< TM.Void ->

@@ -92,7 +92,7 @@ freeVarsType ty =
       freeVarsType t
     _ :< TM.Embed t ->
       freeVarsType t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       freeVarsType t
     _ :< TM.PrimType {} ->
       S.empty

@@ -46,8 +46,8 @@ normalizeType bound (m :< t) = do
       TM.BoxNoema <$> normalizeType bound t1
     TM.Embed t1 ->
       TM.Embed <$> normalizeType bound t1
-    TM.Code t1 ->
-      TM.Code <$> normalizeType bound t1
+    TM.Code attrs t1 ->
+      TM.Code attrs <$> normalizeType bound t1
     TM.PrimType primType ->
       return $ TM.PrimType primType
     TM.Void ->
