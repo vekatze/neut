@@ -8,6 +8,7 @@ module Language.Common.VarKind
     isMarkedCopy,
     canCopy,
     withSource,
+    withoutCopy,
     withAttr,
     attrList,
     attrClosure,
@@ -61,6 +62,10 @@ canCopy k =
 withSource :: VarKind -> VarKind
 withSource k =
   k {isSource = True}
+
+withoutCopy :: VarKind -> VarKind
+withoutCopy k =
+  k {copyKind = NoCopy}
 
 withAttr :: TypeAttr -> VarKind -> VarKind
 withAttr attr k =

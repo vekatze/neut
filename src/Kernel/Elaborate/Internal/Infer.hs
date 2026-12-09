@@ -626,7 +626,8 @@ expandPiElimExact h m e = do
       let sourceArgs = map (VK.isSource . getBinderKind) expParams'
       let spec = CCS.AsMarked isDestinationPassing sourceArgs
       let body = m :< WT.PiElim spec e' (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
-      return $ m :< WT.PiIntro attr [] expParams' [] body
+      let lamParams = map (\(mx, k, x, tx) -> (mx, VK.withoutCopy k, x, tx)) expParams'
+      return $ m :< WT.PiIntro attr [] lamParams [] body
     _ -> do
       typeText <- liftIO $ showTypeInMessage h t'
       raiseError m $ "Expected a function type, but got: " <> typeText
