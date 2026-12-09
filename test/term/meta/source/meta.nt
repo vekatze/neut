@@ -55,6 +55,7 @@ define main() -> unit {
   print-int-line(this::specialization-second::get-second());
   this::other::report-quoted-inline();
   this::other::report-promoted-functions();
+  this::other::report-code-values();
 }
 
 define zen() -> unit {

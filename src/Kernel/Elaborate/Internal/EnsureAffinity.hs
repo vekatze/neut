@@ -523,8 +523,6 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
       return []
     _ :< WT.Embed {} ->
       return []
-    _ :< WT.Code tCode ->
-      simplifyAffine h dataNameSet (tCode, orig)
     _ :< WT.PrimType {} -> do
       return []
     _ -> do

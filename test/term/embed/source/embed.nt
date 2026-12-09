@@ -600,7 +600,8 @@ define test-packed-type-variants() -> unit {
 
 define test-quoted() -> unit {
   let q: $'list(int) = embed {quote {Cons(1, Cons(2, Cons(3, Cons(4, Nil))))}};
-  print-int-line(sum-list(magic cast($'list(int), &list(int), q)));
+  let f = magic cast($'list(int), &() -> list(int), q);
+  print-int-line(sum-list-owned(f()));
   Unit
 }
 

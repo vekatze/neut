@@ -232,12 +232,7 @@ define invoke-does-not-persist() -> unit {
   expect("[persist] after macro call", describe(True), default-describe-string)
 }
 
-define code-outside-invoke() -> '&string {
-  invoke secondary;
-  quote {describe(True)}
-}
-
-define code-inside-invoke() -> '&string {
+define-meta code-inside-invoke() -> '&string {
   quote {
     invoke secondary;
     describe(True)
@@ -260,8 +255,7 @@ define-meta place-code-from-caller(c: '&string) -> '&string {
 }
 
 define invoke-at-placement() -> unit {
-  expect("[placement] invoke outside quote", magic cast('&string, &string, code-outside-invoke()), default-describe-string);
-  expect("[placement] invoke inside quote", magic cast('&string, &string, code-inside-invoke()), secondary-describe-bool-string);
+  expect("[placement] invoke inside quote", code-inside-invoke::(), secondary-describe-bool-string);
   expect("[placement] code built before invoke", place-code-built-before::(True), secondary-describe-bool-string);
   expect("[placement] code from caller", place-code-from-caller::(describe(True)), secondary-describe-bool-string)
 }

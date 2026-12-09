@@ -58,17 +58,27 @@ inline _neither(x: int, y: int) -> int {
   0
 }
 
-define _quoted-both() -> 'int {
+define-meta _quoted-both() -> 'int {
   quote {_both(_tick("[a]", 1), _tick("[b]", 2))}
 }
 
-define _quoted-neither() -> 'int {
+define-meta _quoted-neither() -> 'int {
   quote {_neither(_tick("[c]", 1), _tick("[d]", 2))}
 }
 
+define _quoted-at-run-time() -> 'int {
+  quote {_tick("[e]", 1)}
+}
+
+define _promoted-at-run-time() -> 'int {
+  promote {_tick("[f]", 1)}
+}
+
 define report-quoted-inline() -> unit {
-  let _ = _quoted-both();
-  let _ = _quoted-neither();
+  let _ = _quoted-both::();
+  let _ = _quoted-neither::();
+  let _ = _quoted-at-run-time();
+  let _ = _promoted-at-run-time();
   print("\n");
 }
 
@@ -202,4 +212,28 @@ define report-promoted-functions() -> unit {
       }
     };
   print-int-line(f());
+}
+
+data code-box {
+| Code-Box(c: 'list(int))
+}
+
+data inline-code {
+| Inline-Code(+'list(int), int)
+}
+
+define _hold-code(!xs: list(int)) -> int {
+  let !holder = Code-Box(promote {xs});
+  let _ = holder;
+  let Code-Box(c) = holder;
+  let _ = c;
+  let !inlined = Inline-Code(~promote {xs}, 30);
+  let _ = inlined;
+  let Inline-Code(+d, n) = inlined;
+  let _ = d;
+  n
+}
+
+define report-code-values() -> unit {
+  print-int-line(_hold-code(Cons(1, Cons(2, Nil))));
 }

@@ -58,10 +58,8 @@ ensureStaticTerm h m term@(_ :< node) =
       return ()
     TM.TauIntro ty ->
       ensureEvaluatedType h m ty
-    TM.CodeIntro _ body ->
-      ensureStaticTerm h m body
-    TM.CodeElim _ body ->
-      ensureStaticTerm h m body
+    TM.CodeIntro {} ->
+      mapM_ (ensureEmbeddable h) $ termChildren node
     TM.Invoke _ body ->
       ensureStaticTerm h m body
     TM.Magic _ (M.LowMagic (LM.OpaqueValue body)) ->

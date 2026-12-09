@@ -292,15 +292,15 @@ define-meta meta-add(x: 'int, y: 'int) -> 'int {
   quote {add-int(unquote {x}, unquote {y})}
 }
 
-define-meta dependent-default-meta(x: 'int)[
-  lo: 'int := quote {add-int(unquote {x}, 2)},
+define-meta dependent-default-meta(!x: 'int)[
+  !lo: 'int := quote {add-int(unquote {x}, 2)},
   hi: 'int := meta-add(lo, x),
   total: 'int := quote {add-int(unquote {lo}, unquote {hi})},
 ] -> 'int {
   quote {add-int(unquote {total}, 100)}
 }
 
-define-meta inline-dependent-default-meta(x: 'int)[
+define-meta inline-dependent-default-meta(!x: 'int)[
   delta: 'int := quote {add-int(unquote {x}, 1)},
   answer: 'int := meta-add(x, delta),
 ] -> 'int {
@@ -316,10 +316,10 @@ define-meta vector-from-defaults(lo: 'int, hi: 'int) -> 'vector(int) {
 }
 
 define-meta dependent-default-vector(seed: 'int)[
-  lo: 'int := quote {sub-int(unquote {seed}, 1)},
+  !lo: 'int := quote {sub-int(unquote {seed}, 1)},
   hi: 'int := quote {add-int(unquote {lo}, 4)},
-  expected-lo: 'int := lo,
-  expected-hi: 'int := hi,
+  !expected-lo: 'int := lo,
+  !expected-hi: 'int := hi,
   xs: 'vector(int) := vector-from-defaults(expected-lo, expected-hi),
 ] -> 'unit {
   quote {
@@ -364,7 +364,7 @@ define once-runtime(x: int)[y: int := x, z: int := add-int(y, 1)] -> int {
 }
 
 define-meta twice-code(c: 'int)[
-  d: 'int := quote {
+  !d: 'int := quote {
     let t = unquote {c};
     add-int(t, 1)
   },

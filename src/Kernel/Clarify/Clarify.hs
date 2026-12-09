@@ -731,9 +731,9 @@ clarifyTerm h context term =
     _ :< TM.BoxElim {} ->
       clarifyLetChainTerm h context term
     _ :< TM.CodeIntro _ e -> do
-      clarifyTerm h context e
-    _ :< TM.CodeElim _ e -> do
-      clarifyTerm h context e
+      clarifyClosure h context Nothing Nothing (TM.chainOf (typeEnv context) [term]) [] [] [] e
+    m :< TM.CodeElim traceID e -> do
+      clarifyTerm h context $ m :< TM.PiElim traceID CC.normal e [] [] []
     _ :< TM.TauIntro ty -> do
       clarifyType h context ty
     _ :< TM.TauElim {} ->
@@ -815,8 +815,8 @@ clarifyType h context ty =
       return Sigma.returnImmediateMux
     _ :< TM.Embed {} ->
       return Sigma.returnImmediateMux
-    _ :< TM.Code t -> do
-      clarifyType h context t
+    _ :< TM.Code {} ->
+      return Sigma.returnClosureMux
     _ :< TM.PrimType {} ->
       return Sigma.returnImmediateMux
     _ :< TM.Resource dd resourceID -> do
@@ -932,15 +932,13 @@ clarifyStaticValue h context term =
           staticCell h m (DI.shapeByteSize shape) $ headerEntries ++ typeArgEntries ++ fieldEntries
     m :< TM.PiIntro {} ->
       clarifyStaticClosure h context m term
+    m :< TM.CodeIntro {} ->
+      clarifyStaticClosure h context m term
     m :< TM.VarGlobal {} ->
       clarifyStaticClosure h context m term
     _ :< TM.BoxIntroLift _ e ->
       clarifyStaticValue h context e
     _ :< TM.EmbedIntro e ->
-      clarifyStaticValue h context e
-    _ :< TM.CodeIntro _ e ->
-      clarifyStaticValue h context e
-    _ :< TM.CodeElim _ e ->
       clarifyStaticValue h context e
     _ :< TM.Invoke _ e ->
       clarifyStaticValue h context e
@@ -1056,8 +1054,8 @@ staticMux h context ty =
       return Sigma.immediateMux
     _ :< TM.Embed {} ->
       return Sigma.immediateMux
-    _ :< TM.Code t ->
-      staticMux h context t
+    _ :< TM.Code {} ->
+      return Sigma.closureMux
     _ :< TM.PrimType {} ->
       return Sigma.immediateMux
     _ :< TM.Void ->

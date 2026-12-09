@@ -602,8 +602,6 @@ checkActualityType h dataNameSet m t = do
               checkActualityTypeList h dataNameSet' m consParamTypes
     _ :< TM.Box tInner ->
       checkActualityType h dataNameSet m tInner
-    _ :< TM.Code tInner ->
-      checkActualityType h dataNameSet m tInner
     _ :< TM.Embed _ ->
       return $ Right ()
     _ :< TM.PrimType {} ->
@@ -782,6 +780,11 @@ data InlineSize
   = StaticBytes Int Int
   | RuntimeSize
 
+getClosureSize :: Handle -> InlineSize
+getClosureSize h = do
+  let closureLayout = DI.closureLayout (dataSizeOf h)
+  StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
+
 resolveMixedOrError :: Handle -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text InlineSize)
 resolveMixedOrError h visited m ty =
   case ty of
@@ -812,9 +815,8 @@ resolveMixedOrError h visited m ty =
           return $ Left $ "the resource `" <> showDD h dataName <> "`, whose size is not fixed"
         Nothing ->
           return $ Left $ "the resource `" <> showDD h dataName <> "`, whose size is not known"
-    _ :< TM.Pi {} -> do
-      let closureLayout = DI.closureLayout (dataSizeOf h)
-      return $ Right $ StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
+    _ :< TM.Pi {} ->
+      return $ Right $ getClosureSize h
     _ :< TM.Tau ->
       cannotMixFieldType "the type universe"
     _ :< TM.TyVar x -> do
@@ -832,8 +834,8 @@ resolveMixedOrError h visited m ty =
       cannotMixFieldType "a noema type"
     _ :< TM.Embed {} ->
       cannotMixFieldType "an embedded value type"
-    _ :< TM.Code tInner ->
-      resolveMixedOrError h visited m tInner
+    _ :< TM.Code {} ->
+      return $ Right $ getClosureSize h
     _ :< TM.PrimType {} ->
       cannotMixFieldType "a primitive type"
     _ :< TM.Void ->
@@ -875,8 +877,6 @@ detectCyclicType' h m seed visited t = do
   t' <- inlineType h m t
   case t' of
     _ :< TM.Box t'' ->
-      detectCyclicType' h m seed visited t''
-    _ :< TM.Code t'' ->
       detectCyclicType' h m seed visited t''
     _ :< TM.Data _ name args -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
