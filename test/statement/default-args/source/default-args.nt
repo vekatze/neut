@@ -170,8 +170,8 @@ define call-inline-default() -> unit {
   print-int-line(v2);
 }
 
-define expect-int(label: &string, actual: int, expected: int) -> unit {
-  assert(label, eq-int(actual, expected))
+define expect-int(label: &string, found: int, expected: int) -> unit {
+  assert(label, eq-int(found, expected))
 }
 
 define expect-vector-2(label: &string, xs: &vector(int), x0: int, x1: int) -> unit {
@@ -179,14 +179,14 @@ define expect-vector-2(label: &string, xs: &vector(int), x0: int, x1: int) -> un
   match access@(xs, 0) {
   | Left(_) =>
     panic(label)
-  | Right(actual) =>
-    expect-int(label, *actual, x0)
+  | Right(found) =>
+    expect-int(label, *found, x0)
   };
   match access@(xs, 1) {
   | Left(_) =>
     panic(label)
-  | Right(actual) =>
-    expect-int(label, *actual, x1)
+  | Right(found) =>
+    expect-int(label, *found, x1)
   }
 }
 

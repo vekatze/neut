@@ -142,8 +142,8 @@ trope local {
   }
 }
 
-define expect(label: &string, actual: &string, expected: &string) -> unit {
-  assert(label, eq-string(actual, expected))
+define expect(label: &string, found: &string, expected: &string) -> unit {
+  assert(label, eq-string(found, expected))
 }
 
 define plain-call() -> unit {

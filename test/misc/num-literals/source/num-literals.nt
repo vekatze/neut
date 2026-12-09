@@ -36,16 +36,16 @@ define assert-not(label: &string, cond: bool) -> unit {
   assert(label, not(cond))
 }
 
-define expect-bits64(label: &string, actual: float, expected: int64) -> unit {
-  assert(label, eq-int64(bits-float64(actual), expected))
+define expect-bits64(label: &string, found: float, expected: int64) -> unit {
+  assert(label, eq-int64(bits-float64(found), expected))
 }
 
-define expect-bits32(label: &string, actual: float32, expected: int32) -> unit {
-  assert(label, eq-int32(bits-float32(actual), expected))
+define expect-bits32(label: &string, found: float32, expected: int32) -> unit {
+  assert(label, eq-int32(bits-float32(found), expected))
 }
 
-define expect-bits16(label: &string, actual: float16, expected: int16) -> unit {
-  assert(label, eq-int16(bits-float16(actual), expected))
+define expect-bits16(label: &string, found: float16, expected: int16) -> unit {
+  assert(label, eq-int16(bits-float16(found), expected))
 }
 
 define test-float64-representation() -> unit {
