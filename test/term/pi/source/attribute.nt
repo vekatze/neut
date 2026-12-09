@@ -10,6 +10,14 @@ define _apply-actual(f: actual (int) -> int, x: int) -> int {
   f(x)
 }
 
+define _keep-actual<actual a>(x: a) -> a {
+  x
+}
+
+define _keep-sync<sync a>(x: a) -> a {
+  x
+}
+
 define sync _increment(x: int) -> int {
   add-int(x, 1)
 }
@@ -20,6 +28,11 @@ define _make-adder(n: int) -> actual (int) -> int {
   }
 }
 
+define _box-adder(n: int) -> ^{actual (int) -> int} {
+  let f = _make-adder(n);
+  lift {f}
+}
+
 define test-syntax() -> unit {
   let _ = pack-type {actual sync (int) -> int};
   let _ = pack-type {sync <sized a>(a) ->> a};
@@ -27,8 +40,42 @@ define test-syntax() -> unit {
   Unit
 }
 
+define test-capture() -> unit {
+  let k = 10;
+  let f =
+    sync (x: int) => {
+      add-int(x, k)
+    };
+  assert("a `sync` lambda captures `k`", eq-int(_apply-sync(f, 1), 11));
+  define actual g(x: int) -> int {
+    if eq-int(x, 0) {
+      k
+    } else {
+      g(sub-int(x, 1))
+    }
+  };
+  assert("a local `actual` function captures `k`", eq-int(_apply-actual(g, 3), 10));
+  let h = function sync h(x: int) -> int {add-int(x, k)};
+  assert("a named `sync` function captures `k`", eq-int(_apply-sync(h, 2), 12));
+  let x: int = 5;
+  let n on x = {
+    let read =
+      sync () => {
+        *x
+      };
+    let kept = _keep-sync(read);
+    kept()
+  };
+  let _ = x;
+  assert("a `sync` lambda captures a noema", eq-int(n, 5));
+}
+
 define test-value() -> unit {
   assert("a top-level `sync` function", eq-int(_apply-sync(_increment, 1), 2));
+  let f = _keep-actual(_make-adder(3));
+  assert("an `actual` function satisfies the `actual` constraint", eq-int(f(4), 7));
+  letbox-T g = _box-adder(5);
+  assert("an `actual` function can be lifted", eq-int(g(1), 6));
 }
 
 define test-exact() -> unit {
@@ -77,6 +124,7 @@ define test-meta() -> unit {
 
 define test-attribute() -> unit {
   test-syntax();
+  test-capture();
   test-value();
   test-exact();
   test-meta()

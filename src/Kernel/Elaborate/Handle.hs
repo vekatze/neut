@@ -1,6 +1,7 @@
 module Kernel.Elaborate.Handle
   ( Handle (..),
     ObligationSite (..),
+    ClosureKind (..),
     TypeObligation (..),
     new,
     fillType,
@@ -60,8 +61,10 @@ import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.WeakTerm.Fill qualified as Fill
 import Kernel.Elaborate.Trace.Render (FrameInfo, renderSourceTrace, resolveTrace)
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.Ident (Ident)
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.Term.Stmt qualified as Stmt
@@ -122,9 +125,13 @@ data ObligationSite
   | Instantiation
   | LiftTarget
   | InlineField
+  | Capture ClosureKind Ident
+
+data ClosureKind
+  = FunctionClosure
 
 data TypeObligation
-  = TypeObligation VK.TypeAttr ObligationSite Hint WT.WeakType
+  = TypeObligation AS.AttrSpec ObligationSite Hint WT.WeakType
 
 new :: Gensym.Handle -> Global.Handle -> Trace.Config -> Local.Handle -> Source -> UTCTime -> IO Handle
 new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..}) currentSource cacheTimeStamp = do

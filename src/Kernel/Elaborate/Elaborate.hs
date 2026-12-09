@@ -529,16 +529,16 @@ logPosition (SavedHint m) =
   (hintFilePath m, hintLocation m)
 
 checkTypeObligation :: Handle -> TypeObligation -> App [L.Log]
-checkTypeObligation h obligation =
-  case obligation of
-    TypeObligation attr site m t -> do
-      t' <- elaborateType h t >>= inlineType h m
-      result <- checkTypeAttr h attr m t'
-      case result of
-        Right () ->
-          return []
-        Left message ->
-          return [L.newLog m LL.Error $ obligationErrorMessage attr site message]
+checkTypeObligation h (TypeObligation spec site m t) = do
+  attrs <- elaborateAttrSpec h m spec
+  t' <- elaborateType h t >>= inlineType h m
+  fmap concat $ forM (S.toAscList attrs) $ \attr -> do
+    result <- checkTypeAttr h attr m t'
+    case result of
+      Right () ->
+        return []
+      Left message ->
+        return [L.newLog m LL.Error $ obligationErrorMessage attrs attr site message]
 
 checkTypeAttr :: Handle -> VK.TypeAttr -> Hint -> TM.Type -> App (Either T.Text ())
 checkTypeAttr h attr m t =
@@ -550,8 +550,8 @@ checkTypeAttr h attr m t =
     VK.Sync ->
       checkStructuralAttr h attr S.empty m t
 
-obligationErrorMessage :: VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
-obligationErrorMessage attr site message =
+obligationErrorMessage :: S.Set VK.TypeAttr -> VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
+obligationErrorMessage attrs attr site message =
   case site of
     SourcePassingParam ->
       "A source-passing parameter cannot have " <> message <> "."
@@ -563,6 +563,14 @@ obligationErrorMessage attr site message =
       "`lift` cannot be used on " <> message <> "."
     InlineField ->
       "An inline field cannot have " <> message <> "."
+    Capture closureKind x ->
+      describeClosureKind closureKind <> " with `" <> T.unwords (VK.reifyAttrs attrs) <> "` cannot capture `" <> Ident.toText x <> "` of " <> message <> "."
+
+describeClosureKind :: ClosureKind -> T.Text
+describeClosureKind closureKind =
+  case closureKind of
+    FunctionClosure ->
+      "A function"
 
 declareTypeAttrs :: Handle -> VK.VarKind -> Ident -> App ()
 declareTypeAttrs h k x = do
@@ -607,6 +615,9 @@ checkStructuralAttr h attr dataNameSet m t = do
     _ :< TM.BoxNoema tInner
       | VK.isPreservedByNoema attr ->
           checkStructuralAttr h attr dataNameSet m tInner
+    _ :< TM.Pi _ attrs _ _ _ _
+      | S.member attr attrs ->
+          return $ Right ()
     _ :< TM.Embed _ ->
       return $ Right ()
     _ :< TM.PrimType {} ->
@@ -779,7 +790,7 @@ resolveFieldLayout h (m, k, _, t) =
 
 inlineFieldError :: T.Text -> T.Text
 inlineFieldError =
-  obligationErrorMessage VK.Sized InlineField
+  obligationErrorMessage (S.singleton VK.Sized) VK.Sized InlineField
 
 data InlineSize
   = StaticBytes Int Int

@@ -71,6 +71,7 @@ import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.LowComp.DeclarationName qualified as DN
 import Language.WeakTerm.CreateHole qualified as WT
+import Language.WeakTerm.FreeVars (freeVars)
 import Language.WeakTerm.Subst qualified as Subst
 import Language.WeakTerm.WeakPrimValue qualified as WPV
 import Language.WeakTerm.WeakStmt
@@ -718,7 +719,9 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind, typeAttrs}) impParams expPa
   liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
   defaultParams' <- checkDefaultValues h' defaultParamsTyped
   e' <- check h' e codType
-  return (m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e', piType)
+  let lam = m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e'
+  requireAttrsForCapture h m FunctionClosure typeAttrs lam
+  return (lam, piType)
 
 inferApplication ::
   Handle ->
@@ -1295,8 +1298,12 @@ declareTypeAttrs h m k x kind = do
     liftIO $ modifyIORef' (attributedTypeVars h) $ IntMap.insertWith S.union (Ident.toInt x) attrs
 
 require :: Handle -> VK.TypeAttr -> ObligationSite -> Hint -> WT.WeakType -> App ()
-require h attr site m t = do
-  liftIO $ modifyIORef' (typeObligations h) (TypeObligation attr site m t :)
+require h attr =
+  requireAttrs h (AS.Declared (S.singleton attr))
+
+requireAttrs :: Handle -> AS.AttrSpec -> ObligationSite -> Hint -> WT.WeakType -> App ()
+requireAttrs h attrs site m t = do
+  liftIO $ modifyIORef' (typeObligations h) (TypeObligation attrs site m t :)
 
 requireSizedForDestinationPassingResult :: Handle -> PK.PiKind -> Hint -> WT.WeakType -> App ()
 requireSizedForDestinationPassingResult h piKind m cod =
@@ -1306,11 +1313,18 @@ requireSizedForDestinationPassingResult h piKind m cod =
     _ ->
       return ()
 
+requireAttrsForCapture :: Handle -> Hint -> ClosureKind -> AS.AttrSpec -> WT.WeakTerm -> App ()
+requireAttrsForCapture h m closureKind attrs closure =
+  unless (attrs == AS.empty) $
+    forM_ (S.toAscList $ freeVars closure) $ \x -> do
+      _ :< t <- WeakType.lookupOrCritical (weakTypeHandle h) m x
+      requireAttrs h attrs (Capture closureKind x) m (m :< t)
+
 requireAttrsForInstantiation :: Handle -> Hint -> [BinderF WT.WeakType] -> [WT.WeakType] -> App ()
 requireAttrsForInstantiation h m params args =
   forM_ (zip params args) $ \((_, k, _, _), t) ->
-    forM_ (S.toAscList (VK.typeAttrs k)) $ \attr -> do
-      require h attr Instantiation m t
+    unless (S.null (VK.typeAttrs k)) $
+      requireAttrs h (AS.Declared (VK.typeAttrs k)) Instantiation m t
 
 substTermBinders :: Handle -> Subst.TypeSubst -> [BinderF WT.WeakType] -> App [BinderF WT.WeakType]
 substTermBinders h sub binders = do
