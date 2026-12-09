@@ -352,15 +352,15 @@ elaborateStmt' h stmt = do
         return (binder', value')
       expParams'' <- mapM (inlineBinder h) expParams'
       codType'' <- inlineType h m codType'
-      (eFinal, traceSiteIDs) <-
-        liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
+      (eFinal, defaultParamsFinal, traceSiteIDs) <-
+        liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e'' defaultParams''
       when isConstLike $ do
         let mBody :< _ = e'
         forM_ (TraceSites.findBlocker eFinal) $ raiseBlockedValue h mBody
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
         StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
+            StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParamsFinal codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -1758,13 +1758,26 @@ stmtKindToDefKind stmtKind defaultParams =
         then Nothing
         else Just Definition.Define
 
-prepareDefinitionTrace :: TermTrace.Handle -> Maybe Definition.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
-prepareDefinitionTrace traceHandle mDefKind term = do
+prepareDefinitionTrace ::
+  TermTrace.Handle ->
+  Maybe Definition.DefKind ->
+  TM.Term ->
+  [(BinderF TM.Type, TM.Term)] ->
+  IO (TM.Term, [(BinderF TM.Type, TM.Term)], IntSet.IntSet)
+prepareDefinitionTrace traceHandle mDefKind body defaultParams = do
+  (body', bodySiteIDs) <- prepareTermTrace traceHandle mDefKind body
+  defaultResults <- forM defaultParams $ \(binder, value) -> do
+    (value', siteIDs) <- prepareTermTrace traceHandle mDefKind value
+    return ((binder, value'), siteIDs)
+  return (body', map fst defaultResults, IntSet.unions $ bodySiteIDs : map snd defaultResults)
+
+prepareTermTrace :: TermTrace.Handle -> Maybe Definition.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
+prepareTermTrace traceHandle mDefKind term = do
   case mDefKind of
     Just Definition.Inline ->
       return (term, TraceSites.traceIDSet term)
     Just Definition.Template ->
-      return (term, IntSet.empty)
+      TraceSites.annotate traceHandle term
     Just Definition.DefineMeta ->
       TraceSites.annotate traceHandle term
     Just Definition.DataIntro ->

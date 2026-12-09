@@ -1,6 +1,7 @@
 module Kernel.Elaborate.Trace.Render
   ( FrameInfo (..),
     resolveTrace,
+    calleeFrameInfo,
     renderSourceTrace,
   )
 where
@@ -64,19 +65,16 @@ frameInfo h frame = do
   callPath <- TermTrace.resolve h (TermTrace.callSite frame)
   return $ do
     hint <- savedToHint <$> TermTrace.sourceSite callPath
-    return $
-      FrameInfo
-        { frameInfoHint = hint,
-          frameInfoTitle = frameTitleOf frame
-        }
+    return $ calleeFrameInfo hint (TermTrace.frameKind frame) (TermTrace.callee frame)
 
-frameTitleOf :: TermTrace.Frame -> Title
-frameTitleOf frame =
-  case TermTrace.frameKind frame of
-    TermTrace.DefaultValueFrame ->
-      DefaultValueTitle
-    frameKind ->
-      FrameTitle (frameKindText frameKind) (DD.bodyPathText (TermTrace.callee frame))
+calleeFrameInfo :: Hint -> TermTrace.FrameKind -> DD.DefiniteDescription -> FrameInfo
+calleeFrameInfo hint frameKind callee =
+  FrameInfo hint $
+    case frameKind of
+      TermTrace.DefaultValueFrame ->
+        DefaultValueTitle
+      _ ->
+        FrameTitle (frameKindText frameKind) (DD.bodyPathText callee)
 
 frameKindText :: TermTrace.FrameKind -> T.Text
 frameKindText frameKind =

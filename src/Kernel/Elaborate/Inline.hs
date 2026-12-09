@@ -20,7 +20,7 @@ import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.List (find)
 import Data.Map.Strict qualified as OrdMap
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
@@ -32,6 +32,7 @@ import Kernel.Elaborate.Inline.ConstantFold qualified as ConstantFold
 import Kernel.Elaborate.Inline.Env qualified as Env
 import Kernel.Elaborate.Inline.Handle
 import Kernel.Elaborate.Inline.Magic qualified as Magic
+import Kernel.Elaborate.Trace.Render
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
@@ -58,7 +59,7 @@ import Language.Common.PrimNumSize (IntSize (..))
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
-import Language.Term.Children (globalNames)
+import Language.Term.Children (globalNames, termChildren)
 import Language.Term.Definition qualified as TD
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
@@ -399,6 +400,116 @@ inline' :: Handle -> TM.Term -> App TM.Term
 inline' h e =
   normalTerm <$> inlineNormal h e
 
+data CompileTimeMagicUse = CompileTimeMagicUse
+  { useStage :: Int,
+    usePath :: [(DD.DefiniteDescription, Hint, TraceID)],
+    useSite :: (Hint, TraceID),
+    useMagicName :: T.Text
+  }
+
+ensureNoCompileTimeMagic :: Handle -> Hint -> TM.Term -> App ()
+ensureNoCompileTimeMagic h spliceHint e = do
+  visitedRef <- liftIO $ newIORef HS.empty
+  found <- liftIO $ findCompileTimeMagic h visitedRef (currentStage h) noTrace e
+  forM_ found $ reportCompileTimeMagicUse h spliceHint
+
+findCompileTimeMagic ::
+  Handle ->
+  IORef (HS.HashSet DD.DefiniteDescription) ->
+  Int ->
+  TraceID ->
+  TM.Term ->
+  IO (Maybe CompileTimeMagicUse)
+findCompileTimeMagic h visitedRef stage enclosingTraceID term@(_ :< termNode) = do
+  let nodeTraceID = TraceSites.traceIDOf termNode
+  let traceID = if nodeTraceID /= noTrace then nodeTraceID else enclosingTraceID
+  case term of
+    m :< TM.Magic _ magic
+      | not (isCompileStage stage),
+        Just magicName <- M.getCompileTimeName magic ->
+          return $ Just $ CompileTimeMagicUse stage [] (m, traceID) magicName
+    m :< TM.VarGlobal _ dd
+      | not (isCompileStage stage),
+        Just defInfo <- Map.lookup dd (dmap (definitions h)),
+        defKind defInfo == DefineMeta -> do
+          visited <- readIORef visitedRef
+          if HS.member dd visited
+            then return Nothing
+            else do
+              modifyIORef' visitedRef $ HS.insert dd
+              let bodies = map snd (defDefaultParams defInfo) ++ [defBody defInfo]
+              found <- findFirstM (findCompileTimeMagic h visitedRef 0 noTrace) bodies
+              return $ fmap (\use -> use {usePath = (dd, m, traceID) : usePath use}) found
+    _ :< TM.CodeIntro codeVariant body ->
+      findCompileTimeMagic h visitedRef (stage - CV.getStageOffset codeVariant) traceID body
+    _ :< TM.CodeElim _ body ->
+      findCompileTimeMagic h visitedRef (stage + 1) traceID body
+    _ :< node ->
+      findFirstM (findCompileTimeMagic h visitedRef stage traceID) (termChildren node)
+
+findFirstM :: (a -> IO (Maybe b)) -> [a] -> IO (Maybe b)
+findFirstM f xs =
+  case xs of
+    [] ->
+      return Nothing
+    x : rest -> do
+      result <- f x
+      case result of
+        Just _ ->
+          return result
+        Nothing ->
+          findFirstM f rest
+
+reportCompileTimeMagicUse :: Handle -> Hint -> CompileTimeMagicUse -> App a
+reportCompileTimeMagicUse h spliceHint use = do
+  let CompileTimeMagicUse {useStage, usePath, useSite, useMagicName} = use
+  let siteTraceID =
+        case usePath of
+          (_, _, traceID) : _ ->
+            traceID
+          [] ->
+            snd useSite
+  siteFrames <- liftIO $ getSpliceSiteFrames h spliceHint siteTraceID
+  pathFrames <- liftIO $ forM usePath $ \(dd, m, traceID) -> do
+    hint <- getSourceHint h m traceID
+    return $ calleeFrameInfo hint TermTrace.DefineMetaFrame dd
+  useHint <- liftIO $ uncurry (getSourceHint h) useSite
+  let frames = siteFrames ++ pathFrames
+  traceBlock <- liftIO $ renderTrace h frames useHint $ "Found `magic " <> useMagicName <> "`"
+  raiseError (maybe useHint frameInfoHint (listToMaybe frames)) $
+    "`magic "
+      <> useMagicName
+      <> "` is only allowed at stage >= 1, but found stage "
+      <> T.pack (show useStage)
+      <> ":\n\n"
+      <> traceBlock
+
+getSourceHint :: Handle -> Hint -> TraceID -> IO Hint
+getSourceHint h m traceID =
+  if not (null (hintFilePath m))
+    then return m
+    else fromMaybe m . snd <$> resolveTrace (traceHandle h) traceID
+
+getSpliceSiteFrames :: Handle -> Hint -> TraceID -> IO [FrameInfo]
+getSpliceSiteFrames h spliceHint traceID = do
+  expansions <- readIORef (macroCallStack h)
+  let expansionFrames = map toExpansionFrame $ reverse expansions
+  traceFrames <- fst <$> resolveTrace (traceHandle h) traceID
+  case (traceFrames, getTraceOwner h traceID) of
+    ([], Just (owner, ownerKind))
+      | fmap (\(dd, _, _) -> dd) (listToMaybe expansions) /= Just owner ->
+          return $ expansionFrames ++ [toExpansionFrame (owner, ownerKind, spliceHint)]
+    _ ->
+      return $ expansionFrames ++ traceFrames
+
+toExpansionFrame :: (DD.DefiniteDescription, DefKind, Hint) -> FrameInfo
+toExpansionFrame (dd, defKind, hint) =
+  calleeFrameInfo hint (toFrameKind defKind) dd
+
+getTraceOwner :: Handle -> TraceID -> Maybe (DD.DefiniteDescription, DefKind)
+getTraceOwner h (TraceID rawID) =
+  fmap (fmap defKind) $ listToMaybe $ Map.toList $ Map.filter (IntSet.member rawID . traceSiteIDs) (dmap (definitions h))
+
 inlineNormal :: Handle -> TM.Term -> App Normal
 inlineNormal h term = do
   detectPossibleInfiniteLoop h
@@ -419,7 +530,7 @@ inlineNormal h term = do
             lamKindInlined <- traverse (inlineType' hExp) lamKind
             (lamKind', hSelf) <- enterSelf hExp impParams' expParams' defaultBinders' lamKindInlined
             (defaultParams', hBody) <- inlineLetSeq hSelf defaultParams
-            e' <- if currentStage h >= 1 then liftIO (applyPending hBody e) else inline' hBody e
+            e' <- if isCompileStage (currentStage h) then liftIO (applyPending hBody e) else inline' hBody e
             return (lamKind', impParams', expParams', defaultParams', e')
           identity <-
             if isAltered
@@ -557,8 +668,10 @@ inlineNormal h term = do
       let hInner = h {currentStage = innerStage, isInsideBoundaryUnquote = isInside}
       e' <- inline' hInner e
       case e' of
-        _ :< TM.CodeIntro _ e'' -> do
+        _ :< TM.CodeIntro codeVariant e'' -> do
           liftIO $ incrementStep h
+          when (codeVariant == CV.CodeVariantC && not (isCompileStage (currentStage h))) $
+            ensureNoCompileTimeMagic h m e''
           if crossesBoundary
             then inlineNormal (withoutPending h) e''
             else return $ asNormal e''

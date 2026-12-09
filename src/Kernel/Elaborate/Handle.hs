@@ -187,7 +187,8 @@ inlineEnv h = do
         InlineEnv.instanceOwner = currentGlobalLocator h,
         InlineEnv.mainModule = mainModule,
         InlineEnv.modulePathMap = modulePathMap h,
-        InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h)
+        InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h),
+        InlineEnv.renderTrace = renderTrace h
       }
 
 renderTrace :: Handle -> [FrameInfo] -> Hint -> T.Text -> IO T.Text

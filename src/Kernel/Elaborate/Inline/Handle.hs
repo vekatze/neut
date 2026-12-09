@@ -22,6 +22,7 @@ import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.Map.Strict qualified as OrdMap
 import Data.Set qualified as OrdSet
+import Data.Text qualified as T
 import Gensym.Handle qualified as GensymHandle
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def (DefInfo, DefKind)
@@ -30,6 +31,7 @@ import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Kernel.Elaborate.Trace.Render (FrameInfo)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident (Ident)
@@ -127,6 +129,7 @@ data Handle = Handle
     traceHandle :: TermTrace.Handle,
     localTypeEnv :: TM.TypeEnv,
     localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr),
+    renderTrace :: [FrameInfo] -> Hint -> T.Text -> IO T.Text,
     expandingDefaults :: OrdSet.Set DefaultOwner
   }
 
