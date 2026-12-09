@@ -662,16 +662,18 @@ docFromParam' (_, x, c1, c2, t) = do
     ]
 
 prefixUnsafeTypeAttrs :: VK.VarKind -> D.Doc -> D.Doc
-prefixUnsafeTypeAttrs k doc = do
-  let attrPrefixes = map (\attr -> D.text (VK.reifyUnsafeAttr attr <> " ")) (VK.attrList k)
-  D.join $ attrPrefixes ++ [doc]
+prefixUnsafeTypeAttrs k doc =
+  prefixAttrs (map VK.reifyUnsafeAttr (VK.attrList k)) doc
 
 prefixVarKind :: VK.VarKind -> D.Doc -> D.Doc
 prefixVarKind k doc = do
   let named = if VK.isMarkedCopy k then D.join [D.text "!", doc] else doc
   let marked = if VK.isSource k then D.join [D.text "+", named] else named
-  let attrPrefixes = map (\attr -> D.text (VK.reifyAttr attr <> " ")) (VK.attrList k)
-  D.join $ attrPrefixes ++ [marked]
+  prefixAttrs (VK.reifyAttrs (VK.typeAttrs k)) marked
+
+prefixAttrs :: [T.Text] -> D.Doc -> D.Doc
+prefixAttrs attrs doc =
+  D.join $ map (\attr -> D.text (attr <> " ")) attrs ++ [doc]
 
 isDestinationPassingPiKind :: RT.RawPiKind -> Bool
 isDestinationPassingPiKind piKind =

@@ -249,6 +249,10 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
         <> showDefaultParams defaultParams
         <> (if isDestinationPassing then " =>>" else " =>")
 
+showAttrs :: [T.Text] -> T.Text
+showAttrs attrs =
+  T.concat $ map (<> " ") attrs
+
 showSourceImpParams :: Bool -> [BinderF WT.WeakType] -> T.Text
 showSourceImpParams distinct impParams =
   if null impParams
@@ -695,7 +699,7 @@ showVarWithKind distinct k x =
 
 varKindPrefix :: VK.VarKind -> T.Text
 varKindPrefix k =
-  T.concat (map (\attr -> VK.reifyAttr attr <> " ") (VK.attrList k))
+  showAttrs (VK.reifyAttrs (VK.typeAttrs k))
     <> (if VK.isSource k then "+" else "")
     <> (if VK.isMarkedCopy k then "!" else "")
 
