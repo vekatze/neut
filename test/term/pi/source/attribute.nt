@@ -203,6 +203,7 @@ define test-inferred() -> unit {
   assert("a lambda with inferred attributes", eq-int(_apply-sync(inferred (x: int) => {add-int(x, k)}, 1), 11));
   assert("a named function with inferred attributes", eq-int(_apply-sync(function inferred g(x: int) -> int {add-int(x, k)}, 2), 12));
   assert("`quote` with inferred attributes", eq-int(unquote {_add-sync(quote inferred {k}, quote inferred {3})}, 13));
+  assert("a meta call infers the attributes of its arguments", eq-int(_add-sync::(k, 4), 14));
   let g = inferred (x: int) => {add-int(x, k)};
   assert("a later use determines the lambda's attributes", eq-int(_apply-sync(g, 5), 15));
   let f = if eq-int(k, 10) {inferred (x: int) => {x}} else {inferred (x: int) => {add-int(x, k)}};

@@ -8,7 +8,6 @@ import Control.Monad
 import Control.Monad.Except (MonadError (catchError, throwError), liftEither)
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Data.Containers.ListUtils qualified as ListUtils
-import Data.Functor ((<&>))
 import Data.HashMap.Strict qualified as Map
 import Data.List ((\\))
 import Data.List qualified as List
@@ -454,8 +453,7 @@ discern h term =
       let leafTM = m :< RT.piElim (RT.force (m :< RT.VarGlobal leafDD leafGN)) [size]
       let nodeTM = RT.force (m :< RT.VarGlobal nodeDD nodeGN)
       let rootTM = RT.force (m :< RT.VarGlobal rootDD rootGN)
-      let quoteArg e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, [])
-      let args = map quoteArg $ SE.extract es
+      args <- liftIO $ mapM (RT.quoteInferred (H.gensymHandle h)) $ SE.extract es
       let unquote e = m :< RT.CodeElim [] [] (e, [])
       case kind of
         RuleLeft -> do
@@ -476,21 +474,23 @@ discern h term =
                   "`" <> renderDD (H.modulePathMap h) dd <> "` is a rule and must be used with `::[...]`"
               _ ->
                 return $ m :< RT.VarGlobal dd gn
-      let quote e@(me :< _) = me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, [])
-      let args = fmap (\e -> (quote e, False)) es
-      let defaultArgs = mDefaultArgs <&> fmap (\(mx, k, c1, c2, e) -> (mx, k, c1, c2, quote e))
+      let quote = RT.quoteInferred (H.gensymHandle h)
+      args <- liftIO $ traverse (\e -> (,False) <$> quote e) es
+      defaultArgs <- liftIO $ traverse (traverse (\(mx, k, c1, c2, e) -> (mx,k,c1,c2,) <$> quote e)) mDefaultArgs
       discern h $ m :< RT.CodeElim [] [] (m :< RT.PiElim headTerm [] mImpArgs False [] args [] defaultArgs, [])
     m :< RT.PiElimMetaByKey name _ mImpArgs _ kvs -> do
-      let quote (mx, k, c1, c2, e@(me :< _)) =
-            RT.KeyValueArg
-              { RT.kvHint = mx,
-                RT.kvKey = k,
-                RT.kvKeyComment = c1,
-                RT.kvValueComment = c2,
-                RT.kvPrevValue = Nothing,
-                RT.kvValue = (me :< RT.CodeIntro CV.CodeVariantK AS.empty [] [] (e, []), False)
-              }
-      let args = fmap quote kvs
+      let quote (mx, k, c1, c2, e) = do
+            e' <- RT.quoteInferred (H.gensymHandle h) e
+            return $
+              RT.KeyValueArg
+                { RT.kvHint = mx,
+                  RT.kvKey = k,
+                  RT.kvKeyComment = c1,
+                  RT.kvValueComment = c2,
+                  RT.kvPrevValue = Nothing,
+                  RT.kvValue = (e', False)
+                }
+      args <- liftIO $ traverse quote kvs
       let call = m :< RT.PiElimByKey name [] mImpArgs False [] args Nothing
       discern h $ m :< RT.CodeElim [] [] (call, [])
     m :< RT.PiElimExact _ e -> do
