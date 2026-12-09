@@ -2029,10 +2029,12 @@ isCompileStage h =
   H.currentStage h >= 1
 
 getDeclaredAttrs :: Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
-getDeclaredAttrs _ spec =
+getDeclaredAttrs m spec =
   case spec of
     AS.Declared attrs ->
       return attrs
+    AS.Inferred _ ->
+      raiseError m "Could not infer the attributes here"
 
 ensureLocalDefStage :: Hint -> H.Handle -> LDK.LocalDefKind -> App ()
 ensureLocalDefStage m h kind =

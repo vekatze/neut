@@ -82,8 +82,8 @@ constraintToRemark :: Handle -> THS.TypeHoleSubst -> C.Constraint -> App L.Log
 constraintToRemark h sub c = do
   case c of
     C.Eq expected found -> do
-      expected' <- fillAsMuchAsPossible h sub expected
-      found' <- fillAsMuchAsPossible h sub found
+      expected' <- fillAsMuchAsPossible h sub expected >>= fillAttrHoles h
+      found' <- fillAsMuchAsPossible h sub found >>= fillAttrHoles h
       message <- liftIO $ makeEqErrorMessage h expected' found'
       return $ L.newLog (WT.getTypeHint found) L.Error message
 
@@ -92,6 +92,19 @@ fillAsMuchAsPossible h sub e = do
   if THS.fillableType e sub
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
+
+fillAttrHoles :: Handle -> WT.WeakType -> App WT.WeakType
+fillAttrHoles h (m :< t) = do
+  t' <- traverse (fillAttrHoles h) t
+  case t' of
+    WT.Pi piKind piAttrs impParams expParams defaultParams cod -> do
+      piAttrs' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) piAttrs
+      return $ m :< WT.Pi piKind piAttrs' impParams expParams defaultParams cod
+    WT.Code attrs inner -> do
+      attrs' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs
+      return $ m :< WT.Code attrs' inner
+    _ ->
+      return $ m :< t'
 
 makeEqErrorMessage :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
 makeEqErrorMessage h expected found = do
@@ -304,8 +317,19 @@ simplify h susList constraintList =
                       suspend
 
 unifyAttrs :: Handle -> AS.AttrSpec -> AS.AttrSpec -> App Bool
-unifyAttrs _ attrs1 attrs2 =
-  case (attrs1, attrs2) of
+unifyAttrs h attrs1 attrs2 = do
+  attrs1' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs1
+  attrs2' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs2
+  case (attrs1', attrs2') of
+    (AS.Inferred hole1, AS.Inferred hole2)
+      | hole1 == hole2 ->
+          return True
+    (AS.Inferred hole1, _) -> do
+      liftIO $ Hole.insertAttrSubst (holeHandle h) hole1 attrs2'
+      return True
+    (_, AS.Inferred hole2) -> do
+      liftIO $ Hole.insertAttrSubst (holeHandle h) hole2 attrs1'
+      return True
     (AS.Declared s1, AS.Declared s2) ->
       return $ s1 == s2
 

@@ -335,8 +335,7 @@ infer h term =
       (e', t) <- infer h e
       return (m :< WT.CodeIntro codeVariant attrs e', m :< WT.Code attrs t)
     m :< WT.CodeElim e -> do
-      tInner <- liftIO $ newTypeHole h m (varEnv h)
-      e' <- check h e (m :< WT.Code AS.empty tInner)
+      (e', _, tInner) <- inferCode h m e
       return (m :< WT.CodeElim e', tInner)
     m :< WT.TauIntro ty -> do
       ty' <- inferType h ty
@@ -496,16 +495,14 @@ infer h term =
           return (m :< WT.Magic (M.WeakMagic $ M.TextUncons moduleID text'), eitherType)
         M.MakeSwitch moduleID key fallback clauses -> do
           let intType = WT.intType m
-          hole <- liftIO $ newTypeHole h m (varEnv h)
-          let fallbackType = m :< WT.Code AS.empty hole
-          key' <- check h key (m :< WT.Code AS.empty intType)
-          fallback' <- check h fallback fallbackType
+          (fallback', attrs, contentType) <- inferCode h m fallback
+          let fallbackType = m :< WT.Code attrs contentType
+          (key', _) <- checkCode h m key intType
           let clauseType = makeWeakPairType m moduleID intType fallbackType
           clauses' <- check h clauses $ makeWeakListType m moduleID clauseType
           return (m :< WT.Magic (M.WeakMagic $ M.MakeSwitch moduleID key' fallback' clauses'), fallbackType)
         M.FreeVariables moduleID code -> do
-          hole <- liftIO $ newTypeHole h m (varEnv h)
-          code' <- check h code (m :< WT.Code AS.empty hole)
+          (code', _, _) <- inferCode h m code
           let variablesType = makeWeakListType m moduleID (makeWeakCodeVariableType m moduleID)
           return (m :< WT.Magic (M.WeakMagic $ M.FreeVariables moduleID code'), variablesType)
         M.CompileError msg -> do
@@ -560,7 +557,7 @@ check h term expected =
       (e', _) <- checkContent h m (\t -> m :< WT.Code attrs t) expected e
       return $ m :< WT.CodeIntro codeVariant attrs e'
     m :< WT.CodeElim e -> do
-      e' <- check h e (m :< WT.Code AS.empty expected)
+      (e', _) <- checkCode h m e expected
       return $ m :< WT.CodeElim e'
     m :< WT.TauElim mkx e1 e2 -> do
       (e1', h') <- inferTauElimHead h mkx e1
@@ -586,6 +583,18 @@ check h term expected =
       (term', t) <- infer h term
       liftIO $ Constraint.insert (constraintHandle h) expected t
       return term'
+
+inferCode :: Handle -> Hint -> WT.WeakTerm -> App (WT.WeakTerm, AS.AttrSpec, WT.WeakType)
+inferCode h m e = do
+  tInner <- liftIO $ newTypeHole h m (varEnv h)
+  (e', attrs) <- checkCode h m e tInner
+  return (e', attrs, tInner)
+
+checkCode :: Handle -> Hint -> WT.WeakTerm -> WT.WeakType -> App (WT.WeakTerm, AS.AttrSpec)
+checkCode h m e content = do
+  attrs <- liftIO $ AS.createHole (gensymHandle h)
+  e' <- check h e (m :< WT.Code attrs content)
+  return (e', attrs)
 
 checkContent ::
   Handle ->

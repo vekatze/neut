@@ -986,7 +986,8 @@ elaborate' h term = do
       uncastSeq' <- mapM (elaborateLet h) uncastSeq
       e2' <- elaborate' h e2
       return $ m :< TM.BoxElim noTrace castSeq' mxt' e1' uncastSeq' e2'
-    m :< WT.CodeIntro codeVariant _ e -> do
+    m :< WT.CodeIntro codeVariant spec e -> do
+      _ <- elaborateAttrSpec h m spec
       e' <- elaborate' h e
       return $ m :< TM.CodeIntro codeVariant e'
     m :< WT.CodeElim e -> do
@@ -1459,10 +1460,13 @@ elaborateLamAttr h m (AttrL.Attr {lamKind, typeAttrs, identity}) = do
   return $ AttrL.Attr {lamKind = lamKind', typeAttrs = typeAttrs', identity}
 
 elaborateAttrSpec :: Handle -> Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
-elaborateAttrSpec _ _ spec =
-  case spec of
+elaborateAttrSpec h m spec = do
+  spec' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) spec
+  case spec' of
     AS.Declared attrs ->
       return attrs
+    AS.Inferred _ ->
+      raiseError m "Could not infer the attributes here"
 
 type ClauseContext =
   [(Ident, (Maybe DD.DefiniteDescription, IsConstLike, [Ident]))]

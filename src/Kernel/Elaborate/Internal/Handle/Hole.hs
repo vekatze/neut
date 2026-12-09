@@ -6,12 +6,15 @@ module Kernel.Elaborate.Internal.Handle.Hole
     insertTypeSubst,
     getTypeSubst,
     setTypeSubst,
+    insertAttrSubst,
+    resolveAttrSpec,
   )
 where
 
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.HoleID qualified as HID
 import Language.Common.Ident
 import Language.WeakTerm.WeakTerm qualified as WT
@@ -19,13 +22,15 @@ import Prelude hiding (lookup)
 
 data Handle = Handle
   { holeEnvRef :: IORef (IntMap.IntMap (WT.WeakType, WT.WeakType)),
-    typeHoleSubstRef :: IORef THS.TypeHoleSubst
+    typeHoleSubstRef :: IORef THS.TypeHoleSubst,
+    attrHoleSubstRef :: IORef (IntMap.IntMap AS.AttrSpec)
   }
 
 new :: IO Handle
 new = do
   holeEnvRef <- newIORef IntMap.empty
   typeHoleSubstRef <- newIORef THS.empty
+  attrHoleSubstRef <- newIORef IntMap.empty
   return $ Handle {..}
 
 insert :: Handle -> Int -> WT.WeakType -> WT.WeakType -> IO ()
@@ -47,3 +52,20 @@ getTypeSubst h =
 setTypeSubst :: Handle -> THS.TypeHoleSubst -> IO ()
 setTypeSubst h =
   writeIORef (typeHoleSubstRef h)
+
+insertAttrSubst :: Handle -> HID.HoleID -> AS.AttrSpec -> IO ()
+insertAttrSubst h (HID.HoleID i) attrs =
+  modifyIORef' (attrHoleSubstRef h) $ IntMap.insert i attrs
+
+resolveAttrSpec :: Handle -> AS.AttrSpec -> IO AS.AttrSpec
+resolveAttrSpec h attrs =
+  case attrs of
+    AS.Declared _ ->
+      return attrs
+    AS.Inferred (HID.HoleID i) -> do
+      sub <- readIORef (attrHoleSubstRef h)
+      case IntMap.lookup i sub of
+        Just attrs' ->
+          resolveAttrSpec h attrs'
+        Nothing ->
+          return attrs
