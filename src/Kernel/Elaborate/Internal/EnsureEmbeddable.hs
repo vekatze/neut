@@ -108,7 +108,7 @@ stuckTypeOf h m visited ty0 = do
       return Nothing
     _ :< TM.TyVarGlobal {} ->
       return Nothing
-    _ :< TM.Pi _ impParams expParams defaultParams cod -> do
+    _ :< TM.Pi _ _ impParams expParams defaultParams cod -> do
       let binderTypes = map getBinderType $ impParams ++ expParams ++ defaultParams
       stuckTypeOfList h m visited $ binderTypes ++ [cod]
     _ :< TM.Box t ->

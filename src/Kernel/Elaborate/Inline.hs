@@ -555,7 +555,7 @@ inlineNormal h term = do
             (expParams', hExp) <- inlineTermBinders hImp expParams
             defaultBinders' <- mapM (inlineTypeBinder hExp . fst) defaultParams
             lamKindInlined <- traverse (inlineType' hExp) lamKind
-            (lamKind', hSelf) <- enterSelf hExp impParams' expParams' defaultBinders' lamKindInlined
+            (lamKind', hSelf) <- enterSelf hExp (AttrL.typeAttrs attr) impParams' expParams' defaultBinders' lamKindInlined
             (defaultParams', hBody) <- inlineLetSeq hSelf defaultParams
             e' <- if isCompileStage (currentStage h) then liftIO (applyPending hBody e) else inline' hBody e
             return (lamKind', impParams', expParams', defaultParams', e')
@@ -563,7 +563,7 @@ inlineNormal h term = do
             if isAltered
               then liftIO $ Gensym.newCount (gensymHandle h)
               else return $ AttrL.identity attr
-          let attr' = AttrL.Attr {lamKind = lamKind', identity}
+          let attr' = attr {AttrL.lamKind = lamKind', AttrL.identity = identity}
           return $ asValue $ m :< TM.PiIntro attr' impParams' expParams' defaultParams' e'
     m :< TM.PiElim callTraceID conv e impArgs expArgs defaultArgs -> do
       conv' <- CC.traverseTypes (inlineType' h) conv
@@ -906,12 +906,12 @@ inlineType' h ty = do
         _ -> do
           args' <- mapM (inlineType' h) args
           return $ m :< TM.TyApp t' args'
-    m :< TM.Pi piKind impParams expParams defaultParams cod -> do
+    m :< TM.Pi piKind piAttrs impParams expParams defaultParams cod -> do
       (impParams', h1) <- inlineTypeParams h impParams
       (expParams', _) <- inlineTermBinders h1 expParams
       (defaultParams', _) <- inlineTermBinders h1 defaultParams
       cod' <- inlineType' h1 cod
-      return $ m :< TM.Pi piKind impParams' expParams' defaultParams' cod'
+      return $ m :< TM.Pi piKind piAttrs impParams' expParams' defaultParams' cod'
     m :< TM.Data attr name es -> do
       es' <- mapM (inlineType' h) es
       return $ m :< TM.Data attr name es'
@@ -987,15 +987,16 @@ withCursorType x t h =
 
 enterSelf ::
   Handle ->
+  S.Set VK.TypeAttr ->
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
   LK.LamKindF TM.Type ->
   App (LK.LamKindF TM.Type, Handle)
-enterSelf h impParams expParams defaultBinders lamKind =
+enterSelf h typeAttrs impParams expParams defaultBinders lamKind =
   case lamKind of
     LK.Fix kind isDestinationPassing (mx, k, x, codType) -> do
-      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestinationPassing) impParams expParams defaultBinders codType
+      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestinationPassing) typeAttrs impParams expParams defaultBinders codType
       ((_, _, x', _), h') <- enterBinder h (mx, k, x, selfType)
       return (LK.Fix kind isDestinationPassing (mx, k, x', codType), h')
     LK.Normal {} ->
@@ -1469,11 +1470,11 @@ findOrCreateTemplateInstance h m isDestinationPassing template instanceKey calle
             }
     inlined <- inlineInstanceDefinition h m templateName Template (Subst.typeOnly subType) templateCapturedVars templateDefinition
     TD.Definition {..} <- generalizeOverTypeVars h m callerTypeVars inlined
-    return $ Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType body
+    return $ Stmt.StmtDefineTerm False isDestinationPassing S.empty SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType body
 
 findOrCreateRunTimeInstance :: Handle -> Hint -> DD.DefiniteDescription -> DefInfo -> App DD.DefiniteDescription
 findOrCreateRunTimeInstance h m dd defInfo = do
-  let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType} = defInfo
+  let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, codType, defTypeAttrs} = defInfo
   let definition =
         TD.Definition
           { TD.impParams = defImpParams,
@@ -1486,7 +1487,7 @@ findOrCreateRunTimeInstance h m dd defInfo = do
   findOrCreateInstance h dd instanceKey $ \instanceName -> do
     inlined <- inlineInstanceDefinition h m dd DefineMeta (Subst.typeOnly IntMap.empty) [] definition
     let TD.Definition {TD.impParams, TD.expParams, TD.defaultParams, TD.codType = codType', TD.body} = inlined
-    return $ Stmt.StmtDefineTerm False False SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType' body
+    return $ Stmt.StmtDefineTerm False False defTypeAttrs SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType' body
 
 findOrCreateInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> (DD.DefiniteDescription -> App Stmt.Stmt) -> App DD.DefiniteDescription
 findOrCreateInstance h dd instanceKey makeStmt = do

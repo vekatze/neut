@@ -48,6 +48,7 @@ import Kernel.Parse.Stage
 import Language.Common.Annotation qualified as AN
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.Lam qualified as AttrL
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseName qualified as BN
 import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
@@ -136,6 +137,7 @@ discernStmt h stmt = do
       let m = RT.hint geist
       let isConstLike = RT.isConstLike geist
       let isDestinationPassing = RT.isDestinationPassing geist
+      typeAttrs <- getDeclaredAttrs m (RT.typeAttrs geist)
       (impParams', hImp) <- discernParams TypeBinder h' impParams (Just endLoc)
       (expParams', hExp) <- discernParams TermBinder hImp expParams (Just endLoc)
       (defaultParams', hParams) <- discernDefaultParams TermBinder hExp defaultParams endLoc
@@ -149,7 +151,7 @@ discernStmt h stmt = do
       liftIO $ forM_ impParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ expParams' $ Tag.insertBinder (H.tagHandle h')
       liftIO $ forM_ (map fst defaultParams') $ Tag.insertBinder (H.tagHandle h')
-      return [WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
+      return [WeakStmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' m functionName impParams' expParams' defaultParams' codType' body']
     PostRawStmtDefineType stmtKind (RT.RawTypeDef {typeGeist, typeBody, typeEndLoc}) -> do
       registerTopLevelName h stmt
       let impParams = RT.extractParams $ RT.impParams typeGeist
@@ -271,12 +273,14 @@ discernGeist h endLoc geist = do
   let dd = fst $ RT.name geist
   let kind = if RT.isConstLike geist then Constant else Function
   liftIO $ TopCandidate.insert (H.topCandidateHandle h) $ TopCandidate {loc = hintLocation m, dd = dd, kind = kind}
+  typeAttrs <- getDeclaredAttrs m $ RT.typeAttrs geist
   return $
     G.Geist
       { hint = m,
         name = dd,
         isConstLike = RT.isConstLike geist,
         isDestinationPassing = RT.isDestinationPassing geist,
+        typeAttrs,
         impParams = impParams',
         defaultParams = defaultParams',
         expParams = expParams',
@@ -871,7 +875,7 @@ discernType h ty =
       t' <- discernType h t
       args' <- mapM (discernType h) $ SE.extract args
       return $ m :< WT.TyApp t' args'
-    m :< RT.Pi impParams expParams defaultParams rawPiKind _ t endLoc -> do
+    m :< RT.Pi (typeAttrs, _) impParams expParams defaultParams rawPiKind _ t endLoc -> do
       let impParamsBase = RT.extractParams impParams
       let defaultParamsBase = SE.extract $ fst defaultParams
       (impParams', h') <- discernParams TypeBinder h impParamsBase (Just endLoc)
@@ -888,7 +892,7 @@ discernType h ty =
                 PK.DestinationPassing False
               RT.PiDataIntro ->
                 PK.normal
-      return $ m :< WT.Pi piKind impParams' expParams' defaultParams' t'
+      return $ m :< WT.Pi piKind (AS.Declared typeAttrs) impParams' expParams' defaultParams' t'
     m :< RT.Data attr dataName es -> do
       es' <- mapM (discernType h) es
       return $ m :< WT.Data attr dataName es'
@@ -1474,7 +1478,7 @@ discernLambda h m name (RT.RawDef {geist, body, endLoc}) = do
   codType' <- discernType h''' $ snd $ RT.cod geist
   body' <- discern h''' body
   let isDestinationPassing = RT.isDestinationPassing geist
-  let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing lamID codType') impParams' expParams' defaultParams' body'
+  let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing (RT.typeAttrs geist) lamID codType') impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h lam
   return lam
 
@@ -1580,7 +1584,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   codType' <- discernType hBody $ snd $ RT.cod geist
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), identity = lamID}
+  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), typeAttrs = RT.typeAttrs geist, identity = lamID}
   let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h fix
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
@@ -2023,6 +2027,12 @@ ensureCompileStage m h target = do
 isCompileStage :: H.Handle -> Bool
 isCompileStage h =
   H.currentStage h >= 1
+
+getDeclaredAttrs :: Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
+getDeclaredAttrs _ spec =
+  case spec of
+    AS.Declared attrs ->
+      return attrs
 
 ensureLocalDefStage :: Hint -> H.Handle -> LDK.LocalDefKind -> App ()
 ensureLocalDefStage m h kind =

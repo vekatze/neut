@@ -30,6 +30,7 @@ data WeakStmt
   = WeakStmtDefineTerm
       IsConstLike
       IsDestinationPassing
+      (S.Set VK.TypeAttr)
       WeakStmtKindTerm
       Hint
       DD.DefiniteDescription

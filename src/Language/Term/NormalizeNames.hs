@@ -33,11 +33,11 @@ normalizeType bound (m :< t) = do
       return $ TM.TyVarGlobal attr dd
     TM.TyApp t1 args ->
       TM.TyApp <$> normalizeType bound t1 <*> mapM (normalizeType bound) args
-    TM.Pi piKind impParams expParams defaultParams cod -> do
+    TM.Pi piKind piAttrs impParams expParams defaultParams cod -> do
       (impParams', bound') <- normalizeBinders bound impParams
       expParams' <- mapM (normalizeParam hideName bound') expParams
       defaultParams' <- mapM (normalizeParam id bound') defaultParams
-      TM.Pi piKind impParams' expParams' defaultParams' <$> normalizeType bound' cod
+      TM.Pi piKind piAttrs impParams' expParams' defaultParams' <$> normalizeType bound' cod
     TM.Data attr dd args ->
       TM.Data attr dd <$> mapM (normalizeType bound) args
     TM.Box t1 ->

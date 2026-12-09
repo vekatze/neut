@@ -444,7 +444,7 @@ docFromType ty =
         [ PI.inject $ docFromType t,
           PI.inject $ attachComment c $ SE.toDoc $ fmap docFromType args
         ]
-    _ :< Pi (impParams, c1) (expParams, c3) (defaultParams, c2) piKind c cod _ -> do
+    _ :< Pi _ (impParams, c1) (expParams, c3) (defaultParams, c2) piKind c cod _ -> do
       let hasDefault = not (SE.isEmpty defaultParams)
       let expParamsBase = SE.toDoc $ fmap (docFromPiParam (anyNamedBinder $ SE.extract expParams)) expParams
       let defaultParamsBase = docFromDefaultParamBinders defaultParams

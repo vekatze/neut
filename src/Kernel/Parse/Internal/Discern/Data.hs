@@ -2,8 +2,10 @@ module Kernel.Parse.Internal.Discern.Data (defineData) where
 
 import Control.Comonad.Cofree hiding (section)
 import Data.Maybe
+import Data.Set qualified as S
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
@@ -37,6 +39,7 @@ defineData m dataName dataParamsOrNone consInfoList loc = do
             name = (dataName, []),
             isConstLike = isConstLike,
             isDestinationPassing = False,
+            typeAttrs = AS.empty,
             impParams = RT.emptyImpParams,
             defaultParams = RT.emptyDefaultParams,
             expParams = dataParams',
@@ -107,7 +110,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
               then dataType
               else do
                 let expParamsWithEmpty = (maybe SE.emptySeriesPC id (expParams consInfo), [])
-                m :< RT.Pi RT.emptyImpParams expParamsWithEmpty RT.emptyDefaultParams RT.PiDataIntro [] dataType (endLoc consInfo)
+                m :< RT.Pi (S.empty, []) RT.emptyImpParams expParamsWithEmpty RT.emptyDefaultParams RT.PiDataIntro [] dataType (endLoc consInfo)
       let consBody =
             if isConstLikeConsInfo consInfo
               then m :< RT.DataIntro attr (name consInfo) dataArgs'' consImpArgs' (map fst expConsArgs')
@@ -124,6 +127,7 @@ parseDefineDataConstructor dataType dataName dataParams consInfoList discriminan
                           name = (name consInfo, []),
                           isConstLike = isConstLikeConsInfo consInfo,
                           isDestinationPassing = False,
+                          typeAttrs = AS.empty,
                           impParams = (SE.appendLeftBiased (fst dataParams) (impParams consInfo), snd dataParams),
                           defaultParams = RT.emptyDefaultParams,
                           expParams = RT.emptyParams,

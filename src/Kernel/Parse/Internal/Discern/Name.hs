@@ -32,6 +32,7 @@ import Kernel.Parse.Internal.Handle.NameMap qualified as NameMap
 import Kernel.Parse.NameEnv (NameEnv)
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.VarGlobal qualified as AttrVG
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseName qualified as BN
 import Language.Common.BodyPath qualified as BP
 import Language.Common.CallConvSpec qualified as CCS
@@ -548,5 +549,5 @@ castFromIntToBool h e@(m :< _) = do
   t <- liftIO $ WT.createTypeHole (H.gensymHandle h) m []
   x1 <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) "arg"
   x2 <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) "arg"
-  let cmpOpType cod = m :< WT.Pi PK.normal [] [(m, VK.normal, x1, t), (m, VK.normal, x2, t)] [] cod
+  let cmpOpType cod = m :< WT.Pi PK.normal AS.empty [] [(m, VK.normal, x1, t), (m, VK.normal, x2, t)] [] cod
   return $ m :< WT.Magic (M.WeakMagic $ M.LowMagic $ LM.Cast (cmpOpType i1) (cmpOpType bool) e)

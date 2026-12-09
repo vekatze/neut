@@ -386,7 +386,7 @@ makeBaseAuxEnv sigmaHandle = do
 clarifyStmt :: Handle -> Stmt -> App C.CompStmt
 clarifyStmt h stmt =
   case stmt of
-    StmtDefineTerm _ isDestinationPassing stmtKind _ f impParams expParams defaultParams codType e -> do
+    StmtDefineTerm _ isDestinationPassing _ stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
       liftIO $ registerDefaultEnvType h f defaultValues
@@ -523,9 +523,9 @@ hasDefaultParams :: Handle -> DD.DefiniteDescription -> IO Bool
 hasDefaultParams h name = do
   mType <- Type.lookup (typeHandle h) name
   return $ case mType of
-    Just (_ :< WT.Pi _ _ _ defaultParams _) ->
+    Just (_ :< WT.Pi _ _ _ _ defaultParams _) ->
       not (null defaultParams)
-    Just (_ :< WT.BoxNoema (_ :< WT.Pi _ _ _ defaultParams _)) ->
+    Just (_ :< WT.BoxNoema (_ :< WT.Pi _ _ _ _ defaultParams _)) ->
       not (null defaultParams)
     _ ->
       False
@@ -1499,7 +1499,7 @@ clarifyLambda ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   App C.Comp
-clarifyLambda h context (AttrL.Attr {lamKind}) fvs impParams expParams defaultParams e@(m :< _) =
+clarifyLambda h context (AttrL.Attr {lamKind, typeAttrs}) fvs impParams expParams defaultParams e@(m :< _) =
   case lamKind of
     LK.Fix _ isDestinationPassing (_, _k, recFuncName, codType) -> do
       let mxts = impParams ++ expParams ++ map fst defaultParams
@@ -1515,7 +1515,7 @@ clarifyLambda h context (AttrL.Attr {lamKind}) fvs impParams expParams defaultPa
       localFuncAttr <- do
         c <- liftIO $ Gensym.newCount (gensymHandle h)
         return $
-          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, identity = c}
+          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, typeAttrs, identity = c}
       let selfInDefaults = any (S.member recFuncName . freeVars . snd) defaultParams
       let localFuncMakerName = DD.getLocalFuncMakerDD globalFuncName
       let localFuncMakerAttr = AttrVG.Attr {arity = Arity.fromInt (length fvs), isConstLike = False, isDestinationPassing = False}

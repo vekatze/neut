@@ -17,7 +17,7 @@ holesType ty =
       S.empty
     _ :< WT.TyApp t args ->
       S.unions $ holesType t : map holesType args
-    _ :< WT.Pi _ impParams expParams defaultParams t ->
+    _ :< WT.Pi _ _ impParams expParams defaultParams t ->
       holesBindersType (impParams ++ expParams ++ defaultParams) (holesType t)
     _ :< WT.Data _ _ es ->
       S.unions $ map holesType es

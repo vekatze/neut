@@ -20,6 +20,7 @@ import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Attr.VarGlobal qualified as AttrVG
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsSourceArg)
@@ -211,7 +212,7 @@ renderImpArgs impArgs =
 
 renderPiIntro ::
   Kit ->
-  AttrL.Attr WT.WeakType ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
   [BinderF WT.WeakType] ->
   [BinderF WT.WeakType] ->
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
@@ -226,7 +227,7 @@ renderPiIntro kit attr impParams expParams defaultParams e =
 
 renderPiIntroHeader ::
   Bool ->
-  AttrL.Attr WT.WeakType ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
   [BinderF WT.WeakType] ->
   [BinderF WT.WeakType] ->
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
@@ -462,7 +463,7 @@ collectPrintedTypeVars bound ty =
       []
     _ :< WT.TyApp t args ->
       collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       let bound' = foldr (IntSet.insert . Ident.toInt . getBinderIdent) bound impParams
       let printedBinders = if isForAllShaped piKind then impParams ++ defaultParams else expParams ++ defaultParams
       concatMap (\(_, _, _, t) -> collectPrintedTypeVars bound' t) printedBinders ++ collectPrintedTypeVars bound' cod
@@ -498,7 +499,7 @@ collectPrintedHoles ty =
       []
     _ :< WT.TyApp t args ->
       collectPrintedHoles t ++ concatMap collectPrintedHoles args
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       let binderHoles = concatMap (\(_, _, _, t) -> collectPrintedHoles t)
       if isForAllShaped piKind
         then binderHoles (impParams ++ defaultParams) ++ collectPrintedHoles cod
@@ -558,7 +559,7 @@ toTextType' h ty =
               toTextType' h t
         _ ->
           showApp (toTextType' h t) (map (toTextType' h) args)
-    _ :< WT.Pi piKind impParams expParams defaultParams cod ->
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod ->
       if isForAllShaped piKind
         then showImpParamsForAll' h impParams defaultParams <> toTextType' h cod
         else showImpParams impParams <> inParen (showDomParamList' h expParams) <> showDefaultBinders' h defaultParams <> showArrow piKind <> toTextType' h cod

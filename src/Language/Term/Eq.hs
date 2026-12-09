@@ -30,9 +30,10 @@ eqTypeWithEnv env (_ :< type1) (_ :< type2) =
       eqTypeWithEnv env t1 t2
         && length args1 == length args2
         && and (zipWith (eqTypeWithEnv env) args1 args2)
-    (TM.Pi pk1 impParams1 expParams1 defaultParams1 cod1, TM.Pi pk2 impParams2 expParams2 defaultParams2 cod2) -> do
+    (TM.Pi pk1 piAttrs1 impParams1 expParams1 defaultParams1 cod1, TM.Pi pk2 piAttrs2 impParams2 expParams2 defaultParams2 cod2) -> do
       let (env', impArgsEq) = eqAndExtendImpParams env impParams1 impParams2
       pk1 == pk2
+        && piAttrs1 == piAttrs2
         && impArgsEq
         && eqParams env' expParams1 expParams2
         && eqDefaultParams env' defaultParams1 defaultParams2

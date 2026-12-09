@@ -67,6 +67,7 @@ import Kernel.Elaborate.PublicSignature qualified as PublicSignature
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Annotation qualified as AN
 import Language.Common.Attr.Lam qualified as AttrL
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.BaseName qualified as BN
 import Language.Common.BasePrimType qualified as BPT
@@ -90,7 +91,6 @@ import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsConstLike (IsConstLike)
 import Language.Common.IsDestinationPassing (IsDestinationPassing)
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
@@ -170,7 +170,7 @@ analyzeStmtList h stmtList = do
 getDefinedNames :: WeakStmt -> [DD.DefiniteDescription]
 getDefinedNames stmt =
   case stmt of
-    WeakStmtDefineTerm _ _ _ _ name _ _ _ _ _ ->
+    WeakStmtDefineTerm _ _ _ _ _ name _ _ _ _ _ ->
       [name]
     WeakStmtDefineType _ _ _ name _ _ _ _ _ ->
       [name]
@@ -205,7 +205,7 @@ reportTrace :: Handle -> Report.TracePhase -> T.Text -> WeakStmt -> IO ()
 reportTrace h phase stage stmt = do
   modulePathMap <- ModulePath.get $ Global.modulePathHandle (globalHandle h)
   case stmt of
-    WeakStmtDefineTerm _ isDestinationPassing stmtKind _ name _ expParams _ cod body
+    WeakStmtDefineTerm _ isDestinationPassing _ stmtKind _ name _ expParams _ cod body
       | Trace.matches (traceConfig h) modulePathMap phase name ->
           Logger.trace (Global.loggerHandle $ globalHandle h) $
             "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing name expParams cod body
@@ -290,7 +290,7 @@ elaborateStmt h stmt = do
 getStatementLabel :: WeakStmt -> T.Text
 getStatementLabel stmt =
   case stmt of
-    WeakStmtDefineTerm _ _ stmtKind _ x _ _ _ _ _ ->
+    WeakStmtDefineTerm _ _ _ stmtKind _ x _ _ _ _ _ ->
       SK.toText stmtKind <> " " <> DD.bodyPathText x
     WeakStmtDefineType _ SK.Alias _ x _ _ _ _ _ ->
       "alias " <> DD.bodyPathText x
@@ -304,7 +304,7 @@ getStatementLabel stmt =
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt' h stmt = do
   case stmt of
-    WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind m x impParams expParams defaultParams codType e -> do
       stmtKind' <- elaborateStmtKindTerm h stmtKind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
@@ -334,6 +334,7 @@ elaborateStmt' h stmt = do
               defaultParamsForSelf
               e'
               codType'
+              typeAttrs
               mDefKind
               IntSet.empty
         _ ->
@@ -358,9 +359,9 @@ elaborateStmt' h stmt = do
         let mBody :< _ = e'
         forM_ (TraceSites.findBlocker eFinal) $ raiseBlockedValue h mBody
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
-        StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
+        StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParamsFinal codType'' eFinal
+            StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' (SavedHint m) x impParams'' expParams'' defaultParamsFinal codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -492,13 +493,13 @@ makeFunctionTerm ::
   TM.Term ->
   TM.Term
 makeFunctionTerm m impParams expParams defaultParams codType body = do
-  let dummyAttr = AttrL.Attr {lamKind = LK.Normal Nothing False codType, identity = 0}
+  let dummyAttr = AttrL.normal 0 codType
   m :< TM.PiIntro dummyAttr impParams expParams defaultParams body
 
 ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
-    StmtDefineTerm _ _ stmtKind _ _ _ _ defaultParams _ e ->
+    StmtDefineTerm _ _ _ stmtKind _ _ _ _ defaultParams _ e ->
       unless (SK.isDeferredStmtKind stmtKind) $
         mapM_ (ensureEmbeddable h) (e : map snd defaultParams)
     StmtDefineResource _ _ _ _ _ discarder copier resourceSize ->
@@ -519,7 +520,7 @@ ensureEmbeddableStmt h stmt =
 ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
-    StmtDefineTerm _ _ _ _ x _ _ defaultParams _ e ->
+    StmtDefineTerm _ _ _ _ _ x _ _ defaultParams _ e ->
       mapM_ (ensureEmbeddable (h {statementLabel = "instance " <> DD.bodyPathText x})) (e : map snd defaultParams)
     _ ->
       return ()
@@ -646,17 +647,17 @@ makeRegistration knownTraceSiteIDs stmt =
 makeTermRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeTermRegistration knownTraceSiteIDs stmt =
   case stmt of
-    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
+    StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
       let traceSiteIDs = fromMaybe (TraceSites.traceIDSet e) knownTraceSiteIDs
-      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) typeAttrs impParams expParams (map fst defaultParams) t
       let defKind = stmtKindToDefKind stmtKind defaultParams
       mempty
         { typeEntries = [(f, weakenType piType)],
-          definitionEntries = Definition.makeEntry f impParams expParams defaultParams e t defKind traceSiteIDs
+          definitionEntries = Definition.makeEntry f impParams expParams defaultParams e t typeAttrs defKind traceSiteIDs
         }
     StmtDefineType isConstLike stmtKind (SavedHint m) f impParams expParams defaultParams t body -> do
       let allParams = impParams ++ expParams ++ map fst defaultParams
-      let piType = m :< TM.Pi (PK.Normal isConstLike) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.Normal isConstLike) S.empty impParams expParams (map fst defaultParams) t
       mempty
         { typeEntries = [(f, weakenType piType)],
           dataInfoEntries = makeDataInfoEntries f stmtKind,
@@ -664,7 +665,7 @@ makeTermRegistration knownTraceSiteIDs stmt =
         }
     StmtDefineResource (SavedHint m) attrs dd resourceID _ _ _ resourceSize ->
       mempty
-        { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) [] [] [] (m :< TM.Tau)))],
+        { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) S.empty [] [] [] (m :< TM.Tau)))],
           typeDefEntries = [(dd, TypeDef.TypeDefInfo [] (m :< TM.Resource dd resourceID))],
           resourceEntries = [(dd, Resource.ResourceInfo layout attrs) | layout <- toList $ Resource.layoutOf resourceSize]
         }
@@ -917,7 +918,7 @@ elaborate' h term = do
     m :< WT.VarGlobal name arity ->
       return $ m :< TM.VarGlobal name arity
     m :< WT.PiIntro kind impParams expParams defaultParams e -> do
-      kind' <- elaborateLamAttr h kind
+      kind' <- elaborateLamAttr h m kind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       defaultParams' <- forM defaultParams $ \(binder, value) -> do
         binder' <- elaborateWeakBinder h binder
@@ -1152,12 +1153,13 @@ elaborateType h ty =
       t' <- elaborateType h t
       args' <- mapM (elaborateType h) args
       return $ m :< TM.TyApp t' args'
-    m :< WT.Pi piKind impParams expParams defaultParams t -> do
+    m :< WT.Pi piKind piAttrs impParams expParams defaultParams t -> do
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
       defaultParams' <- mapM (elaborateWeakBinder h) defaultParams
       t' <- elaborateType h t
-      return $ m :< TM.Pi piKind impParams' expParams' defaultParams' t'
+      piAttrs' <- elaborateAttrSpec h m piAttrs
+      return $ m :< TM.Pi piKind piAttrs' impParams' expParams' defaultParams' t'
     m :< WT.Data attr name es -> do
       es' <- mapM (elaborateType h) es
       return $ m :< TM.Data attr name es'
@@ -1320,7 +1322,7 @@ getExposedSignature :: Handle -> Hint -> DD.DefiniteDescription -> App F.Functio
 getExposedSignature h m dd = do
   t <- Type.lookupOrCritical (typeHandle h) m dd
   case t of
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       unless (null impParams) $
         raiseError m "An exposed function cannot have implicit parameters"
       unless (null defaultParams) $
@@ -1449,15 +1451,17 @@ elaborateLet h (xt, e) = do
   e' <- elaborate' h e
   return (xt', e')
 
-elaborateLamAttr :: Handle -> AttrL.Attr WT.WeakType -> App (AttrL.Attr TM.Type)
-elaborateLamAttr h (AttrL.Attr {lamKind, identity}) =
-  case lamKind of
-    LK.Normal name isDestinationPassing codType -> do
-      codType' <- elaborateType h codType
-      return $ AttrL.Attr {lamKind = LK.Normal name isDestinationPassing codType', identity}
-    LK.Fix kind isDestinationPassing xt -> do
-      xt' <- elaborateWeakBinder h xt
-      return $ AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing xt', identity}
+elaborateLamAttr :: Handle -> Hint -> AttrL.AttrF AS.AttrSpec WT.WeakType -> App (AttrL.Attr TM.Type)
+elaborateLamAttr h m (AttrL.Attr {lamKind, typeAttrs, identity}) = do
+  lamKind' <- traverse (elaborateType h) lamKind
+  typeAttrs' <- elaborateAttrSpec h m typeAttrs
+  return $ AttrL.Attr {lamKind = lamKind', typeAttrs = typeAttrs', identity}
+
+elaborateAttrSpec :: Handle -> Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
+elaborateAttrSpec _ _ spec =
+  case spec of
+    AS.Declared attrs ->
+      return attrs
 
 type ClauseContext =
   [(Ident, (Maybe DD.DefiniteDescription, IsConstLike, [Ident]))]

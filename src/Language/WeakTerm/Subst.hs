@@ -48,12 +48,12 @@ substType h sub ty =
           return t
         Nothing ->
           return ty
-    m :< WT.Pi piKind impParams expParams defaultParams t -> do
+    m :< WT.Pi piKind piAttrs impParams expParams defaultParams t -> do
       (impParams', sub') <- substTypeBinders h sub impParams
       expParams' <- substTermBinders h sub' expParams
       defaultParams' <- substTermBinders h sub' defaultParams
       t' <- substType h sub' t
-      return $ m :< WT.Pi piKind impParams' expParams' defaultParams' t'
+      return $ m :< WT.Pi piKind piAttrs impParams' expParams' defaultParams' t'
     m :< WT.TypeHole holeID es -> do
       es' <- mapM (substType h sub) es
       return $ m :< WT.TypeHole holeID es'

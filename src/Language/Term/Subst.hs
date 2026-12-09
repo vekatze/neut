@@ -369,7 +369,7 @@ substTerm h env term =
               return Kept
     _ :< TM.VarGlobal {} ->
       return Kept
-    m :< TM.PiIntro (AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
+    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
       newLamID <- Gensym.newCount (gensymHandle h)
       (impParams', env1) <- substTypeBinders h env impParams
       (expParams', env2) <- substTermBinders h env1 expParams
@@ -383,14 +383,14 @@ substTerm h env term =
           (defaultParams', env4) <- substLetSeq h env3 defaultParams
           e' <- substTerm h env4 e
           let change' = release env $ change <> changeOf xt' <> changeOf defaultParams' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), typeAttrs, identity = newLamID}
           return $ build change' $ lam attr defaultParams' (valueOr e e')
         LK.Normal name isDestinationPassing codType -> do
           (defaultParams', env3) <- substLetSeq h env2 defaultParams
           codType' <- substTy h env3 codType
           e' <- substTerm h env3 e
           let change' = release env $ change <> changeOf defaultParams' <> changeOf codType' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), identity = newLamID}
+          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), typeAttrs, identity = newLamID}
           return $ build change' $ lam attr defaultParams' (valueOr e e')
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b
@@ -501,13 +501,13 @@ substTy h env ty =
       args' <- mapM (substTy h env) args
       let change = changeOf t' <> changes args'
       return $ build change $ m :< TM.TyApp (valueOr t t') (values args args')
-    m :< TM.Pi piKind impParams expParams defaultParams t -> do
+    m :< TM.Pi piKind piAttrs impParams expParams defaultParams t -> do
       (impParams', env1) <- substTypeBinders h env impParams
       (expParams', _) <- substTermBinders h env1 expParams
       (defaultParams', _) <- substTermBinders h env1 defaultParams
       t' <- substTy h env1 t
       let change = release env $ changes impParams' <> changes expParams' <> changes defaultParams' <> changeOf t'
-      return $ build change $ m :< TM.Pi piKind (values impParams impParams') (values expParams expParams') (values defaultParams defaultParams') (valueOr t t')
+      return $ build change $ m :< TM.Pi piKind piAttrs (values impParams impParams') (values expParams expParams') (values defaultParams defaultParams') (valueOr t t')
     m :< TM.Data attr name es -> do
       es' <- mapM (substTy h env) es
       let change = changes es'

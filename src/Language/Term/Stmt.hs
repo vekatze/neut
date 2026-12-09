@@ -48,6 +48,7 @@ data StmtF t a
   = StmtDefineTerm
       IsConstLike
       IsDestinationPassing
+      (S.Set VK.TypeAttr)
       (SK.StmtKindTerm t)
       SavedHint
       DD.DefiniteDescription
@@ -92,7 +93,7 @@ getStmtName =
 getStmtName' :: Stmt -> Maybe (Hint, DD.DefiniteDescription)
 getStmtName' stmt =
   case stmt of
-    StmtDefineTerm _ _ _ (SavedHint m) name _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
@@ -112,7 +113,7 @@ getStmtName' stmt =
 isEmittedStmt :: Stmt -> Bool
 isEmittedStmt stmt =
   case stmt of
-    StmtDefineTerm _ _ stmtKind _ _ _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ stmtKind _ _ _ _ _ _ _ ->
       isEmittedStmtKind stmtKind
     _ ->
       True

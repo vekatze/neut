@@ -16,6 +16,7 @@ import Data.Either (lefts, rights)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Parse.Internal.RawTerm
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseName qualified as BN
 import Language.Common.BodyPath qualified as BP
 import Language.Common.ExternalName qualified as EN
@@ -349,6 +350,7 @@ parseNominalData h = do
             name = (name, c1),
             isConstLike = isConstLike,
             isDestinationPassing = False,
+            typeAttrs = AS.empty,
             impParams = RT.emptyImpParams,
             defaultParams = RT.emptyDefaultParams,
             expParams = expParams,

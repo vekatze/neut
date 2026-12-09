@@ -16,6 +16,7 @@ import Binary.Derive (deriveBinary)
 import Control.Comonad.Cofree
 import Data.Binary
 import Data.IntMap qualified as IntMap
+import Data.Set qualified as S
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
@@ -48,7 +49,7 @@ data TypeF a
   | TyVar Ident
   | TyVarGlobal AttrVG.Attr DD.DefiniteDescription
   | TyApp a [a]
-  | Pi PiKind [BinderF a] [BinderF a] [BinderF a] a
+  | Pi PiKind (S.Set VK.TypeAttr) [BinderF a] [BinderF a] [BinderF a] a
   | Data AttrD.Attr DD.DefiniteDescription [a]
   | Box a
   | BoxNoema a
@@ -147,7 +148,7 @@ getTypeSize (_ :< t) =
   case t of
     TyApp t1 args ->
       1 + getTypeSize t1 + sum (map getTypeSize args)
-    Pi _ impParams expParams defaultParams cod ->
+    Pi _ _ impParams expParams defaultParams cod ->
       1 + sum (map (\(_, _, _, t1) -> getTypeSize t1) (impParams ++ expParams ++ defaultParams)) + getTypeSize cod
     Data _ _ args ->
       1 + sum (map getTypeSize args)

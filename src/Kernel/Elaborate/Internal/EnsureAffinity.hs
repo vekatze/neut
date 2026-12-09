@@ -164,13 +164,13 @@ analyze h term = do
       analyzeVar h m x
     _ :< TM.VarGlobal {} -> do
       return []
-    m :< TM.PiIntro (AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
+    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
       let ds = map snd defaultParams
       case lamKind of
         LK.Fix _ isDestinationPassing (mx, _k, x, codType) -> do
           (cs1, h') <- analyzeBinder h (impParams ++ expParams)
           let piKind = PK.makeFunctionKind False isDestinationPassing
-          let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
+          let piType = m :< TM.Pi piKind typeAttrs impParams expParams (map fst defaultParams) codType
           liftIO $ insertRelevantVar x h'
           let hSelf = extendHandle (mx, VK.normal, x, piType) h'
           (cs2, h'') <- analyzeBinder hSelf (map fst defaultParams)
@@ -340,7 +340,7 @@ analyzeType h ty =
       cs0 <- analyzeType h t
       css <- mapM (analyzeType h) args
       return $ cs0 ++ concat css
-    _ :< TM.Pi _ impParams expParams defaultParams t -> do
+    _ :< TM.Pi _ _ impParams expParams defaultParams t -> do
       (cs1, h') <- analyzeTypeBinder h impParams
       css <- mapM (analyzeType h') $ map getBinderType (expParams ++ defaultParams) ++ [t]
       return $ cs1 ++ concat css

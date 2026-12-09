@@ -35,6 +35,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Handle qualified as Gensym
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseName qualified as BN
 import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
@@ -377,7 +378,7 @@ rawTypePi h = do
   let piKind = if isDestinationPassing then RT.PiDestinationPassing else RT.PiNormal
   (cod, c) <- rawType h
   loc <- getCurrentLoc
-  return (m :< RT.Pi impParams expParams defaultParams piKind cArrow cod loc, c)
+  return (m :< RT.Pi (S.empty, []) impParams expParams defaultParams piKind cArrow cod loc, c)
 
 rawTermLambda :: Handle -> Parser (RT.RawTerm, C)
 rawTermLambda h = do
@@ -395,6 +396,7 @@ rawTermLambda h = do
             name = ((), []),
             isConstLike = False,
             isDestinationPassing,
+            typeAttrs = AS.empty,
             impParams,
             defaultParams,
             expParams,
@@ -734,7 +736,7 @@ parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
   defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestinationPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
-  return (RT.RawGeist {hint = m, name, isConstLike, isDestinationPassing, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
+  return (RT.RawGeist {hint = m, name, isConstLike, isDestinationPassing, typeAttrs = AS.empty, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
 
 parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
@@ -758,6 +760,7 @@ parseAliasGeist h nameParser = do
           name = (name', c1),
           isConstLike,
           isDestinationPassing,
+          typeAttrs = AS.empty,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams,
@@ -779,6 +782,7 @@ parseResourceGeist nameParser = do
           name = (name', c1),
           isConstLike,
           isDestinationPassing,
+          typeAttrs = AS.empty,
           impParams = RT.emptyImpParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
@@ -818,6 +822,7 @@ parseConstantGeist h nameParser = do
           name = (name', c1),
           isConstLike,
           isDestinationPassing,
+          typeAttrs = AS.empty,
           impParams,
           defaultParams = RT.emptyDefaultParams,
           expParams = RT.emptyParams,
