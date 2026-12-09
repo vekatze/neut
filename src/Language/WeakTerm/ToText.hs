@@ -237,6 +237,7 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
     LK.Fix kind isDestinationPassing (_, k, x, codType) ->
       LDK.toText kind
         <> " "
+        <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
         <> showVarWithKind distinct k x
         <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
@@ -244,7 +245,8 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
         <> (if isDestinationPassing then " ->> " else " -> ")
         <> toTextType codType
     LK.Normal _ isDestinationPassing _ ->
-      showSourceImpParams distinct impParams
+      showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+        <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
         <> (if isDestinationPassing then " =>>" else " =>")
@@ -563,10 +565,10 @@ toTextType' h ty =
               toTextType' h t
         _ ->
           showApp (toTextType' h t) (map (toTextType' h) args)
-    _ :< WT.Pi piKind _ impParams expParams defaultParams cod ->
+    _ :< WT.Pi piKind piAttrs impParams expParams defaultParams cod ->
       if isForAllShaped piKind
         then showImpParamsForAll' h impParams defaultParams <> toTextType' h cod
-        else showImpParams impParams <> inParen (showDomParamList' h expParams) <> showDefaultBinders' h defaultParams <> showArrow piKind <> toTextType' h cod
+        else showAttrs (AS.reifyAttrs piAttrs) <> showImpParams impParams <> inParen (showDomParamList' h expParams) <> showDefaultBinders' h defaultParams <> showArrow piKind <> toTextType' h cod
     _ :< WT.Data (AttrD.Attr {..}) name es -> do
       if isConstLike
         then showDD h name

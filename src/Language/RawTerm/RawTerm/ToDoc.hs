@@ -22,6 +22,7 @@ import Control.Comonad.Cofree
 import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
 import Language.Common.Attr.Data qualified as AttrD
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.CallSite (IsDestinationCall, IsSourceArg)
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.Const (isAnonymousName)
@@ -444,7 +445,7 @@ docFromType ty =
         [ PI.inject $ docFromType t,
           PI.inject $ attachComment c $ SE.toDoc $ fmap docFromType args
         ]
-    _ :< Pi _ (impParams, c1) (expParams, c3) (defaultParams, c2) piKind c cod _ -> do
+    _ :< Pi (typeAttrs, cAttrs) (impParams, c1) (expParams, c3) (defaultParams, c2) piKind c cod _ -> do
       let hasDefault = not (SE.isEmpty defaultParams)
       let expParamsBase = SE.toDoc $ fmap (docFromPiParam (anyNamedBinder $ SE.extract expParams)) expParams
       let defaultParamsBase = docFromDefaultParamBinders defaultParams
@@ -455,13 +456,15 @@ docFromType ty =
               else defaultParamsBase
       let cArrow =
             (if hasDefault then [] else c3) ++ c2
-      PI.arrange
-        [ PI.container $ docFromImpParams impParams,
-          PI.container expParamsWithImp,
-          PI.container defaultParamsWithExpComment,
-          PI.delimiter $ attachComment cArrow $ D.text (codArrow (isDestinationPassingPiKind piKind)),
-          PI.inject $ attachComment c $ docFromType cod
-        ]
+      attachComment cAttrs $
+        PI.arrange
+          [ PI.horizontal $ docFromAttrWords $ VK.reifyAttrs typeAttrs,
+            PI.container $ docFromImpParams impParams,
+            PI.container expParamsWithImp,
+            PI.container defaultParamsWithExpComment,
+            PI.delimiter $ attachComment cArrow $ D.text (codArrow (isDestinationPassingPiKind piKind)),
+            PI.inject $ attachComment c $ docFromType cod
+          ]
     _ :< Data (AttrD.Attr {isConstLike}) dataName es -> do
       let base = D.text $ DD.reify dataName
       if isConstLike
@@ -512,7 +515,8 @@ docFromLambda c def = do
   let geist = RT.geist def
   attachComment c $
     PI.arrange
-      [ PI.horizontal $ docFromSimpleGeist (const D.Nil) docFromDefaultParam geist,
+      [ PI.horizontal $ docFromAttrWords $ AS.reifyAttrs $ RT.typeAttrs geist,
+        PI.horizontal $ docFromSimpleGeist (const D.Nil) docFromDefaultParam geist,
         PI.horizontal $ D.text (lambdaArrow (RT.isDestinationPassing geist)),
         PI.inject $ docFromBlock (RT.leadingComment def, (toDoc $ RT.body def, RT.trailingComment def))
       ]
@@ -675,6 +679,14 @@ prefixAttrs :: [T.Text] -> D.Doc -> D.Doc
 prefixAttrs attrs doc =
   D.join $ map (\attr -> D.text (attr <> " ")) attrs ++ [doc]
 
+docFromAttrWords :: [T.Text] -> D.Doc
+docFromAttrWords attrs =
+  case attrs of
+    [] ->
+      D.Nil
+    _ ->
+      D.text $ T.unwords attrs
+
 isDestinationPassingPiKind :: RT.RawPiKind -> Bool
 isDestinationPassingPiKind piKind =
   case piKind of
@@ -696,7 +708,8 @@ docFromGeist
               expParams = (expParams, _),
               cod = (_, cod),
               isConstLike,
-              isDestinationPassing
+              isDestinationPassing,
+              typeAttrs
             }
           ) = do
     let codDelim =
@@ -705,7 +718,8 @@ docFromGeist
             else PI.delimiterArrow $ D.text (codArrow isDestinationPassing)
     attachComment (geistComments geist) $
       PI.arrange
-        [ PI.inject $ docFromGeistName name,
+        [ PI.horizontal $ docFromAttrWords $ AS.reifyAttrs typeAttrs,
+          PI.inject $ docFromGeistName name,
           PI.inject $ docFromImpParams impParams,
           PI.inject $ docFromDefParams isConstLike expParams,
           PI.inject $ docFromDefaultParams docFromGeistDefaultParam defaultParams,

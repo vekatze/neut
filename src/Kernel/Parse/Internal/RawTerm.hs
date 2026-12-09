@@ -147,13 +147,17 @@ rawType' h m headSymbol c =
       rawTypeIntrospect h m c
     "_" ->
       rawTypeHole h m c
+    _
+      | Just attr <- VK.fromDeclarableText headSymbol -> do
+          (attrs, c') <- declaredAttrsAfter attr c
+          rawTypePi h m attrs c'
     _ -> do
       (nameText, c') <- extendLocatorSuffix headSymbol c
       if T.null nameText
         then do
           choice
             [ rawTypeBrace h,
-              rawTypePi h,
+              rawTypePi h m S.empty [],
               rawTypeBox h,
               rawTypeBoxNoema h,
               rawTypeEmbed h,
@@ -203,6 +207,10 @@ rawTerm' mode h m headSymbol c = do
       rawTermWith h m c
     "admit" -> do
       rawTermAdmit m c
+    _
+      | Just attr <- VK.fromDeclarableText headSymbol -> do
+          (attrs, c') <- declaredAttrsAfter attr c
+          rawTermLambda h m (AS.Declared attrs) c'
     _ -> do
       rawTermBase mode h m headSymbol c
 
@@ -223,7 +231,7 @@ rawTermBase mode h m headSymbol c = do
   if T.null nameText
     then do
       let parsers =
-            [ rawTermLambda h,
+            [ rawTermLambda h m AS.empty [],
               rawTermTextIntro,
               rawTermRuneIntro,
               rawTermEmbody h
@@ -366,9 +374,8 @@ rawTypeTyAppCont h (t@(m :< _), c) = do
   argListList <- many $ seriesParen (rawType h)
   return $ foldTyApp m (t, c) argListList
 
-rawTypePi :: Handle -> Parser (RT.RawType, C)
-rawTypePi h = do
-  m <- getCurrentHint
+rawTypePi :: Handle -> Hint -> S.Set VK.TypeAttr -> C -> Parser (RT.RawType, C)
+rawTypePi h m typeAttrs cAttrs = do
   impParams <- parseImplicitParams h
   expParams <- seriesParen $ binderOrType h SourceAdmissible
   (valuelessDefaultParams, cDefault) <- parseValuelessDefaultParams h
@@ -378,11 +385,10 @@ rawTypePi h = do
   let piKind = if isDestinationPassing then RT.PiDestinationPassing else RT.PiNormal
   (cod, c) <- rawType h
   loc <- getCurrentLoc
-  return (m :< RT.Pi (S.empty, []) impParams expParams defaultParams piKind cArrow cod loc, c)
+  return (m :< RT.Pi (typeAttrs, cAttrs) impParams expParams defaultParams piKind cArrow cod loc, c)
 
-rawTermLambda :: Handle -> Parser (RT.RawTerm, C)
-rawTermLambda h = do
-  m <- getCurrentHint
+rawTermLambda :: Handle -> Hint -> AS.AttrSpec -> C -> Parser (RT.RawTerm, C)
+rawTermLambda h m typeAttrs cAttrs = do
   impParams <- parseImplicitParams h
   expParams@(expSeries, _) <- seriesParen $ preBinder h SourceAdmissible
   defaultParams <- parseDefaultParams h
@@ -396,7 +402,7 @@ rawTermLambda h = do
             name = ((), []),
             isConstLike = False,
             isDestinationPassing,
-            typeAttrs = AS.empty,
+            typeAttrs,
             impParams,
             defaultParams,
             expParams,
@@ -410,12 +416,17 @@ rawTermLambda h = do
             trailingComment = c3,
             endLoc = loc
           }
-  return (m :< RT.PiIntro [] defInfo, c)
+  return (m :< RT.PiIntro cAttrs defInfo, c)
 
 rawTermFunction :: Handle -> Hint -> C -> Parser (RT.RawTerm, C)
 rawTermFunction h m c0 = do
   (defInfo, c) <- parseDef ArrowObject h functionName
   return (m :< RT.PiIntroFunction c0 defInfo, c)
+
+attrSpec :: Parser (AS.AttrSpec, C)
+attrSpec = do
+  (attrs, c) <- declaredAttrs
+  return (AS.Declared attrs, c)
 
 functionName :: Parser (T.Text, C)
 functionName = do
@@ -728,15 +739,28 @@ parseGeistWith ::
   Parser (a, C) ->
   Parser (RT.RawGeistF v a, C)
 parseGeistWith arrowMode impParamsParser defaultParamsParser h nameParser = do
+  (typeAttrs, cAttrs) <- attrSpec
   m <- getCurrentHint
-  name <- nameParser
+  (name, cName) <- nameParser
   impParams <- impParamsParser
   let isConstLike = False
   expParams@(expSeries, _) <- seriesParen $ mandatoryBinder h SourceAdmissible
   defaultParams <- defaultParamsParser
   lift $ ensureDistinctBinderNames $ SE.extract (fst impParams) ++ SE.extract expSeries ++ map fst (SE.extract (fst defaultParams))
   (isDestinationPassing, c2, (cod, c)) <- parseDefInfoCod arrowMode h
-  return (RT.RawGeist {hint = m, name, isConstLike, isDestinationPassing, typeAttrs = AS.empty, impParams, defaultParams, expParams, cod = (c2, cod)}, c)
+  let geist =
+        RT.RawGeist
+          { hint = m,
+            name = (name, cAttrs ++ cName),
+            isConstLike,
+            isDestinationPassing,
+            typeAttrs,
+            impParams,
+            defaultParams,
+            expParams,
+            cod = (c2, cod)
+          }
+  return (geist, c)
 
 parseAliasGeist :: Handle -> Parser (a, C) -> Parser (RT.RawGeistF v a, C)
 parseAliasGeist h nameParser = do
@@ -891,6 +915,11 @@ declaredAttrs :: Parser (S.Set VK.TypeAttr, C)
 declaredAttrs = do
   (attrs, c) <- attrMarks VK.reifyAttr VK.declarableAttrs
   return (S.fromList attrs, c)
+
+declaredAttrsAfter :: VK.TypeAttr -> C -> Parser (S.Set VK.TypeAttr, C)
+declaredAttrsAfter attr c = do
+  (attrs, cAttrs) <- declaredAttrs
+  return (S.insert attr attrs, c ++ cAttrs)
 
 unsafeTypeAttrMarks :: Parser ([VK.TypeAttr], C)
 unsafeTypeAttrMarks =

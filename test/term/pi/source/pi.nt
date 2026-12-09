@@ -2,6 +2,7 @@ import {
   core::debug {assert},
   core::int.io {print-int-line},
   core::rc {rc},
+  this::attribute,
   this::capture,
   this::pi-keyword,
   this::pi-term,
@@ -155,5 +156,6 @@ define main() -> unit {
   this::pi-keyword::test-syntax();
   this::pi-keyword::test-local-keywords();
   this::pi-keyword::test-function();
-  this::capture::test-capture()
+  this::capture::test-capture();
+  this::attribute::test-attribute()
 }

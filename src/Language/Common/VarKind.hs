@@ -16,10 +16,12 @@ module Language.Common.VarKind
     reifyAttrs,
     reifyUnsafeAttr,
     declarableAttrs,
+    fromDeclarableText,
   )
 where
 
 import Binary.Derive (deriveBinary)
+import Data.List (find)
 import Data.Set qualified as S
 import Data.Text qualified as T
 
@@ -105,6 +107,10 @@ reifyAttrs attrs =
 declarableAttrs :: [TypeAttr]
 declarableAttrs =
   [Actual, Sync]
+
+fromDeclarableText :: T.Text -> Maybe TypeAttr
+fromDeclarableText text =
+  find (\attr -> reifyAttr attr == text) declarableAttrs
 
 reifyUnsafeAttr :: TypeAttr -> T.Text
 reifyUnsafeAttr attr =

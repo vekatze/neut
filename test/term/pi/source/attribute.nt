@@ -1,0 +1,83 @@
+import {
+  core::debug {assert},
+}
+
+define _apply-sync(f: sync (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define _apply-actual(f: actual (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define sync _increment(x: int) -> int {
+  add-int(x, 1)
+}
+
+define _make-adder(n: int) -> actual (int) -> int {
+  actual (x: int) => {
+    add-int(x, n)
+  }
+}
+
+define test-syntax() -> unit {
+  let _ = pack-type {actual sync (int) -> int};
+  let _ = pack-type {sync <sized a>(a) ->> a};
+  let _ = pack-type {sync (int) -> actual (int) -> int};
+  Unit
+}
+
+define test-value() -> unit {
+  assert("a top-level `sync` function", eq-int(_apply-sync(_increment, 1), 2));
+}
+
+define test-exact() -> unit {
+  let f = exact _increment;
+  assert("`exact` preserves the function's `sync` attribute", eq-int(_apply-sync(f, 2), 3));
+  let g = exact _make-adder(20);
+  assert("`exact` preserves `actual` on a function returned by a call", eq-int(_apply-actual(g, 2), 22));
+}
+
+define-meta sync _successor(x: int) -> int {
+  add-int(x, 1)
+}
+
+define-meta _apply-sync-meta(g: sync (int) -> int, k: int) -> int {
+  g(k)
+}
+
+define-meta _apply-successor() -> 'int {
+  let n = _apply-sync-meta(_successor, 3);
+  promote {n}
+}
+
+define-meta _apply-meta-lambda() -> 'int {
+  let k = 10;
+  let f =
+    sync (x: int) => {
+      add-int(_successor(x), k)
+    };
+  let n = _apply-sync-meta(f, 3);
+  promote {n}
+}
+
+define-meta _promote-sync() -> '{sync (int) -> int} {
+  promote {
+    sync (x: int) => {
+      _successor(x)
+    }
+  }
+}
+
+define test-meta() -> unit {
+  assert("a `sync` meta function", eq-int(_apply-successor::(), 4));
+  assert("a `sync` lambda at stage 1", eq-int(_apply-meta-lambda::(), 14));
+  assert("a promoted `sync` lambda", eq-int(_apply-sync(unquote {_promote-sync()}, 3), 4));
+}
+
+define test-attribute() -> unit {
+  test-syntax();
+  test-value();
+  test-exact();
+  test-meta()
+}

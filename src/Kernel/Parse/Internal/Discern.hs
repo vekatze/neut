@@ -78,6 +78,7 @@ import Language.Common.Magic qualified as M
 import Language.Common.ModuleAlias (coreModuleAlias)
 import Language.Common.Noema qualified as N
 import Language.Common.NominalTag (isTemplateTag)
+import Language.Common.NominalTag qualified as NT
 import Language.Common.NumericLiteral
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimType qualified as PT
@@ -137,6 +138,8 @@ discernStmt h stmt = do
       let m = RT.hint geist
       let isConstLike = RT.isConstLike geist
       let isDestinationPassing = RT.isDestinationPassing geist
+      forM_ (SK.toNominalTag stmtKind >>= NT.getHeadOnlyKind) $ \kind ->
+        ensureNoFunctionAttrs m kind (RT.typeAttrs geist)
       typeAttrs <- getDeclaredAttrs m (RT.typeAttrs geist)
       (impParams', hImp) <- discernParams TypeBinder h' impParams (Just endLoc)
       (expParams', hExp) <- discernParams TermBinder hImp expParams (Just endLoc)
@@ -209,6 +212,8 @@ discernStmt h stmt = do
       return [WeakStmtRule kind m dd]
     PostRawStmtNominal geistList -> do
       geistList' <- forM (SE.extract geistList) $ \(tag, geist, endLoc) -> do
+        forM_ (NT.getHeadOnlyKind tag) $ \kind ->
+          ensureNoFunctionAttrs (RT.hint geist) kind (RT.typeAttrs geist)
         NameMap.registerGeist (H.nameMapHandle h) tag geist
         geist' <- discernGeist h endLoc geist
         return (tag, geist')
@@ -230,7 +235,8 @@ discernStmt h stmt = do
 
 discernTropeEntry :: H.Handle -> DD.DefiniteDescription -> RawTropeEntry -> App WeakTropeEntry
 discernTropeEntry h helperName (RT.RawDef {geist, body = rawBody, endLoc}) = do
-  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestinationPassing} = geist
+  let RT.RawGeist {hint = m, name = ((target, (rawTargetArgs, _)), _), isDestinationPassing, typeAttrs} = geist
+  ensureNoFunctionAttrs m HOK.Template typeAttrs
   targetName <- resolveTropeEntryTargetName h m target
   targetArgs <- mapM (discernType h) $ SE.extract rawTargetArgs
   (expParams, h') <- discernParams TermBinder h (RT.extractParams $ RT.expParams geist) (Just endLoc)
@@ -1567,6 +1573,8 @@ discernLetRec ::
 discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc cont endLoc = do
   ensureLocalDefStage m h kind
   let isDestinationPassing = RT.isDestinationPassing geist
+  forM_ (LDK.getHeadOnlyKind kind) $ \headOnlyKind ->
+    ensureNoFunctionAttrs m headOnlyKind (RT.typeAttrs geist)
   let impParams = RT.extractParams $ RT.impParams geist
   let defaultParams = SE.extract $ fst $ RT.defaultParams geist
   let expParams = RT.extractParams $ RT.expParams geist
@@ -2027,6 +2035,12 @@ ensureCompileStage m h target = do
 isCompileStage :: H.Handle -> Bool
 isCompileStage h =
   H.currentStage h >= 1
+
+ensureNoFunctionAttrs :: Hint -> HOK.HeadOnlyKind -> AS.AttrSpec -> App ()
+ensureNoFunctionAttrs m kind attrs =
+  unless (attrs == AS.empty) $
+    raiseError m $
+      "`" <> HOK.toText kind <> "` cannot have attributes"
 
 getDeclaredAttrs :: Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
 getDeclaredAttrs m spec =

@@ -205,25 +205,24 @@ reportTrace :: Handle -> Report.TracePhase -> T.Text -> WeakStmt -> IO ()
 reportTrace h phase stage stmt = do
   modulePathMap <- ModulePath.get $ Global.modulePathHandle (globalHandle h)
   case stmt of
-    WeakStmtDefineTerm _ isDestinationPassing _ stmtKind _ name _ expParams _ cod body
+    WeakStmtDefineTerm _ isDestinationPassing typeAttrs stmtKind _ name _ expParams _ cod body
       | Trace.matches (traceConfig h) modulePathMap phase name ->
           Logger.trace (Global.loggerHandle $ globalHandle h) $
-            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing name expParams cod body
+            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing typeAttrs name expParams cod body
     _ ->
       return ()
 
 toTextDefinition ::
   SK.StmtKindTerm WT.WeakType ->
   IsDestinationPassing ->
+  S.Set VK.TypeAttr ->
   DD.DefiniteDescription ->
   [BinderF WT.WeakType] ->
   WT.WeakType ->
   WT.WeakTerm ->
   T.Text
-toTextDefinition stmtKind isDestinationPassing name expParams cod body =
-  SK.toText stmtKind
-    <> " "
-    <> DD.localLocator name
+toTextDefinition stmtKind isDestinationPassing typeAttrs name expParams cod body =
+  T.unwords ([SK.toText stmtKind] ++ VK.reifyAttrs typeAttrs ++ [DD.localLocator name])
     <> "("
     <> T.intercalate ", " (map toTextBinder expParams)
     <> ") "
