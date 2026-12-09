@@ -14,7 +14,6 @@
 - [data](#data)
 - [alias](#alias)
 - [resource](#resource)
-- [resource-actual](#resource-actual)
 - [rule-right](#rule-right)
 - [rule-left](#rule-left)
 - [nominal](#nominal)
@@ -400,6 +399,8 @@ define push-back<sized a>(xs: array(a), +x: a) -> array(a) {
 
 `sized a` means that `a` can only be instantiated with a type that can be stored inline, so `push-back(xs, ~Item(1))` is accepted and `push-back(xs, ~1)` is rejected.
 
+Attributes can precede the name, as in `define sync step(x: int) -> int {..}`. They appear in the type of the function. See [function types](./terms.md#x1-a1--xn-an---b).
+
 Every tail-recursive call in Neut is optimized into loops as long as it isn't a source-passing style function.
 
 ## `inline`
@@ -438,6 +439,8 @@ define use-inline-foo() -> int {
 
 `inline` records a calling convention in the same way as `define`. For the details of this behavior, please see the section on [functions in Terms](./terms.md#x1-a1--xn-an---e-).
 
+`inline` doesn't accept attributes.
+
 As with `define`, you can also place a default-parameter list in `[]` between the ordinary parameter list and the arrow.
 
 An `inline` function must be applied to its arguments:
@@ -453,7 +456,7 @@ define sample-1() -> int {
 }
 
 define sample-2() -> int {
-  // OK: `exact foo` expands to `(a, b) => {foo(a, b)}`
+  // OK: `exact foo` creates a function that calls `foo`
   apply(exact foo)
 }
 
@@ -492,9 +495,11 @@ The memo key consists of:
 
 Within a top-level statement, applications share an instance if they have the same memo key. Here, the type variables in the implicit arguments are compared up to renaming.
 
-A template supports default parameters and calling conventions in the same way as `define`.
+`template` supports default parameters and calling conventions in the same way as `define`.
 
 As with `inline`, a template name can only be used as the head of an application. You can use [`exact`](./terms.md#exact-e) to wrap a template in a function value.
+
+`template` doesn't accept attributes.
 
 ## `trope`
 
@@ -538,6 +543,8 @@ define use-duplicate() -> pair(int, int) {
   duplicate::(10)
 }
 ```
+
+As with `define`, attributes can precede the name, as in `define-meta sync make() -> 'int {..}`.
 
 ## `constant`
 
@@ -933,11 +940,15 @@ A value of type `boxed-int` prints `"discarded!\n"` when the value is discarded.
 
 `resource` can be used to define low-level types like arrays.
 
-A type defined by `resource` isn't [actual](./terms.md#lift).
+Attributes can precede the name:
 
-## `resource-actual`
+```neut
+resource actual my-type {
+  ..
+}
+```
 
-`resource-actual` is the same as `resource` except that a type defined by this statement is treated as [actual](./terms.md#lift).
+With `actual`, the type is [actual](./terms.md#lift). With `sync`, the type is [sync](./terms.md#x1-a1--xn-an---b).
 
 See [`binary.nt`](https://github.com/vekatze/neut-core/blob/main/source/binary.nt) in the core library for an example.
 
@@ -965,13 +976,13 @@ This expands in a fold-right manner to:
 unquote {
   root(
     node(
-      quote {x},
+      quote inferred {x},
       node(
-        quote {y},
+        quote inferred {y},
         node(
-          quote {z},
+          quote inferred {z},
           node(
-            quote {w},
+            quote inferred {w},
             leaf(4)
           )
         )
@@ -1008,7 +1019,7 @@ List::[x, y, z]
 
 ↓
 
-unquote {root(node-right(quote {x}, node-right(quote {y}, node-right(quote {z}, leaf(3)))))}
+unquote {root(node-right(quote inferred {x}, node-right(quote inferred {y}, node-right(quote inferred {z}, leaf(3)))))}
 
 ↓
 
@@ -1043,13 +1054,13 @@ unquote {
         node(
           node(
             leaf(4),
-            quote {x}
+            quote inferred {x}
           ),
-          quote {y}
+          quote inferred {y}
         ),
-        quote {z}
+        quote inferred {z}
       ),
-      quote {w}
+      quote inferred {w}
     )
   )
 }
@@ -1082,7 +1093,7 @@ Vector::[a, b, c]
 
 ↓
 
-unquote {root(node-left(node-left(node-left(leaf(3), quote {a}), quote {b}), quote {c}))}
+unquote {root(node-left(node-left(node-left(leaf(3), quote inferred {a}), quote inferred {b}), quote inferred {c}))}
 
 ↓
 
@@ -1097,11 +1108,12 @@ push-back(push-back(push-back(make(3), a), b), c)
 nominal {
   define is-odd(x: int) -> bool,
   define scale(x: int)[factor: int] -> int,
+  define sync step(x: int) -> int,
   template describe<a>(x: a) -> unit,
   define-meta emit(x: 'int) -> 'int,
   data stream(a: type),
   resource buffer,
-  resource-actual bytes,
+  resource actual bytes,
 }
 ```
 
@@ -1143,7 +1155,6 @@ The following kinds of top-level items can be declared in `nominal`:
 - `define-meta`
 - `data`
 - `resource`
-- `resource-actual`
 
 ## `foreign`
 

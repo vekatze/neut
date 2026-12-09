@@ -20,7 +20,7 @@
 
 - [(x1: a1, ..., xn: an) -> b](#x1-a1--xn-an---b)
 - [(x1: a1, ..., xn: an) => { e }](#x1-a1--xn-an---e-)
-- [function (x1: a1, ..., xn: an) -> c { e }](#function-x1-a1--xn-an---c--e-)
+- [function f(x1: a1, ..., xn: an) -> c { e }](#function-fx1-a1--xn-an---c--e-)
 - [define f(x1: a1, ..., xn: an) -> c { e }; cont](#define-fx1-a1--xn-an---c--e--cont)
 - [inline f(x1: a1, ..., xn: an) -> c { e }; cont](#inline-fx1-a1--xn-an---c--e--cont)
 - [template f(x1: a1, ..., xn: an) -> c { e }; cont](#template-fx1-a1--xn-an---c--e--cont)
@@ -690,6 +690,12 @@ When the resolved type is `&string` or `&binary`, the literal is compiled as a s
 
 // a function with a default parameter named `step`
 (value: int)[step: int] -> int
+
+// a function whose closure is actual
+actual (value: int) -> int
+
+// a function whose closure is actual and sync
+actual sync (value: int) -> int
 ```
 
 ### Syntax
@@ -702,7 +708,13 @@ When the resolved type is `&string` or `&binary`, the literal is compiled as a s
 <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) ->> c
 
 <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1, ..., zk: ck] ->> c
+
+actual <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c
+sync <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c
+actual sync <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c
 ```
+
+Attributes can precede the parameters. The available attributes are `actual` and `sync`. They can appear in any order, and more than once.
 
 An ordinary parameter can carry `+`. It precedes the name, or the type when the name is elided:
 
@@ -718,9 +730,11 @@ An implicit parameter can carry attributes. They precede the name:
 sized a: type
 
 actual a
+
+sync a
 ```
 
-The available attributes are `sized` and `actual`. Each of them narrows the types that the parameter can be instantiated with, and in exchange lets the body use the parameter where the corresponding condition is required.
+The available attributes are `sized`, `actual`, and `sync`. Each attribute restricts which types the caller can supply. The function body can then assume that the type has that attribute.
 
 The following abbreviations are available:
 
@@ -743,7 +757,7 @@ The following abbreviations are available:
 // <a1: _, ..., an: _>(y1: b1, ..., ym: bm) -> c
 ```
 
-The same abbreviations are available when `->>` or `+` is used.
+The same abbreviations are available when `->>`, `+`, or an attribute is used.
 
 The bracketed part may be omitted, and `[]` is also accepted. This default-parameter part is included in the function type, so both the keys and their order must match during type checking.
 
@@ -763,7 +777,7 @@ A function type is compiled into a pointer to `base::#::cls`. For more, please s
 Γ ⊢ <α1: s1, ..., αn: sn>(x1: t1, ..., xm: tm)[z1: u1, ..., zk: uk] -> v: type
 ```
 
-Omitting the bracketed part means `k = 0`. The same rule applies when `->>` or `+` is used.
+Omitting the bracketed part means `k = 0`. The same rule applies when `->>`, `+`, or an attribute is used.
 
 The marks are part of the type, and the following are all distinct:
 
@@ -773,6 +787,8 @@ The marks are part of the type, and the following are all distinct:
 (x: a) ->> b
 
 (+x: a) -> b
+
+actual (x: a) -> b
 ```
 
 The type of a `+` parameter and the result type of a `->>` function must be sized: the width of their values' storage must be determined by the type alone. A type variable is sized only when its binder carries `sized`:
@@ -790,7 +806,9 @@ The type of a `+` parameter and the result type of a `->>` function must be size
 <actual a>(x: a) -> ^a
 ```
 
-The attributes are part of the type as well, so `<sized a>(x: a) -> a` and `<a>(x: a) -> a` are different types.
+`sync` works in the same way. A sync value can move to another thread, and several threads can read it through `&` at the same time.
+
+The rules for `sync` are the same as those for [`actual`](#lift), except that `&t` is sync if `t` is sync.
 
 ## `(x1: a1, ..., xn: an) => { e }`
 
@@ -838,6 +856,16 @@ define use-function() -> int {
 
 // `=>>` in place of `=>`, `+` on a parameter; each can appear independently
 (+x1: a1, ..., xn: an) =>> {
+  e
+}
+
+// with attributes
+actual sync (x1: a1, ..., xn: an) => {
+  e
+}
+
+// with inferred attributes
+inferred (x1: a1, ..., xn: an) => {
   e
 }
 
@@ -911,13 +939,43 @@ For the evaluation steps, see [`e(e1, ..., en)`](#ee1--en).
 
 The marks appear in the resulting function type: `=>>` makes the arrow of the type `->>`, and `+` on a parameter stays on that parameter.
 
+If a function has an attribute, the type of each captured variable must also have it.
+
+```neut
+define use-sync(xs: &list(int)) -> unit {
+  let k = 1;
+  let f = sync (x: int) => {add-int(x, k)}; // accepted: `int` is sync
+  let g = actual () => {xs}; // rejected: `&list(int)` isn't actual
+  Unit
+}
+```
+
+Use `inferred` to let the type checker infer the attributes from how the function is used. It works like `_` in a type.
+
+```neut
+define use-inferred(f: sync (int) -> int) -> int {
+  f(1)
+}
+
+define use-use-inferred() -> int {
+  let k = 1;
+  use-inferred(inferred (x: int) => {add-int(x, k)}) // the function is `sync`
+}
+
+define use-later() -> int {
+  let k = 1;
+  let f = inferred (x: int) => {add-int(x, k)}; // `sync`, because of the use below
+  use-inferred(f)
+}
+```
+
 When default parameters are present, the resulting type additionally contains the bracketed default-parameter part, and those binders are also available in the body.
 
 ### Note
 
 - Anonymous functions are reduced at compile time when possible. If you would like to avoid this behavior, consider using `define`.
 
-## `function (x1: a1, ..., xn: an) -> c { e }`
+## `function f(x1: a1, ..., xn: an) -> c { e }`
 
 `function` is the long form of an [anonymous function](#x1-a1--xn-an---e-).
 
@@ -926,15 +984,15 @@ When default parameters are present, the resulting type additionally contains th
 ```neut
 define use-function() -> int {
   let f =
-    function (x: int, y: int) -> int {
+    function add(x: int, y: int) -> int {
       add-int(x, y)
     };
   let g =
-    function myfunc(x: int, y: int) -> int {
+    function sub(x: int, y: int) -> int {
       sub-int(x, y)
     };
   let id =
-    function <a>(x: a) -> a {
+    function id<a>(x: a) -> a {
       x
     };
   f(1, g(id(2), 3))
@@ -944,21 +1002,26 @@ define use-function() -> int {
 ### Syntax
 
 ```neut
-function <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+function name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
   e
 }
 
-function <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
+function name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
   e
 }
 
 // `->>` in place of `->`, `+` on a parameter; each can appear independently
-function <x1: a1, ..., xn: an>(+y1: b1, ..., ym: bm) ->> c {
+function name<x1: a1, ..., xn: an>(+y1: b1, ..., ym: bm) ->> c {
   e
 }
 
-// with a name
-function name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+// with attributes
+function actual sync name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+  e
+}
+
+// with inferred attributes
+function inferred name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
   e
 }
 ```
@@ -967,19 +1030,19 @@ function name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
 
 `function` is operationally the same as an anonymous function.
 
-The optional name of a `function` is included in the symbol for the generated closure function. The name is not bound in the body. Use [`define`](#define-fx1-a1--xn-an---c--e--cont) for recursion.
+The name of a `function` is included in the symbol for the generated closure function. The name is not bound in the body. Use [`define`](#define-fx1-a1--xn-an---c--e--cont) for recursion.
 
 ### Type
 
 ```neut
 Γ, x1: a1, ..., xn: an ⊢ e: t
------------------------------------------------------------------------
-Γ ⊢ function (x1: a1, ..., xn: an) -> t {e}: (x1: a1, ..., xn: an) -> t
+------------------------------------------------------------------------
+Γ ⊢ function f(x1: a1, ..., xn: an) -> t {e}: (x1: a1, ..., xn: an) -> t
 ```
 
 ### Note
 
-- A `function` is reduced at compile time when possible, even when it has a name.
+- A `function` is reduced at compile time when possible.
 - The name of a `function` is used by, for example, profilers.
 
 ## `define f(x1: a1, ..., xn: an) -> c { e }; cont`
@@ -1021,6 +1084,12 @@ define name<x1: a1, ..., xn: an>(+y1: b1, ..., ym: bm) ->> c {
   e
 };
 cont
+
+// with attributes
+define actual sync name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
+  e
+};
+cont
 ```
 
 The following abbreviations are available:
@@ -1047,6 +1116,8 @@ The same abbreviations are available when the marks are used.
 If a term-level `define` is at layer `n`, then any free variable `x` in it must satisfy `layer(x) <= n`.
 
 `name` can be used repeatedly without `!` and accepts [key arguments](#ex1--e1--xn--en).
+
+You can use `name` in the function body and in the default values.
 
 ### Semantics
 
@@ -1094,6 +1165,8 @@ The calling-convention marks behave as they do for [anonymous functions](#x1-a1-
 
 The marks appear in the type of `f`: `->>` turns it into `(x1: a1, ..., xn: an) ->> t`, and `+` on a parameter stays on that parameter, as in `(+x1: a1, ..., xn: an) -> t`.
 
+Attributes and `inferred` work as in [anonymous functions](#x1-a1--xn-an---e-).
+
 When default parameters are present, the type of `f` additionally contains the bracketed default-parameter part.
 
 ### Note
@@ -1119,7 +1192,7 @@ define use-inline() -> int {
 
 ### Syntax
 
-The same as a term-level `define` except that the keyword `define` is replaced with `inline`.
+The same as a term-level `define` except that the keyword `define` is replaced with `inline`. Attributes aren't allowed.
 
 ### Semantics
 
@@ -1152,7 +1225,7 @@ define scale-all(k: int) -> int {
 
 ### Syntax
 
-The same as a term-level `define` with `template` in place of `define`.
+The same as a term-level `define` with `template` in place of `define`. Attributes aren't allowed.
 
 ### Semantics
 
@@ -1196,6 +1269,12 @@ define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
 cont
 
 define-meta name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm)[z1: c1 := e1, ..., zk: ck := ek] -> c {
+  e
+};
+cont
+
+// with attributes
+define-meta actual sync name<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c {
   e
 };
 cont
@@ -1528,7 +1607,7 @@ exact e
 
 ### Semantics
 
-Given a term `e` of type `<x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c`,
+Given a term `e` of type `P <x1: a1, ..., xn: an>(y1: b1, ..., ym: bm) -> c` (where `P` denotes the function's attributes),
 
 ```neut
 exact e
@@ -1537,17 +1616,20 @@ exact e
 is translated into the following:
 
 ```neut
-(y1: b1, ..., ym: bm) => {
-  e<_, ..., _>(y1, ..., ym)
+let f = e;
+P (y1: b1, ..., ym: bm) => {
+  f<_, ..., _>(y1, ..., ym)
 }
 ```
+
+When `e` is the name of an `inline` or a `template`, `f` stands for `e` itself.
 
 ### Type
 
 ```neut
-Γ ⊢ e: <α1: a1, ..., αn: an>(y1: b1, ..., ym: bm) -> c
---------------------------------------------------------------------
-Γ ⊢ exact e: {(y1: b1, ..., ym: bm) -> c}[α1 := ?M1, ..., αn := ?Mn]
+Γ ⊢ e: P <α1: a1, ..., αn: an>(y1: b1, ..., ym: bm) -> c
+----------------------------------------------------------------------
+Γ ⊢ exact e: {P (y1: b1, ..., ym: bm) -> c}[α1 := ?M1, ..., αn := ?Mn]
 ```
 
 Here, `?Mi`s are metavariables that must be inferred by the type checker.
@@ -2320,11 +2402,16 @@ define duplicate-code(x: 'int) -> 'pair(int, int) {
 
 ```neut
 'a
+
+// with attributes
+actual sync 'a
 ```
+
+Attributes can precede `'`, as in [function types](#x1-a1--xn-an---b).
 
 ### Semantics
 
-For every type `a`, `'a` is compiled into the same term as `a`.
+`'a` is compiled into the same term as the function type `() -> a`.
 
 ### Type
 
@@ -2337,6 +2424,7 @@ For every type `a`, `'a` is compiled into the same term as `a`.
 ### Note
 
 - Values of type `'a` are expected to be used in combination with `quote`, `unquote`, or `promote`.
+- A variable of a code type must be marked with `!` to be used more than once.
 
 ## `quote`
 
@@ -2359,11 +2447,21 @@ define duplicate-code(x: 'int) -> 'pair(int, int) {
 quote {
   e
 }
+
+// with attributes
+quote actual sync {
+  e
+}
+
+// with inferred attributes
+quote inferred {
+  e
+}
 ```
 
 ### Semantics
 
-`quote` is compiled into the same term as its body.
+`quote {e}` is compiled into the same term as `() => {e}`.
 
 The body of `quote` is not reduced at compile time; it is kept as written and reduced only where an `unquote` inside it is reached.
 
@@ -2374,6 +2472,16 @@ The body of `quote` is not reduced at compile time; it is kept as written and re
 --------------------
 Γ ⊢ⁱ⁺¹ quote {e}: 'a
 ```
+
+If a `quote` has an attribute, the type of each captured variable must also have it.
+
+```neut
+define-meta add-one(n: 'int) -> sync 'int {
+  quote sync {add-int(unquote {n}, 1)} // rejected: `'int` isn't sync
+}
+```
+
+`inferred` works in the same way as with [anonymous functions](#x1-a1--xn-an---e-).
 
 ### Note
 
@@ -2415,7 +2523,7 @@ unquote {
 
 ### Semantics
 
-`unquote` is compiled into the same term as its body.
+`unquote {e}` is compiled into the same term as `e()`.
 
 ### Type
 
@@ -2464,22 +2572,31 @@ define-meta make-message<a>() -> 'unit {
 promote {
   e
 }
+
+// with attributes
+promote actual sync {
+  e
+}
+
+// with inferred attributes
+promote inferred {
+  e
+}
 ```
 
 ### Semantics
 
-`promote` is compiled into the same term as its body.
+Like `quote {e}`, `promote {e}` is compiled into `() => {e}`.
 
 ### Type
 
 ```neut
 Γ ⊢ⁱ e: a
-(a is an "actual" type)
 --------------------
 Γ ⊢ⁱ promote {e}: 'a
 ```
 
-See [`lift`](#lift) for the definition of actual types.
+The attributes of `promote` work in the same way as those of [`quote`](#quote).
 
 ### Note
 
@@ -2657,12 +2774,11 @@ e
 Here, an "actual" type is a type that satisfies all the following conditions:
 
 - Every type variable in it is declared `actual`
+- Every resource type in it is declared `actual`
+- Every function type in it is declared `actual`
+- Every code type in it is declared `actual`
 - It doesn't contain any noetic types
-- It doesn't contain any function types
-- It doesn't contain any type defined by [`resource`](./statements.md#resource)
 - It doesn't contain any "dubious" ADTs
-
-The conditions above don't look inside `$`. That is, `$t` is an actual type for every `t`, even when `t` is noetic or functional.
 
 Here, a "dubious" ADT is something like the following:
 
@@ -2672,12 +2788,12 @@ data joker-x {
 | Joker-X(&list(int))
 }
 
-// the type `joker-y` is dubious since it contains a functional type
+// the type `joker-y` is dubious since `(int) -> bool` isn't declared `actual`
 data joker-y {
 | Joker-Y((int) -> bool)
 }
 
-// the type `joker-z` is dubious since `boxed-int` is defined by `resource`
+// the type `joker-z` is dubious since `boxed-int` isn't declared `actual`
 data joker-z {
 | Joker-Z(boxed-int)
 }
@@ -2687,6 +2803,8 @@ data joker-w {
 | Joker-W(joker-y)
 }
 ```
+
+The conditions above don't look inside `$`. That is, `$t` is an actual type for every `t`, even when `t` is noetic or functional.
 
 ### Note
 
@@ -2893,7 +3011,7 @@ unpack-type unsafe-sized a = e1;
 e2
 ```
 
-The available attributes are `unsafe-sized` and `unsafe-actual`. Each of them corresponds to the same-named attribute without the `unsafe-` prefix in [function types](#x1-a1--xn-an---b), and grants the bound variable exactly what that attribute grants.
+Use `unsafe-sized`, `unsafe-actual`, or `unsafe-sync` to treat the bound type variable as sized, actual, or sync, respectively.
 
 ### Semantics
 
@@ -3347,14 +3465,15 @@ More specifically, this expression returns a file name as follows:
 Γ ⊢ magic text-uncons(s): either(unit, pair(rune, text))
 
 
-Γ ⊢ key: 'int
-Γ ⊢ fallback: 'a
-Γ ⊢ clauses: list(pair(int, 'a))
+Γ ⊢ key: ATTR-KEY 'int
+Γ ⊢ fallback: ATTR-BODY 'a
+Γ ⊢ clauses: list(pair(int, ATTR-BODY 'a))
+(ATTR-BODY ⊆ ATTR-KEY)
 ------------------------------------------------------
-Γ ⊢ magic make-switch(key, fallback, clauses): 'a
+Γ ⊢ magic make-switch(key, fallback, clauses): ATTR-Body 'a
 
 
-Γ ⊢ code: 'a
+Γ ⊢ code: P 'a
 ------------------------------------------------------
 Γ ⊢ magic free-variables(code): list(code-variable)
 
@@ -3740,7 +3859,7 @@ name::(e1, ..., en)
 ↓
 
 unquote {
-  name(quote {e1}, ..., quote {en})
+  name(quote inferred {e1}, ..., quote inferred {en})
 }
 
 ---
@@ -3750,7 +3869,7 @@ name::(e1, ..., en)[y1 := d1, ..., yk := dk]
 ↓
 
 unquote {
-  name(quote {e1}, ..., quote {en})[y1 := quote {d1}, ..., yk := quote {dk}]
+  name(quote inferred {e1}, ..., quote inferred {en})[y1 := quote inferred {d1}, ..., yk := quote inferred {dk}]
 }
 ```
 
@@ -3793,7 +3912,7 @@ name::{x1 := e1, ..., xn := en}
 ↓
 
 unquote {
-  name{x1 := quote {e1}, ..., xn := quote {en}}
+  name{x1 := quote inferred {e1}, ..., xn := quote inferred {en}}
 }
 
 ---
@@ -3803,7 +3922,7 @@ name::<t1, ..., tm>{x1 := e1, ..., xn := en}
 ↓
 
 unquote {
-  name<t1, ..., tm>{x1 := quote {e1}, ..., xn := quote {en}}
+  name<t1, ..., tm>{x1 := quote inferred {e1}, ..., xn := quote inferred {en}}
 }
 ```
 
