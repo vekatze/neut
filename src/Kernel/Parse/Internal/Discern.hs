@@ -667,7 +667,9 @@ discern h term =
     m :< RT.RuneIntro r -> do
       return $ m :< WT.Prim (WPV.Rune r)
     m :< RT.Magic _ magic -> do
-      magic' <- discernMagic h m magic
+      magic'@(M.WeakMagic weakMagic) <- discernMagic h m magic
+      forM_ (M.getCompileTimeName weakMagic) $ \name ->
+        ensureCompileStage m h $ "`magic " <> name <> "`"
       return $ m :< WT.Magic magic'
     m :< RT.Annotation remarkLevel annot e -> do
       e' <- discern h e
@@ -1036,57 +1038,46 @@ discernMagic h m magic =
       arg3' <- discern h arg3
       return $ M.WeakMagic $ M.LowMagic $ LM.CallType func' arg1' arg2' arg3'
     RT.InspectType _ (_, (typeExpr, _)) _ -> do
-      ensureCompileStage m h "`magic inspect-type`"
       coreModuleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       typeValueVar <- liftEither $ locatorToTypeVar m coreTypeValueTypeValue
       typeValueExpr <- discernType h typeValueVar
       typeExpr' <- discernType h typeExpr
       return $ M.WeakMagic $ M.InspectType coreModuleID typeValueExpr typeExpr'
     RT.EqType _ (_, (typeExpr1, _)) (_, (typeExpr2, _)) _ -> do
-      ensureCompileStage m h "`magic eq-type`"
       coreModuleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       typeExpr1' <- discernType h typeExpr1
       typeExpr2' <- discernType h typeExpr2
       return $ M.WeakMagic $ M.EqType coreModuleID typeExpr1' typeExpr2'
     RT.ShowType _ (_, (typeExpr, _)) _ -> do
-      ensureCompileStage m h "`magic show-type`"
       typeExpr' <- discernType h typeExpr
       return $ M.WeakMagic $ M.ShowType typeExpr'
     RT.TextCons _ (_, (rune, _)) (_, (text, _)) _ -> do
-      ensureCompileStage m h "`magic text-cons`"
       rune' <- discern h rune
       text' <- discern h text
       return $ M.WeakMagic $ M.TextCons rune' text'
     RT.TextUncons _ (_, (text, _)) _ -> do
-      ensureCompileStage m h "`magic text-uncons`"
       moduleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       text' <- discern h text
       return $ M.WeakMagic $ M.TextUncons moduleID text'
     RT.MakeSwitch _ (_, (key, _)) (_, (fallback, _)) (_, (clauses, _)) _ -> do
-      ensureCompileStage m h "`magic make-switch`"
       moduleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       key' <- discern h key
       fallback' <- discern h fallback
       clauses' <- discern h clauses
       return $ M.WeakMagic $ M.MakeSwitch moduleID key' fallback' clauses'
     RT.FreeVariables _ (_, (code, _)) _ -> do
-      ensureCompileStage m h "`magic free-variables`"
       ensureCodeVariableType h m
       moduleID <- Alias.resolveModuleAlias (H.aliasHandle h) m coreModuleAlias
       code' <- discern h code
       return $ M.WeakMagic $ M.FreeVariables moduleID code'
     RT.CompileError _ (_, (msg, _)) _ -> do
-      ensureCompileStage m h "`magic compile-error`"
       msg' <- discern h msg
       return $ M.WeakMagic $ M.CompileError msg'
     RT.GetOriginFileName {} -> do
-      ensureCompileStage m h "`magic get-origin-file-name`"
       return $ M.WeakMagic M.GetOriginFileName
     RT.GetOriginLine {} -> do
-      ensureCompileStage m h "`magic get-origin-line`"
       return $ M.WeakMagic M.GetOriginLine
     RT.GetOriginColumn {} -> do
-      ensureCompileStage m h "`magic get-origin-column`"
       return $ M.WeakMagic M.GetOriginColumn
 
 modifyLetContinuation ::
