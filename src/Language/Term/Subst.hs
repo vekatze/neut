@@ -16,7 +16,8 @@ module Language.Term.Subst
     refresh,
     refreshTypeBinders,
     refreshTermBinders,
-    subst',
+    substDefinition,
+    substAndRefreshDefinition,
   )
 where
 
@@ -36,6 +37,7 @@ import Language.Common.LamKind qualified as LK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.VarKind qualified as VK
+import Language.Term.Definition qualified as TD
 import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites
@@ -224,16 +226,26 @@ refresh :: Handle -> TM.Term -> IO TM.Term
 refresh h =
   subst (h {shouldRefreshBinders = True}) (typeOnly IntMap.empty)
 
-subst' ::
-  Handle ->
-  Subst ->
-  [BinderF TM.Type] ->
-  TM.Term ->
-  IO ([BinderF TM.Type], TM.Term)
-subst' h sub binders e = do
-  (binders', env) <- substTermBinders h (initialEnv sub) binders
-  e' <- substTerm h env e
-  return (values binders binders', valueOr e e')
+substDefinition :: Handle -> Subst -> TD.Definition -> IO TD.Definition
+substDefinition h sub definition = do
+  let TD.Definition {..} = definition
+  (impParams', env1) <- substTypeBinders h (initialEnv sub) impParams
+  (expParams', env2) <- substTermBinders h env1 expParams
+  (defaultParams', env3) <- substLetSeq h env2 defaultParams
+  codType' <- substTy h env3 codType
+  body' <- substTerm h env3 body
+  return
+    TD.Definition
+      { TD.impParams = values impParams impParams',
+        TD.expParams = values expParams expParams',
+        TD.defaultParams = valueOr defaultParams defaultParams',
+        TD.codType = valueOr codType codType',
+        TD.body = valueOr body body'
+      }
+
+substAndRefreshDefinition :: Handle -> Subst -> TD.Definition -> IO TD.Definition
+substAndRefreshDefinition h =
+  substDefinition (h {shouldRefreshBinders = True})
 
 refreshTypeBinders :: Handle -> TypeSubst -> [BinderF TM.Type] -> IO ([BinderF TM.Type], TypeSubst)
 refreshTypeBinders h sub binders = do

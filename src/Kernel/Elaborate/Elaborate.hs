@@ -255,6 +255,7 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
   liftIO $ mapM_ (reportTrace h Report.TermPhase "term" . weakenStmt) stmtList'
   mapM_ (detectCyclicTypes h) stmtList'
   generatedStmtList <- liftIO $ reverse <$> readIORef (pendingInstanceDefs h)
+  register h $ mconcat $ map (makeRegistration (Just IntSet.empty)) generatedStmtList
   mapM_ (ensureEmbeddableInstance h) generatedStmtList
   let stmtList'' = stmtList' ++ generatedStmtList
   typeObligationList <- liftIO $ reverse <$> readIORef (typeObligations h)
@@ -507,8 +508,8 @@ ensureEmbeddableStmt h stmt =
 ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
-    StmtDefineTerm _ _ _ _ x _ _ _ _ e ->
-      ensureEmbeddable h ("instance " <> DD.bodyPathText x) e
+    StmtDefineTerm _ _ _ _ x _ _ defaultParams _ e ->
+      mapM_ (ensureEmbeddable h ("instance " <> DD.bodyPathText x)) (e : map snd defaultParams)
     _ ->
       return ()
 

@@ -57,6 +57,7 @@ import Language.Common.PiKind qualified as PK
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
 import Language.Term.Children (globalNames)
+import Language.Term.Definition qualified as TD
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
@@ -1181,23 +1182,15 @@ withMacroHint h dd defKind hint action = do
   liftIO $ modifyIORef' macroCallStack (drop 1)
   return result
 
-generalizeOverTypeVars ::
-  Handle ->
-  Hint ->
-  [Ident] ->
-  [BinderF TM.Type] ->
-  TM.Type ->
-  TM.Term ->
-  App ([BinderF TM.Type], [BinderF TM.Type], TM.Type, TM.Term)
-generalizeOverTypeVars h m typeVars expParams codType body = do
+generalizeOverTypeVars :: Handle -> Hint -> [Ident] -> TD.Definition -> App TD.Definition
+generalizeOverTypeVars h m typeVars definition = do
   freshTypeVars <- liftIO $ mapM (Sym.newIdentFromIdent (gensymHandle h)) typeVars
   kinds <- mapM (lookupLocalTypeOrCritical h m) typeVars
   let renaming = IntMap.fromList $ zipWith (\x x' -> (Ident.toInt x, Subst.TypeRenaming x')) typeVars freshTypeVars
-  (expParams', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly renaming) expParams body
-  codType' <- liftIO $ Subst.substType (substHandle h) renaming codType
+  renamed <- liftIO $ Subst.substDefinition (substHandle h) (Subst.typeOnly renaming) definition
   let varKinds = map (\x -> VK.normal {VK.typeAttrs = lookupTypeVarAttrs h x}) typeVars
-  let impParams = zipWith3 (\x' k kind -> (m, k, x', kind)) freshTypeVars varKinds kinds
-  return (impParams, expParams', codType', body')
+  let freshImpParams = zipWith3 (\x' k kind -> (m, k, x', kind)) freshTypeVars varKinds kinds
+  return renamed {TD.impParams = freshImpParams ++ TD.impParams renamed}
 
 templateFromDefInfo :: DD.DefiniteDescription -> DefInfo -> TemplateDef
 templateFromDefInfo dd defInfo = do
@@ -1243,12 +1236,15 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   instanceName <- findOrCreateInstance h m (CC.isDestinationPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
   let typeArgs = map (\x -> m :< TM.TyVar x) callerTypeVars
   let capturedTerms = map (\(_, _, x, _) -> m :< TM.Var x) templateCapturedVars
+  let argCount = length expArgs + length defaultArgs
+  let argConvs = replicate (length capturedTerms) CC.Plain ++ CC.argumentsFor argCount conv
+  let attr = (AttrVG.new (Arity.fromInt $ length capturedTerms + argCount)) {AttrVG.isDestinationPassing = CC.isDestinationPassing conv}
+  let instanceVar = m :< TM.VarGlobal attr instanceName
+  let callInstance expValues defaultValues =
+        registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs (capturedTerms ++ expValues) defaultValues
   bindParameters h subType Nothing params $ \values _ -> do
-    let args = capturedTerms ++ map normalTerm values
-    let argConvs = replicate (length capturedTerms) CC.Plain ++ CC.argumentsFor (length values) conv
-    let attr = (AttrVG.new (Arity.fromInt $ length args)) {AttrVG.isDestinationPassing = CC.isDestinationPassing conv}
-    let instanceVar = m :< TM.VarGlobal attr instanceName
-    registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs args []
+    let (expValues, defaultValues) = splitAt (length expArgs) (map normalTerm values)
+    callInstance expValues (map Just defaultValues)
 
 getInstanceTemplate ::
   Handle ->
@@ -1263,11 +1259,16 @@ getInstanceTemplate h mUse subType impArgs template = do
     Just tropeEntry -> do
       retargetTag h mUse tropeEntry
       let helperName = Stmt.tropeEntryHelperName tropeEntry
+      let entryParams = Stmt.tropeEntryExpParams tropeEntry ++ Stmt.tropeEntryDefaultParams tropeEntry
+      let templateParams = templateExpParams ++ map fst templateDefaultParams
+      let renaming = IntMap.fromList $ zipWith (\(_, _, x, _) (mx, _, y, _) -> (Ident.toInt x, Subst.TermValue (mx :< TM.Var y))) templateParams entryParams
+      let entrySubst = Subst.Subst {Subst.termSubst = renaming, Subst.typeSubst = subType}
+      defaultValues <- liftIO $ mapM (Subst.subst (substHandle h) entrySubst . snd) templateDefaultParams
       let entryTemplate =
             template
               { templateName = helperName,
                 templateExpParams = Stmt.tropeEntryExpParams tropeEntry,
-                templateDefaultParams = zip (Stmt.tropeEntryDefaultParams tropeEntry) (map snd templateDefaultParams),
+                templateDefaultParams = zip (Stmt.tropeEntryDefaultParams tropeEntry) defaultValues,
                 templateBody = Stmt.tropeEntryBody tropeEntry,
                 templateCodType = Stmt.tropeEntryCodType tropeEntry
               }
@@ -1293,18 +1294,35 @@ findOrCreateInstance h m isDestinationPassing template instanceKey callerTypeVar
     Nothing -> do
       instanceName <- createInstanceName h templateName
       beginInstance h templateName instanceKey instanceName
-      let params = templateExpParams ++ map fst templateDefaultParams
-      (params', body') <- liftIO $ Subst.subst' (substHandle h) (Subst.typeOnly subType) params templateBody
-      codType' <- liftIO $ Subst.substType (substHandle h) subType templateCodType
-      body'' <- liftIO $ Subst.refresh (substHandle h) body'
-      let hBody = withBinders params' $ enterInstanceBody h
-      instanceParams <- mapM (inlineTypeBinder hBody) $ templateCapturedVars ++ params'
-      codType'' <- inlineType' hBody codType'
-      body''' <- withMacroHint h templateName Template m $ inline' hBody body''
-      (impParams, expParams, codType''', body'''') <-
-        generalizeOverTypeVars h m callerTypeVars instanceParams codType'' body'''
-      let stmt = Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams expParams [] codType''' body''''
-      completeInstance h stmt
+      TD.Definition {TD.expParams, TD.defaultParams, TD.codType, TD.body} <-
+        liftIO $
+          Subst.substAndRefreshDefinition
+            (substHandle h)
+            (Subst.typeOnly subType)
+            TD.Definition
+              { TD.impParams = [],
+                TD.expParams = templateExpParams,
+                TD.defaultParams = templateDefaultParams,
+                TD.codType = templateCodType,
+                TD.body = templateBody
+              }
+      let hBody = withBinders (expParams ++ map fst defaultParams) $ enterInstanceBody h
+      instanceExpParams <- mapM (inlineTypeBinder hBody) $ templateCapturedVars ++ expParams
+      instanceDefaultParams <- mapM (bimapM (inlineTypeBinder hBody) (inline' hBody)) defaultParams
+      codType' <- inlineType' hBody codType
+      body' <- withMacroHint h templateName Template m $ inline' hBody body
+      generalized <-
+        generalizeOverTypeVars h m callerTypeVars $
+          TD.Definition
+            { TD.impParams = [],
+              TD.expParams = instanceExpParams,
+              TD.defaultParams = instanceDefaultParams,
+              TD.codType = codType',
+              TD.body = body'
+            }
+      let TD.Definition {TD.impParams = impParams', TD.expParams = expParams', TD.defaultParams = defaultParams', TD.codType = codType'', TD.body = body''} = generalized
+      completeInstance h $
+        Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams' expParams' defaultParams' codType'' body''
       return instanceName
 
 getCapturedVars :: Handle -> Hint -> TM.Term -> App ([BinderF TM.Type], [Ident])
