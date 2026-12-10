@@ -380,7 +380,7 @@ binderTypeAttrs (_, k, _, _) =
 sameDefaultParams :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
 sameDefaultParams defaultParams1 defaultParams2 =
   length defaultParams1 == length defaultParams2
-    && and (zipWith (\(_, k1, x1, _) (_, k2, x2, _) -> k1 == k2 && Ident.toText x1 == Ident.toText x2) defaultParams1 defaultParams2)
+    && and (zipWith (\(_, k1, x1, _) (_, k2, x2, _) -> VK.withoutCopy k1 == VK.withoutCopy k2 && Ident.toText x1 == Ident.toText x2) defaultParams1 defaultParams2)
 
 increment :: Handle -> Handle
 increment h = do
