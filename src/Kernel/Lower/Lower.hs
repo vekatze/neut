@@ -165,7 +165,7 @@ summarize h stmtList = do
 optimize :: Handle -> LC.Comp -> IO LC.Comp
 optimize h = do
   let freeMallocCancel matchMode leftover = FreeMallocCancel.freeMallocCancel matchMode leftover (gensymHandle h)
-  return . MallocFreeCancel.mallocFreeCancel (dataSize h)
+  return . MallocFreeCancel.mallocFreeCancel
     >=> freeMallocCancel FreeMallocCancel.Exact FreeMallocCancel.KeepInPlace
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
     >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)

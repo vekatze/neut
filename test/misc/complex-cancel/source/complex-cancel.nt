@@ -235,9 +235,105 @@ define test-sunk-free() -> unit {
   show-int-list(insert-or-skip-nested(1, Int-Nil))
 }
 
+define return-or-discard(u: int, s: int, t: int) -> int {
+  let r: int-list = {
+    match u {
+    | 3 =>
+      Int-Cons(2, Int-Nil)
+    | _ =>
+      let x: int-list = {
+        match s {
+        | 0 =>
+          Int-Cons(5, Int-Nil)
+        | _ =>
+          Int-Cons(4, Int-Nil)
+        }
+      };
+      match t {
+      | 1 =>
+        x
+      | _ =>
+        Int-Cons(7, Int-Nil)
+      }
+    }
+  };
+  match r {
+  | Int-Cons(v, _) =>
+    v
+  | Int-Nil =>
+    0
+  }
+}
+
+define test-returned-or-discarded() -> unit {
+  let a = return-or-discard(8, 6, 4);
+  let b = return-or-discard(8, 6, 1);
+  let c = return-or-discard(8, 0, 1);
+  let d = return-or-discard(3, 0, 0);
+  show-int-list(Int-Cons(a, Int-Cons(b, Int-Cons(c, Int-Cons(d, Int-Nil)))))
+}
+
+define match-new-or-given(u: int, xs: int-list) -> int {
+  let r: int-list = {
+    match u {
+    | 0 =>
+      Int-Cons(3, Int-Nil)
+    | _ =>
+      xs
+    }
+  };
+  match r {
+  | Int-Cons(v, _) =>
+    v
+  | Int-Nil =>
+    0
+  }
+}
+
+define return-or-match(w: int, u: int, s: int) -> int-list {
+  let x: int-list = {
+    match w {
+    | 0 =>
+      Int-Cons(1, Int-Nil)
+    | _ =>
+      Int-Cons(5, Int-Nil)
+    }
+  };
+  match u {
+  | 0 =>
+    x
+  | _ =>
+    let r: int-list = {
+      match s {
+      | 0 =>
+        x
+      | _ =>
+        Int-Cons(2, Int-Nil)
+      }
+    };
+    match r {
+    | Int-Cons(v, _) =>
+      Int-Cons(v, Int-Nil)
+    | Int-Nil =>
+      Int-Nil
+    }
+  }
+}
+
+define test-shared-free() -> unit {
+  let a = match-new-or-given(0, Int-Cons(6, Int-Nil));
+  let b = match-new-or-given(1, Int-Cons(6, Int-Nil));
+  show-int-list(Int-Cons(a, Int-Cons(b, Int-Nil)));
+  show-int-list(return-or-match(0, 0, 0));
+  show-int-list(return-or-match(1, 1, 0));
+  show-int-list(return-or-match(0, 1, 1))
+}
+
 define main() -> unit {
   test-lifted-free();
   test-sunk-free();
+  test-returned-or-discarded();
+  test-shared-free();
   let _ = test(L(L(L(L(R(10))))));
   let _ = test(L(L(L(R(10)))));
   let _ = test(L(L(R(10))));
