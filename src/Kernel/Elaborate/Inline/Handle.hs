@@ -11,6 +11,7 @@ module Kernel.Elaborate.Inline.Handle
     Pending (..),
     Instantiation (..),
     PendingTerm (..),
+    DefaultOwner (..),
   )
 where
 
@@ -125,5 +126,11 @@ data Handle = Handle
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: TermTrace.Handle,
     localTypeEnv :: TM.TypeEnv,
-    localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr)
+    localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr),
+    expandingDefaults :: OrdSet.Set DefaultOwner
   }
+
+data DefaultOwner
+  = GlobalOwner DD.DefiniteDescription
+  | LocalOwner Int
+  deriving (Eq, Ord)

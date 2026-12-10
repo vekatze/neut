@@ -612,7 +612,7 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
               let paramCopy = ParamCopy {copyName = y, copyComp = copy}
               return ClosureParam {paramName = keptName, paramType = t, paramIsSource = False, paramMode = Kept (Just paramCopy)}
             else return ClosureParam {paramName = y, paramType = t, paramIsSource = False, paramMode = Kept Nothing}
-        liftIO $ registerClosure h labelName O.Transparent False codType' keptParams envLayout fvs body
+        liftIO $ registerClosure h labelName O.Opaque False codType' keptParams envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
       let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context

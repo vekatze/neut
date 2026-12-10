@@ -90,6 +90,7 @@ new env rootHint traceEnabled = do
   emittedBinders <- liftIO $ newIORef IntSet.empty
   let localTypeEnv = IntMap.empty
   let localTypeAttrs = IntMap.empty
+  let expandingDefaults = S.empty
   return $ Handle {..}
 
 getActiveTropeEntryList :: Handle -> [Stmt.TropeEntry]
@@ -441,7 +442,7 @@ inlineNormal h term = do
                     Just $ templateFromDefInfo dd defInfo
               _ ->
                 Map.lookup dd localTemplates
-      let reduceApplication mDefaultCallee impParams expParams defaultParams canReduce reduce =
+      let reduceApplication owner mDefaultCallee impParams expParams defaultParams canReduce reduce =
             if length impParams /= length impArgs'
               || length expParams /= length expArgs'
               || length defaultParams /= length defaultArgs'
@@ -454,10 +455,8 @@ inlineNormal h term = do
                     if not (any isTakenFromDefinition params)
                       then registerResidual h residual
                       else do
-                        bindParameters h subType defaultFrameCtx params $ \values _ -> do
-                          let (expValues, defaultValues) = splitAt (length expArgs') (map normalTerm values)
-                          registerResidual h $
-                            m :< TM.PiElim callTraceID conv' e' impArgs' expValues (map Just defaultValues)
+                        expandDefaultArgs h owner subType defaultFrameCtx params expArgs' defaultArgs' $ \expArgs'' defaultArgs'' ->
+                          registerResidual h $ m :< TM.PiElim callTraceID conv' e' impArgs' expArgs'' defaultArgs''
                   else do
                     liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
                     detectPossibleInfiniteLoop h
@@ -472,7 +471,7 @@ inlineNormal h term = do
                   instantiate m template
           | otherwise -> do
               let canReduce = canReduceByLamKind lamKind
-              reduceApplication Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
+              reduceApplication (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
                 let paramIds = map (\((_, _, x, _), _) -> x) params
                 bindParameters h subType Nothing params $ \values letBinders -> do
                   let hExpansion =
@@ -490,7 +489,7 @@ inlineNormal h term = do
           | Just defInfo <- Map.lookup dd dmap -> do
               let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
               let canReduce = canInlineDefKind defKind
-              reduceApplication (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
+              reduceApplication (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
                 let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
                 remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
                 let hBody = instantiating remapTrace h
@@ -1047,6 +1046,8 @@ bindParameters' h hDefault subType defaultFrameCtx params values letBinders cont
         GivenArgument e ->
           return e
         DefaultValue defaultValue -> do
+          liftIO $ incrementStep h
+          detectPossibleInfiniteLoop h
           defaultValue' <- refreshDefaultValue h defaultFrameCtx subType defaultValue
           inlineNormal hDefault defaultValue'
       if isNormalValue e
@@ -1240,11 +1241,28 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   let argConvs = replicate (length capturedTerms) CC.Plain ++ CC.argumentsFor argCount conv
   let attr = (AttrVG.new (Arity.fromInt $ length capturedTerms + argCount)) {AttrVG.isDestinationPassing = CC.isDestinationPassing conv}
   let instanceVar = m :< TM.VarGlobal attr instanceName
-  let callInstance expValues defaultValues =
-        registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs (capturedTerms ++ expValues) defaultValues
-  bindParameters h subType Nothing params $ \values _ -> do
-    let (expValues, defaultValues) = splitAt (length expArgs) (map normalTerm values)
-    callInstance expValues (map Just defaultValues)
+  let callInstance expArgs' defaultArgs' =
+        registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs (capturedTerms ++ expArgs') defaultArgs'
+  expandDefaultArgs h (GlobalOwner templateName) subType Nothing params (map normalTerm expArgs) defaultArgs callInstance
+
+expandDefaultArgs ::
+  Handle ->
+  DefaultOwner ->
+  Subst.TypeSubst ->
+  Maybe DefaultFrameContext ->
+  [(BinderF TM.Type, ParameterSource)] ->
+  [TM.Term] ->
+  [Maybe TM.Term] ->
+  ([TM.Term] -> [Maybe TM.Term] -> App Normal) ->
+  App Normal
+expandDefaultArgs h owner subType defaultFrameCtx params expArgs defaultArgs makeCall =
+  if S.member owner (expandingDefaults h)
+    then makeCall expArgs defaultArgs
+    else do
+      let hDefault = h {expandingDefaults = S.insert owner (expandingDefaults h)}
+      bindParameters hDefault subType defaultFrameCtx params $ \values _ -> do
+        let (expValues, defaultValues) = splitAt (length expArgs) (map normalTerm values)
+        makeCall expValues (map Just defaultValues)
 
 getInstanceTemplate ::
   Handle ->

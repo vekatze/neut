@@ -18,7 +18,7 @@ import {
   core::int.io {print-int-line},
   core::show.generic {to-doc},
   core::vector {access, from-list, length},
-  this::key-callee {add-key},
+  this::key-callee {add-key, count-down-across},
   this::key-caller {add-key-to},
 }
 
@@ -398,7 +398,37 @@ define-meta self-default-meta()[n: 'int := self-default-meta()[n := quote {4}]] 
   n
 }
 
+define count-down-default(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-default(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+template count-down-template<a>(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-template<a>(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+define count-with-list(n: int)[xs: list(bool) := Nil, d: int := if eq-int(n, 0) {0} else {count-with-list(sub-int(n, 1))}] -> int {
+  let _ = xs;
+  add-int(d, 1)
+}
+
+nominal {
+  define count-down-odd(n: int)[d: int] -> int,
+}
+
+define count-down-even(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-odd(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+define count-down-odd(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-even(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
 define call-self-defaults() -> unit {
+  expect-int("a function calls itself from a default expression without passing `d`\n", count-down-default(3), 4);
+  expect-int("a template calls itself from a default expression without passing `d`\n", count-down-template<bool>(3), 4);
+  expect-int("a recursive default expression follows a linear parameter\n", count-with-list(3), 4);
+  expect-int("a function in another file calls itself from a default expression\n", count-down-across(3), 4);
+  expect-int("two functions call each other from their default expressions without passing `d`\n", count-down-even(3), 4);
   expect-int("a meta function calls itself from a default expression\n", unquote {self-default-meta()}, 4)
 }
 
