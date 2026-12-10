@@ -18,6 +18,7 @@ module Language.Term.Subst
     refreshTermBinders,
     substDefinition,
     substAndRefreshDefinition,
+    substDefaultValues,
   )
 where
 
@@ -243,6 +244,12 @@ substDefinition h sub definition = do
         TD.body = valueOr body body'
       }
 
+substDefaultValues :: Handle -> Subst -> [(BinderF TM.Type, TM.Term)] -> IO [(BinderF TM.Type, TM.Term)]
+substDefaultValues h sub =
+  mapM $ \(binder, value) -> do
+    value' <- subst h sub value
+    return (binder, value')
+
 substAndRefreshDefinition :: Handle -> Subst -> TD.Definition -> IO TD.Definition
 substAndRefreshDefinition h =
   substDefinition (h {shouldRefreshBinders = True})
@@ -366,25 +373,25 @@ substTerm h env term =
       newLamID <- Gensym.newCount (gensymHandle h)
       (impParams', env1) <- substTypeBinders h env impParams
       (expParams', env2) <- substTermBinders h env1 expParams
-      (defaultParams', env3) <- substLetSeq h env2 defaultParams
-      let change = changes impParams' <> changes expParams' <> changeOf defaultParams'
+      let change = changes impParams' <> changes expParams'
       let impParams'' = values impParams impParams'
       let expParams'' = values expParams expParams'
-      let defaultParams'' = valueOr defaultParams defaultParams'
-      let lam attr body = m :< TM.PiIntro attr impParams'' expParams'' defaultParams'' body
+      let lam attr defaultParams' body = m :< TM.PiIntro attr impParams'' expParams'' (valueOr defaultParams defaultParams') body
       case lamKind of
         LK.Fix kind isDestinationPassing xt -> do
-          (xt', env4) <- substTermBinder h env3 xt
+          (xt', env3) <- substTermBinder h env2 xt
+          (defaultParams', env4) <- substLetSeq h env3 defaultParams
           e' <- substTerm h env4 e
-          let change' = release env $ change <> changeOf xt' <> changeOf e'
+          let change' = release env $ change <> changeOf xt' <> changeOf defaultParams' <> changeOf e'
           let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), identity = newLamID}
-          return $ build change' $ lam attr (valueOr e e')
+          return $ build change' $ lam attr defaultParams' (valueOr e e')
         LK.Normal name isDestinationPassing codType -> do
+          (defaultParams', env3) <- substLetSeq h env2 defaultParams
           codType' <- substTy h env3 codType
           e' <- substTerm h env3 e
-          let change' = release env $ change <> changeOf codType' <> changeOf e'
+          let change' = release env $ change <> changeOf defaultParams' <> changeOf codType' <> changeOf e'
           let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), identity = newLamID}
-          return $ build change' $ lam attr (valueOr e e')
+          return $ build change' $ lam attr defaultParams' (valueOr e e')
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b
       e' <- substTerm h env e

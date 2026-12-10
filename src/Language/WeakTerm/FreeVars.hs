@@ -19,8 +19,9 @@ freeVars term =
     _ :< WT.VarGlobal {} ->
       S.empty
     _ :< WT.PiIntro k _ expParams defaultParams e -> do
-      let body = removeBinders (catMaybes [AttrL.fromAttr k]) (freeVars e)
-      removeBinders expParams (freeVarsDefaultParams defaultParams body)
+      removeBinders expParams $
+        removeBinders (catMaybes [AttrL.fromAttr k]) $
+          freeVarsDefaultParams defaultParams (freeVars e)
     _ :< WT.PiElim _ e _ expArgs defaultArgs ->
       S.unions $ freeVars e : map freeVars (toList defaultArgs ++ expArgs)
     _ :< WT.PiElimExact e ->

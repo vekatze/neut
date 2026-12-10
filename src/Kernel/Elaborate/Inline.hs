@@ -127,12 +127,12 @@ withNormalized :: [(Ident, Normal)] -> Handle -> Handle
 withNormalized xes =
   withPendingTerms [(Ident.toInt x, Normalized e) | (x, e) <- xes]
 
-withSelfValue :: LK.LamKindF a -> TM.Term -> Handle -> Handle
-withSelfValue lamKind self h =
-  case getSelfIdent lamKind of
-    Just selfIdent ->
+withSelfReference :: LK.LamKindF a -> TM.Term -> Handle -> Handle
+withSelfReference lamKind self h =
+  case lamKind of
+    LK.Fix _ _ (_, _, selfIdent, _) ->
       withNormalized [(selfIdent, asValue self)] h
-    Nothing ->
+    LK.Normal {} ->
       h
 
 data ParameterSource
@@ -413,9 +413,10 @@ inlineNormal h term = do
           ((lamKind', impParams', expParams', defaultParams', e'), isAltered) <- trackAlteration h $ do
             (impParams', hImp) <- inlineTypeParams h impParams
             (expParams', hExp) <- inlineTermBinders hImp expParams
-            (defaultParams', hDefault) <- inlineLetSeq hExp defaultParams
-            lamKindInlined <- traverse (inlineType' hDefault) lamKind
-            (lamKind', hBody) <- enterSelf hDefault impParams' expParams' defaultParams' lamKindInlined
+            defaultBinders' <- mapM (inlineTypeBinder hExp . fst) defaultParams
+            lamKindInlined <- traverse (inlineType' hExp) lamKind
+            (lamKind', hSelf) <- enterSelf hExp impParams' expParams' defaultBinders' lamKindInlined
+            (defaultParams', hBody) <- inlineLetSeq hSelf defaultParams
             e' <- if currentStage h >= 1 then liftIO (applyPending hBody e) else inline' hBody e
             return (lamKind', impParams', expParams', defaultParams', e')
           identity <-
@@ -442,7 +443,7 @@ inlineNormal h term = do
                     Just $ templateFromDefInfo dd defInfo
               _ ->
                 Map.lookup dd localTemplates
-      let reduceApplication owner mDefaultCallee impParams expParams defaultParams canReduce reduce =
+      let reduceApplication withSelf owner mDefaultCallee impParams expParams defaultParams canReduce reduce =
             if length impParams /= length impArgs'
               || length expParams /= length expArgs'
               || length defaultParams /= length defaultArgs'
@@ -455,7 +456,7 @@ inlineNormal h term = do
                     if not (any isTakenFromDefinition params)
                       then registerResidual h residual
                       else do
-                        expandDefaultArgs h owner subType defaultFrameCtx params expArgs' defaultArgs' $ \expArgs'' defaultArgs'' ->
+                        expandDefaultArgs h withSelf owner subType defaultFrameCtx params expArgs' defaultArgs' $ \expArgs'' defaultArgs'' ->
                           registerResidual h $ m :< TM.PiElim callTraceID conv' e' impArgs' expArgs'' defaultArgs''
                   else do
                     liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
@@ -471,13 +472,14 @@ inlineNormal h term = do
                   instantiate m template
           | otherwise -> do
               let canReduce = canReduceByLamKind lamKind
-              reduceApplication (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
+              let selfBinding = withSelfReference lamKind e'
+              reduceApplication selfBinding (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
                 let paramIds = map (\((_, _, x, _), _) -> x) params
-                bindParameters h subType Nothing params $ \values letBinders -> do
+                bindParameters h selfBinding subType Nothing params $ \values letBinders -> do
                   let hExpansion =
                         withBinders letBinders $
                           withNormalized (zip paramIds values) $
-                            withSelfValue lamKind e' $
+                            selfBinding $
                               withTypeSubst subType $
                                 withoutPending h
                   expand hExpansion body
@@ -489,12 +491,12 @@ inlineNormal h term = do
           | Just defInfo <- Map.lookup dd dmap -> do
               let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
               let canReduce = canInlineDefKind defKind
-              reduceApplication (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
+              reduceApplication id (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
                 let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
                 remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
                 let hBody = instantiating remapTrace h
                 let paramIds = map (\((_, _, x, _), _) -> x) params
-                tracer $ bindParameters h subType defaultFrameCtx params $ \values letBinders -> do
+                tracer $ bindParameters h id subType defaultFrameCtx params $ \values letBinders -> do
                   let hExpansion =
                         withBinders letBinders $
                           withNormalized (zip paramIds values) $
@@ -839,13 +841,13 @@ enterSelf ::
   Handle ->
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
-  [(BinderF TM.Type, TM.Term)] ->
+  [BinderF TM.Type] ->
   LK.LamKindF TM.Type ->
   App (LK.LamKindF TM.Type, Handle)
-enterSelf h impParams expParams defaultParams lamKind =
+enterSelf h impParams expParams defaultBinders lamKind =
   case lamKind of
     LK.Fix kind isDestinationPassing (mx, k, x, codType) -> do
-      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestinationPassing) impParams expParams (map fst defaultParams) codType
+      let selfType = mx :< TM.Pi (PK.makeFunctionKind False isDestinationPassing) impParams expParams defaultBinders codType
       ((_, _, x', _), h') <- enterBinder h (mx, k, x, selfType)
       return (LK.Fix kind isDestinationPassing (mx, k, x', codType), h')
     LK.Normal {} ->
@@ -1019,13 +1021,14 @@ type DefaultFrameContext = (DD.DefiniteDescription, Hint, TraceID)
 
 bindParameters ::
   Handle ->
+  (Handle -> Handle) ->
   Subst.TypeSubst ->
   Maybe DefaultFrameContext ->
   [(BinderF TM.Type, ParameterSource)] ->
   ([Normal] -> [BinderF TM.Type] -> App Normal) ->
   App Normal
-bindParameters h subType defaultFrameCtx params cont =
-  bindParameters' h (withoutPending h) subType defaultFrameCtx params [] [] cont
+bindParameters h withSelf subType defaultFrameCtx params cont =
+  bindParameters' h (withSelf (withoutPending h)) subType defaultFrameCtx params [] [] cont
 
 bindParameters' ::
   Handle ->
@@ -1243,10 +1246,11 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   let instanceVar = m :< TM.VarGlobal attr instanceName
   let callInstance expArgs' defaultArgs' =
         registerResidual h $ m :< TM.PiElim callTraceID (CC.withArguments argConvs conv) instanceVar typeArgs (capturedTerms ++ expArgs') defaultArgs'
-  expandDefaultArgs h (GlobalOwner templateName) subType Nothing params (map normalTerm expArgs) defaultArgs callInstance
+  expandDefaultArgs h id (GlobalOwner templateName) subType Nothing params (map normalTerm expArgs) defaultArgs callInstance
 
 expandDefaultArgs ::
   Handle ->
+  (Handle -> Handle) ->
   DefaultOwner ->
   Subst.TypeSubst ->
   Maybe DefaultFrameContext ->
@@ -1255,12 +1259,12 @@ expandDefaultArgs ::
   [Maybe TM.Term] ->
   ([TM.Term] -> [Maybe TM.Term] -> App Normal) ->
   App Normal
-expandDefaultArgs h owner subType defaultFrameCtx params expArgs defaultArgs makeCall =
+expandDefaultArgs h withSelf owner subType defaultFrameCtx params expArgs defaultArgs makeCall =
   if S.member owner (expandingDefaults h)
     then makeCall expArgs defaultArgs
     else do
       let hDefault = h {expandingDefaults = S.insert owner (expandingDefaults h)}
-      bindParameters hDefault subType defaultFrameCtx params $ \values _ -> do
+      bindParameters hDefault withSelf subType defaultFrameCtx params $ \values _ -> do
         let (expValues, defaultValues) = splitAt (length expArgs) (map normalTerm values)
         makeCall expValues (map Just defaultValues)
 
@@ -1377,13 +1381,14 @@ registerLocalTemplate h m templateTerm identity (_, _, selfId, codType) impParam
       let gTerm = m :< TM.VarGlobal (AttrVG.new selfArity) g
       let sub = Subst.termOnly $ IntMap.singleton (Ident.toInt selfId) (Subst.TermValue gTerm)
       body' <- liftIO $ Subst.subst (substHandle h) sub body
+      defaultParams' <- liftIO $ Subst.substDefaultValues (substHandle h) sub defaultParams
       (capturedVars, capturedTypeVars) <- getCapturedVars h m templateTerm
       let template =
             TemplateDef
               { templateName = g,
                 templateImpParams = impParams,
                 templateExpParams = expParams,
-                templateDefaultParams = defaultParams,
+                templateDefaultParams = defaultParams',
                 templateBody = body',
                 templateCodType = codType,
                 templateCapturedVars = capturedVars,
@@ -1405,15 +1410,6 @@ getTemplateSelf lamKind =
   case lamKind of
     LK.Fix LDK.Template _ self ->
       Just self
-    _ ->
-      Nothing
-
-getSelfIdent :: LK.LamKindF a -> Maybe Ident
-getSelfIdent lamKind =
-  case lamKind of
-    LK.Fix kind _ (_, _, selfIdent, _)
-      | not $ O.isOpaque $ LDK.toOpacity kind ->
-          Just selfIdent
     _ ->
       Nothing
 

@@ -169,13 +169,14 @@ analyze h term = do
       case lamKind of
         LK.Fix _ isDestinationPassing (mx, _k, x, codType) -> do
           (cs1, h') <- analyzeBinder h (impParams ++ expParams)
-          (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
-          cs3 <- concat <$> mapM (analyze h'') ds
-          cs4 <- analyzeType h'' codType
           let piKind = PK.makeFunctionKind False isDestinationPassing
           let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
-          liftIO $ insertRelevantVar x h''
-          cs5 <- analyze (extendHandle (mx, VK.normal, x, piType) h'') e
+          liftIO $ insertRelevantVar x h'
+          let hSelf = extendHandle (mx, VK.normal, x, piType) h'
+          (cs2, h'') <- analyzeBinder hSelf (map fst defaultParams)
+          cs3 <- concat <$> mapM (analyze h'') ds
+          cs4 <- analyzeType h'' codType
+          cs5 <- analyze h'' e
           css <- forM (freeTermVarsWithHints term) $ uncurry (analyzeVar h)
           return $ cs1 ++ cs2 ++ cs3 ++ cs4 ++ cs5 ++ concat css
         LK.Normal _ _ codType -> do

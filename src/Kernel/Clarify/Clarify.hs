@@ -1510,45 +1510,44 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   case lamKind of
     LK.Fix _ isDestinationPassing (_, _k, recFuncName, codType) -> do
-      let liftedName = DD.getMuDD (currentFunction context) recFuncName closureID
+      let globalFuncName = DD.getMuDD (currentFunction context) recFuncName closureID
       let appParams = fvs ++ mxts
       let appArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) appParams
       let argumentConventions = map argumentConventionOfBinder appParams
       let baseConv = if isDestinationPassing then CC.destination codType else CC.normal
-      let conv = CC.withArguments argumentConventions baseConv
+      let globalFuncConv = CC.withArguments argumentConventions baseConv
       let arity = Arity.fromInt $ length appArgs
-      let attr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing}
-      lamAttr <- do
+      let globalFuncAttr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing}
+      localFuncAttr <- do
         c <- liftIO $ Gensym.newCount (gensymHandle h)
         return $
           AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, identity = c}
-      let lamApp =
+      let selfInDefaults = any (S.member recFuncName . freeVars . snd) defaultParams
+      let localFuncMakerName = DD.getLocalFuncMakerDD globalFuncName
+      let localFuncMakerAttr = AttrVG.Attr {arity = Arity.fromInt (length fvs), isConstLike = False, isDestinationPassing = False}
+      let localFuncMakerConv = CC.withArguments (map argumentConventionOfBinder fvs) CC.normal
+      let localFuncMakerArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) fvs
+      let localFuncMakerCall = m :< TM.PiElim noTrace localFuncMakerConv (m :< TM.VarGlobal localFuncMakerAttr localFuncMakerName) [] localFuncMakerArgs []
+      let selfInDefaultsSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue localFuncMakerCall)
+      defaultParams' <-
+        if selfInDefaults
+          then liftIO $ Subst.substDefaultValues (substHandle h) selfInDefaultsSubst defaultParams
+          else return defaultParams
+      let localFunc =
             m
               :< TM.PiIntro
-                lamAttr
+                localFuncAttr
                 impParams
                 expParams
-                defaultParams
-                (m :< TM.PiElim noTrace conv (m :< TM.VarGlobal attr liftedName) [] appArgs [])
-      isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) liftedName
-      unless isAlreadyRegistered $ do
-        let recFuncSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue lamApp)
-        liftedBody <- liftIO $ Subst.subst (substHandle h) recFuncSubst e
-        let liftedSourceFlags = getSourceFlags appParams
-        (liftedParams, liftedBody') <- clarifyBinderBody h (newContext liftedName) appParams liftedBody
-        envParam <- liftIO $ makeEnvParam h
-        switchParam <- liftIO $ makeSwitchParam h
-        let suffixParams = [fst envParam, fst switchParam]
-        (destParam, liftedBody'') <-
-          if isDestinationPassing
-            then do
-              codType' <- clarifyType h (extendContext appParams $ newContext liftedName) codType
-              liftIO $ toDestinationPassing h codType' liftedBody'
-            else return (Nothing, liftedBody')
-        stmt <- liftIO $ defineWithSourceEntries h liftedName O.Opaque destParam liftedSourceFlags liftedParams liftedParams suffixParams id liftedBody''
-        liftIO $ AuxEnv.insert (auxEnvHandle h) liftedName stmt
-      liftIO $ registerDefaultEnvType h liftedName []
-      clarifyTerm h context lamApp
+                defaultParams'
+                (m :< TM.PiElim noTrace globalFuncConv (m :< TM.VarGlobal globalFuncAttr globalFuncName) [] appArgs [])
+      when selfInDefaults $ do
+        registerLiftedFunction h localFuncMakerName fvs Nothing (return localFunc)
+      let recFuncSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue localFunc)
+      let destCodType = if isDestinationPassing then Just codType else Nothing
+      registerLiftedFunction h globalFuncName appParams destCodType $ do
+        liftIO $ Subst.subst (substHandle h) recFuncSubst e
+      clarifyTerm h context localFunc
     LK.Normal mName isDestinationPassing codType -> do
       let name = DD.getLambdaDD (currentFunction context) mName closureID
       defaultValues <- registerDefaultFunctions h context name fvs impParams expParams defaultParams
@@ -1557,6 +1556,31 @@ clarifyLambda h context attrL@(AttrL.Attr {lamKind}) fvs impParams expParams def
             setCurrentFunction name $ extendContext (catMaybes [AttrL.fromAttr attrL] ++ mxts) context
       e' <- clarifyTerm h lambdaContext e
       returnClosure h context closureID mName O.Transparent isDestinationPassing codType fvs mxts sourceFlags defaultValues e'
+
+registerLiftedFunction ::
+  Handle ->
+  DD.DefiniteDescription ->
+  [BinderF TM.Type] ->
+  Maybe TM.Type ->
+  App TM.Term ->
+  App ()
+registerLiftedFunction h name binders destCodType makeBody = do
+  isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
+  unless isAlreadyRegistered $ do
+    body <- makeBody
+    (params, body') <- clarifyBinderBody h (newContext name) binders body
+    envParam <- liftIO $ makeEnvParam h
+    switchParam <- liftIO $ makeSwitchParam h
+    let suffixParams = [fst envParam, fst switchParam]
+    (destParam, body'') <-
+      case destCodType of
+        Just codType -> do
+          codType' <- clarifyType h (extendContext binders $ newContext name) codType
+          liftIO $ toDestinationPassing h codType' body'
+        Nothing ->
+          return (Nothing, body')
+    stmt <- liftIO $ defineWithSourceEntries h name O.Opaque destParam (getSourceFlags binders) params params suffixParams id body''
+    liftIO $ AuxEnv.insert (auxEnvHandle h) name stmt
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
 argumentConventionOfBinder (_, k, _, t) =

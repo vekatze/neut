@@ -432,6 +432,33 @@ define call-self-defaults() -> unit {
   expect-int("a meta function calls itself from a default expression\n", unquote {self-default-meta()}, 4)
 }
 
+define call-local-self-defaults(k: int) -> unit {
+  define local-count-down(n: int)[d: int := if eq-int(n, 0) {k} else {local-count-down(sub-int(n, 1))}] -> int {
+    add-int(d, 1)
+  };
+  expect-int("a local function calls itself from a default expression without passing `d`\n", local-count-down(3), 14);
+  define local-sum(n: int)[d: int := local-sum(0)[d := k]] -> int {
+    if eq-int(n, 0) {
+      d
+    } else {
+      add-int(n, local-sum(sub-int(n, 1))[d])
+    }
+  };
+  expect-int("a local function calls itself from both its body and a default expression\n", local-sum(3), 16);
+  define through-closure(x: int)[g: () -> int := () => {through-closure(k)[g := () => {mul-int(x, k)}]}] -> int {
+    g()
+  };
+  expect-int("a closure in a default expression captures the local function\n", through-closure(2), 20);
+  inline local-inline()[n: int := local-inline()[n := 5]] -> int {
+    n
+  };
+  expect-int("a local inline function calls itself from a default expression\n", local-inline(), 5);
+  template local-template<a>()[n: int := local-template<a>()[n := 6]] -> int {
+    n
+  };
+  expect-int("a local template calls itself from a default expression\n", local-template<bool>(), 6)
+}
+
 define scale-early(x: int)[factor: int := 2] -> int {
   mul-int(x, factor)
 }
@@ -507,6 +534,7 @@ define main() -> unit {
   call-defaults-evaluated-once();
   call-scale-early();
   call-omitted-defaults();
+  call-local-self-defaults(10);
   call-self-defaults();
 }
 

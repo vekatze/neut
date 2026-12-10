@@ -1580,15 +1580,14 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let (x, _) = RT.name geist
   (impParams', h') <- discernParams TypeBinder h impParams (Just bodyEndLoc)
   (expParams', h'') <- discernParams TermBinder h' expParams (Just bodyEndLoc)
-  (defaultParams', h''') <- discernDefaultParams TermBinder h'' defaultParams bodyEndLoc
-  codType' <- discernType h''' $ snd $ RT.cod geist
   self <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   name <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   let keys = RT.getGeistKeys geist
-  hSelf <- markHeadOnly kind self <$> extendVarWithKeys h''' mx self keys
+  hSelf <- markHeadOnly kind self <$> extendVarWithKeys h'' mx self keys
   liftIO $ Unused.deleteVariable (H.unusedHandle h) self
   liftIO $ SymLoc.insert (H.symLocHandle h) self (hintLocation mx) bodyEndLoc
-  let hBody = H.withSymbolOwner hSelf self name
+  (defaultParams', hBody) <- discernDefaultParams TermBinder (H.withSymbolOwner hSelf self name) defaultParams bodyEndLoc
+  codType' <- discernType hBody $ snd $ RT.cod geist
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
   let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), identity = lamID}
