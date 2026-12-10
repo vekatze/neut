@@ -114,7 +114,7 @@ data Handle = Handle
     macroCallStack :: IORef [(DD.DefiniteDescription, DefKind, Hint)],
     gensymHandle :: GensymHandle.Handle,
     currentStage :: Int,
-    isBuildingCode :: Bool,
+    isInsideBoundaryUnquote :: Bool,
     activeTropeEntries :: IntMap.IntMap [Stmt.TropeEntry],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),

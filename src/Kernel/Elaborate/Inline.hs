@@ -80,7 +80,7 @@ new env rootHint traceEnabled = do
   macroCallStack <- liftIO $ newIORef []
   localTemplateMap <- liftIO $ newIORef Map.empty
   let currentStage = 0
-  let isBuildingCode = False
+  let isInsideBoundaryUnquote = False
   let activeTropeEntries = IntMap.empty
   let pendingTerms = IntMap.empty
   let pendingTypes = IntMap.empty
@@ -465,7 +465,7 @@ inlineNormal h term = do
       case e' of
         (_ :< TM.PiIntro (AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body)
           | Just self <- getTemplateSelf lamKind ->
-              if isBuildingCode h
+              if isInsideBoundaryUnquote h
                 then registerResidual h residual
                 else do
                   template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
@@ -485,7 +485,7 @@ inlineNormal h term = do
                   expand hExpansion body
         (mUse :< TM.VarGlobal _ dd)
           | Just template <- lookupTemplate dd ->
-              if isBuildingCode h
+              if isInsideBoundaryUnquote h
                 then registerResidual h residual
                 else instantiate mUse template
           | Just defInfo <- Map.lookup dd dmap -> do
@@ -550,12 +550,14 @@ inlineNormal h term = do
       return $ asValue $ m :< TM.CodeIntro codeVariant e'
     m :< TM.CodeElim traceID e -> do
       let innerStage = currentStage h + 1
-      let hInner = h {currentStage = innerStage, isBuildingCode = isBuildingCode h || innerStage >= 1}
+      let crossesBoundary = not (isInsideBoundaryUnquote h) && isCompileStage innerStage
+      let isInside = isInsideBoundaryUnquote h || crossesBoundary
+      let hInner = h {currentStage = innerStage, isInsideBoundaryUnquote = isInside}
       e' <- inline' hInner e
       case e' of
         _ :< TM.CodeIntro _ e'' -> do
           liftIO $ incrementStep h
-          if isBuildingCode hInner && not (isBuildingCode h)
+          if crossesBoundary
             then inlineNormal (withoutPending h) e''
             else return $ asNormal e''
         _ ->
@@ -581,7 +583,7 @@ inlineNormal h term = do
           e2' <- inline' hBody e2
           return $ asNormal $ m :< TM.Let mxt' (normalTerm e1') e2'
     m :< TM.Invoke tropeNames body
-      | isBuildingCode h -> do
+      | isInsideBoundaryUnquote h -> do
           body' <- inline' h body
           registerResidual h $ m :< TM.Invoke tropeNames body'
       | otherwise -> do
@@ -1412,6 +1414,10 @@ getTemplateSelf lamKind =
       Just self
     _ ->
       Nothing
+
+isCompileStage :: Int -> Bool
+isCompileStage stage =
+  stage >= 1
 
 canInlineDefKind :: DefKind -> Bool
 canInlineDefKind dk =
