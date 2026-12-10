@@ -451,7 +451,7 @@ inlineNormal h term = do
               else do
                 let (subType, params) = makeParameters impParams expParams defaultParams impArgs' expArgsNormal defaultArgs'
                 let defaultFrameCtx = (\dd -> (dd, m, callTraceID)) <$> mDefaultCallee
-                if CC.isNoetic conv' || not canReduce
+                if CC.isNoetic conv' || isInsideBoundaryQuote h || not canReduce
                   then
                     if not (any isTakenFromDefinition params)
                       then registerResidual h residual
@@ -576,7 +576,7 @@ inlineNormal h term = do
           registerResidual h $ m :< TM.TauElim traceID (mx, k, x') e1' e2'
     m :< TM.Let mxt@(_, _, x, _) e1 e2 -> do
       e1' <- inlineNormal h e1
-      if isNormalValue e1'
+      if isNormalValue e1' && not (isInsideBoundaryQuote h)
         then expand (withNormalized [(x, e1')] h) e2
         else do
           (mxt', hBody) <- inlineTypeBinder h mxt >>= enterBinder h
@@ -675,7 +675,7 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
         decisionTree' <- inlineDecisionTree hOs decisionTree
         let os' = map getBinderIdent cursorBinders
         registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es') ts') decisionTree'
-  if isNoetic
+  if isNoetic || isInsideBoundaryQuote h
     then residualTree
     else do
       case decisionTree of
@@ -1414,6 +1414,10 @@ getTemplateSelf lamKind =
       Just self
     _ ->
       Nothing
+
+isInsideBoundaryQuote :: Handle -> Bool
+isInsideBoundaryQuote h =
+  isInsideBoundaryUnquote h && not (isCompileStage (currentStage h))
 
 isCompileStage :: Int -> Bool
 isCompileStage stage =

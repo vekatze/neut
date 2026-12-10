@@ -266,6 +266,28 @@ define invoke-at-placement() -> unit {
   expect("[placement] code from caller", place-code-from-caller::(describe(True)), secondary-describe-bool-string)
 }
 
+define invoke-after-function() -> unit {
+  let written = {
+    let f = (x: bool) => {describe(x)};
+    {
+      invoke secondary;
+      f(True)
+    }
+  };
+  let spliced =
+    unquote {
+      quote {
+        let f = (x: bool) => {describe(x)};
+        {
+          invoke secondary;
+          f(True)
+        }
+      }
+    };
+  expect("[placement] a function written before invoke", written, default-describe-string);
+  expect("[placement] a function written before invoke in spliced code", spliced, default-describe-string)
+}
+
 template constructor-name<_: (a: type) -> type>() -> &string {
   default-announce-string
 }
@@ -289,6 +311,7 @@ define main() -> unit {
   define-meta-invoke-plain();
   define-meta-invoke-under-secondary();
   invoke-at-placement();
+  invoke-after-function();
   no-invoke-leak-across-inline();
   expect("[]: announce bool", announce(True), default-announce-string);
   expect("[]: describe bool", describe(True), default-describe-string);
