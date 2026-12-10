@@ -85,12 +85,13 @@ inferStmt h stmt =
     WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind m x impParams expParams defaultParams codType e -> do
       (impParams', h') <- inferImpBinder h impParams
       expParams' <- inferBinder' h' expParams
-      defaultParams' <- inferBinderWithDefaults h' defaultParams
-      let defaultParamBinders = map fst defaultParams'
+      defaultParamsTyped <- inferDefaultBinders h' defaultParams
+      let defaultParamBinders = map fst defaultParamsTyped
       codType' <- inferType h' codType
       when isDestinationPassing $ do
         require h VK.Sized DestinationPassingResult m codType'
       liftIO $ insertType h' x $ m :< WT.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) impParams' expParams' defaultParamBinders codType'
+      defaultParams' <- checkDefaultValues h' defaultParamsTyped
       stmtKind' <- inferStmtKindTerm h' stmtKind
       e' <- check (h' {currentDefinition = Just x}) e codType'
       case getMainUnitType stmtKind of
@@ -104,10 +105,11 @@ inferStmt h stmt =
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
       (impParams', h') <- inferImpBinder h impParams
       expParams' <- inferBinder' h' expParams
-      defaultParams' <- inferBinderWithDefaults h' defaultParams
-      let defaultParamBinders = map fst defaultParams'
+      defaultParamsTyped <- inferDefaultBinders h' defaultParams
+      let defaultParamBinders = map fst defaultParamsTyped
       codType' <- inferType h' codType
       liftIO $ insertType h' x $ m :< WT.Pi (PK.Normal isConstLike) impParams' expParams' defaultParamBinders codType'
+      defaultParams' <- checkDefaultValues h' defaultParamsTyped
       body' <- inferType h' body
       stmtKind' <- inferStmtKindType h' stmtKind
       return $ WeakStmtDefineType isConstLike stmtKind' m x impParams' expParams' defaultParams' codType' body'
@@ -694,8 +696,8 @@ inferPiIntro ::
 inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaultParams e = do
   (impParams', h') <- inferImpBinder h impParams
   expParams' <- inferBinder' h' expParams
-  defaultParams' <- inferBinderWithDefaults h' defaultParams
-  let defaultParamBinders = map fst defaultParams'
+  defaultParamsTyped <- inferDefaultBinders h' defaultParams
+  let defaultParamBinders = map fst defaultParamsTyped
   lamKind' <- traverse (inferType h') lamKind
   let codType = LK.getCodType lamKind'
   let piKind = PK.makeFunctionKind False $ LK.getIsDestinationPassing lamKind'
@@ -707,6 +709,7 @@ inferPiIntro h m expected attr@(AttrL.Attr {lamKind}) impParams expParams defaul
     LK.Normal {} ->
       requireSizedForDestinationPassingResult h piKind m codType
   liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
+  defaultParams' <- checkDefaultValues h' defaultParamsTyped
   e' <- check h' e codType
   return (m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e', piType)
 
@@ -878,13 +881,17 @@ inferKind :: Handle -> WT.WeakType -> App WT.WeakType
 inferKind h =
   inferType (h {varEnv = []})
 
-inferBinderWithDefaults :: Handle -> [(BinderF WT.WeakType, WT.WeakTerm)] -> App [(BinderF WT.WeakType, WT.WeakTerm)]
-inferBinderWithDefaults h =
-  mapM $ \((mx, k, x, t), defaultValue) -> do
-    t' <- inferType h t
-    defaultValue' <- check h defaultValue t'
-    liftIO $ WeakType.insert (weakTypeHandle h) mx x t'
-    return ((mx, k, x, t'), defaultValue')
+inferDefaultBinders :: Handle -> [(BinderF WT.WeakType, WT.WeakTerm)] -> App [(BinderF WT.WeakType, WT.WeakTerm)]
+inferDefaultBinders h =
+  mapM $ \(binder, defaultValue) -> do
+    binder' <- inferBinder1 h binder
+    return (binder', defaultValue)
+
+checkDefaultValues :: Handle -> [(BinderF WT.WeakType, WT.WeakTerm)] -> App [(BinderF WT.WeakType, WT.WeakTerm)]
+checkDefaultValues h =
+  mapM $ \(binder@(_, _, _, t), defaultValue) -> do
+    defaultValue' <- check h defaultValue t
+    return (binder, defaultValue')
 
 inferBinder' :: Handle -> [BinderF WT.WeakType] -> App [BinderF WT.WeakType]
 inferBinder' h =

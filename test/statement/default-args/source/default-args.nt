@@ -394,6 +394,14 @@ define call-scale-early() -> unit {
   print-int-line(scale-early(3)[factor := 4]);
 }
 
+define-meta self-default-meta()[n: 'int := self-default-meta()[n := quote {4}]] -> 'int {
+  n
+}
+
+define call-self-defaults() -> unit {
+  expect-int("a meta function calls itself from a default expression\n", unquote {self-default-meta()}, 4)
+}
+
 define scale-early(x: int)[factor: int := 2] -> int {
   mul-int(x, factor)
 }
@@ -469,6 +477,7 @@ define main() -> unit {
   call-defaults-evaluated-once();
   call-scale-early();
   call-omitted-defaults();
+  call-self-defaults();
 }
 
 define zen() -> unit {
