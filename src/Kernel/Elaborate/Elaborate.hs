@@ -64,7 +64,6 @@ import Kernel.Elaborate.Internal.TypeUtil (inlineType)
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Internal.Unify qualified as Unify
 import Kernel.Elaborate.PublicSignature qualified as PublicSignature
-import Kernel.Elaborate.Trace qualified as ElaborateTrace
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Annotation qualified as AN
 import Language.Common.Attr.Lam qualified as AttrL
@@ -282,10 +281,25 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
 
 elaborateStmt :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt h stmt = do
-  (stmtList, remarks) <- elaborateStmt' h stmt
-  mapM_ (ensureEmbeddableStmt h) stmtList
+  let h' = h {statementLabel = getStatementLabel stmt}
+  (stmtList, remarks) <- elaborateStmt' h' stmt
+  mapM_ (ensureEmbeddableStmt h') stmtList
   liftIO $ writeIORef (instanceTable h) mempty
   return (stmtList, remarks)
+
+getStatementLabel :: WeakStmt -> T.Text
+getStatementLabel stmt =
+  case stmt of
+    WeakStmtDefineTerm _ _ stmtKind _ x _ _ _ _ _ ->
+      SK.toText stmtKind <> " " <> DD.bodyPathText x
+    WeakStmtDefineType _ SK.Alias _ x _ _ _ _ _ ->
+      "alias " <> DD.bodyPathText x
+    WeakStmtDefineType _ SK.Data {} _ x _ _ _ _ _ ->
+      "data " <> DD.bodyPathText x
+    WeakStmtDefineResource _ _ dd _ _ _ _ _ ->
+      "resource " <> DD.bodyPathText dd
+    _ ->
+      ""
 
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt' h stmt = do
@@ -342,8 +356,7 @@ elaborateStmt' h stmt = do
         liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
       when isConstLike $ do
         let mBody :< _ = e'
-        forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
-          reportConstantEvaluationFailure h x mBody blocker
+        forM_ (TraceSites.findBlocker eFinal) $ raiseBlockedValue h mBody
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
         StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
@@ -485,13 +498,11 @@ makeFunctionTerm m impParams expParams defaultParams codType body = do
 ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
-    StmtDefineTerm _ _ stmtKind _ x _ _ defaultParams _ e ->
-      unless (SK.isDeferredStmtKind stmtKind) $ do
-        let headLabel = SK.toText stmtKind <> " " <> DD.bodyPathText x
-        mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
-    StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
-      let headLabel = "resource " <> DD.bodyPathText x
-      mapM_ (ensureEmbeddable h headLabel) [discarder, copier, resourceSize]
+    StmtDefineTerm _ _ stmtKind _ _ _ _ defaultParams _ e ->
+      unless (SK.isDeferredStmtKind stmtKind) $
+        mapM_ (ensureEmbeddable h) (e : map snd defaultParams)
+    StmtDefineResource _ _ _ _ _ discarder copier resourceSize ->
+      mapM_ (ensureEmbeddable h) [discarder, copier, resourceSize]
     StmtDefineType {} ->
       return ()
     StmtTrope {} ->
@@ -509,19 +520,9 @@ ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
     StmtDefineTerm _ _ _ _ x _ _ defaultParams _ e ->
-      mapM_ (ensureEmbeddable h ("instance " <> DD.bodyPathText x)) (e : map snd defaultParams)
+      mapM_ (ensureEmbeddable (h {statementLabel = "instance " <> DD.bodyPathText x})) (e : map snd defaultParams)
     _ ->
       return ()
-
-reportConstantEvaluationFailure :: Handle -> DD.DefiniteDescription -> Hint -> TraceSites.Blocker -> App a
-reportConstantEvaluationFailure h constantName bodyHint blocker = do
-  let headLabel = "constant " <> DD.bodyPathText constantName
-  traceBlock <- liftIO $ ElaborateTrace.renderFailureTrace h headLabel bodyHint blocker
-  raiseError bodyHint $
-    "Expected a compile-time value, but got "
-      <> TraceSites.describeBlocker blocker
-      <> ":\n\n"
-      <> traceBlock
 
 logPosition :: SavedHint -> (FilePath, Loc)
 logPosition (SavedHint m) =

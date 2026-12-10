@@ -10,7 +10,6 @@ import Data.Set qualified as S
 import Data.Text qualified as T
 import Kernel.Elaborate.Handle qualified as ElaborateHandle
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
-import Kernel.Elaborate.Trace qualified as ElaborateTrace
 import Language.Common.Binder
 import Language.Common.DataInfo qualified as DI
 import Language.Common.DefiniteDescription qualified as DD
@@ -27,26 +26,26 @@ import Language.Term.Weaken (weakenType)
 import Language.WeakTerm.ToText (toTextType)
 import Logger.Hint
 
-ensureEmbeddable :: ElaborateHandle.Handle -> T.Text -> TM.Term -> App ()
-ensureEmbeddable h headLabel term@(m :< node) =
+ensureEmbeddable :: ElaborateHandle.Handle -> TM.Term -> App ()
+ensureEmbeddable h term@(m :< node) =
   case node of
     TM.EmbedIntro body -> do
       forM_ (S.toList $ TM.freeVars term) $ \x ->
         raiseError m $ "`embed` cannot capture the variable `" <> Ident.toText x <> "`"
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     _ ->
-      mapM_ (ensureEmbeddable h headLabel) $ termChildren node
+      mapM_ (ensureEmbeddable h) $ termChildren node
 
-ensureStaticTerm :: ElaborateHandle.Handle -> T.Text -> Hint -> TM.Term -> App ()
-ensureStaticTerm h headLabel m term@(_ :< node) =
+ensureStaticTerm :: ElaborateHandle.Handle -> Hint -> TM.Term -> App ()
+ensureStaticTerm h m term@(_ :< node) =
   case node of
     TM.DataIntro _ _ dataArgs consImpArgs _ -> do
       mapM_ (ensureEvaluatedType h m) (dataArgs ++ consImpArgs)
-      mapM_ (ensureStaticTerm h headLabel m) $ termChildren node
+      mapM_ (ensureStaticTerm h m) $ termChildren node
     TM.BoxIntroLift _ body ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.EmbedIntro body ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.Prim primValue ->
       case primValue of
         PV.Op {} ->
@@ -54,30 +53,25 @@ ensureStaticTerm h headLabel m term@(_ :< node) =
         _ ->
           return ()
     TM.PiIntro {} ->
-      mapM_ (ensureEmbeddable h headLabel) $ termChildren node
+      mapM_ (ensureEmbeddable h) $ termChildren node
     TM.VarGlobal {} ->
       return ()
     TM.TauIntro ty ->
       ensureEvaluatedType h m ty
     TM.CodeIntro _ body ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.CodeElim _ body ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.Invoke _ body ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.Magic _ (M.LowMagic (LM.OpaqueValue body)) ->
-      ensureStaticTerm h headLabel m body
+      ensureStaticTerm h m body
     TM.Var {} ->
       raiseNonStatic m "a variable"
     _ ->
       case TraceSites.findBlocker term of
-        Just blocker -> do
-          traceBlock <- liftIO $ ElaborateTrace.renderFailureTrace h headLabel m blocker
-          raiseError m $
-            "Expected a compile-time value, but got "
-              <> TraceSites.describeBlocker blocker
-              <> ":\n\n"
-              <> traceBlock
+        Just blocker ->
+          ElaborateHandle.raiseBlockedValue h m blocker
         Nothing ->
           raiseNonStatic m "a term that is not a value"
 

@@ -1,11 +1,7 @@
 module Kernel.Elaborate.Trace.Render
   ( FrameInfo (..),
-    Title (..),
-    RenderStep (..),
-    buildSteps,
-    collectFrameInfos,
+    resolveTrace,
     renderSourceTrace,
-    savedToHint,
   )
 where
 
@@ -20,6 +16,7 @@ import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Trace qualified as TermTrace
+import Language.Term.TraceID (TraceID)
 import Logger.Hint
 import Path (Abs, File, Path, parseAbsFile, toFilePath)
 import System.FilePath (addTrailingPathSeparator)
@@ -50,6 +47,12 @@ buildSteps headLabel frameInfos blockerHint blockerLabel =
       let titles = HeadTitle headLabel : map frameInfoTitle frameInfos
       let annotations = replicate (length frameInfos) Nothing ++ [Just blockerLabel]
       zipWith3 RenderStep hints titles annotations
+
+resolveTrace :: TermTrace.Handle -> TraceID -> IO ([FrameInfo], Maybe Hint)
+resolveTrace h traceID = do
+  path <- TermTrace.resolve h traceID
+  frameInfos <- collectFrameInfos h $ TermTrace.frames path
+  return (frameInfos, savedToHint <$> TermTrace.sourceSite path)
 
 collectFrameInfos :: TermTrace.Handle -> [TermTrace.Frame] -> IO [FrameInfo]
 collectFrameInfos h frames = do
@@ -109,8 +112,17 @@ uniqueFrames frames = do
     frame : rest ->
       frame : uniqueFrames (filter (/= frame) rest)
 
-renderSourceTrace :: T.Text -> ModulePath.ModulePathMap -> [Module.Module] -> [RenderStep] -> IO T.Text
-renderSourceTrace moduleDir modulePathMap modules steps = do
+renderSourceTrace ::
+  T.Text ->
+  ModulePath.ModulePathMap ->
+  [Module.Module] ->
+  T.Text ->
+  [FrameInfo] ->
+  Hint ->
+  T.Text ->
+  IO T.Text
+renderSourceTrace moduleDir modulePathMap modules headLabel frameInfos leafHint annotation = do
+  let steps = buildSteps headLabel frameInfos leafHint annotation
   let paths = nub $ map (hintFilePath . renderStepHint) steps
   fileMap <- OrdMap.fromList <$> mapM (\path -> (,) path <$> readFileLines path) paths
   let lineWidth = maximum $ 1 : map (length . show . fst . hintLocation . renderStepHint) steps
