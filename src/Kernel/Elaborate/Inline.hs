@@ -1376,7 +1376,7 @@ instantiateTemplate h m mUse callTraceID conv impArgs expArgs defaultArgs templa
   let capturedTypeArgs = map (\x -> m :< TM.TyVar x) templateCapturedTypeVars
   (instanceKey, callerTypeVars) <- makeInstanceKey h m (impArgs ++ capturedTypeArgs)
   (instanceTemplate, instanceSubType) <- getInstanceTemplate h mUse subType impArgs template
-  instanceName <- findOrCreateInstance h m (CC.isDestinationPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
+  instanceName <- findOrCreateTemplateInstance h m (CC.isDestinationPassing conv) instanceTemplate instanceKey callerTypeVars instanceSubType
   let typeArgs = map (\x -> m :< TM.TyVar x) callerTypeVars
   let capturedTerms = map (\(_, _, x, _) -> m :< TM.Var x) templateCapturedVars
   let argCount = length expArgs + length defaultArgs
@@ -1437,7 +1437,7 @@ getInstanceTemplate h mUse subType impArgs template = do
     Nothing ->
       return (template, subType)
 
-findOrCreateInstance ::
+findOrCreateTemplateInstance ::
   Handle ->
   Hint ->
   IsDestinationPassing ->
@@ -1446,45 +1446,58 @@ findOrCreateInstance ::
   [Ident] ->
   Subst.TypeSubst ->
   App DD.DefiniteDescription
-findOrCreateInstance h m isDestinationPassing template instanceKey callerTypeVars subType = do
+findOrCreateTemplateInstance h m isDestinationPassing template instanceKey callerTypeVars subType = do
   let TemplateDef {..} = template
-  mInstanceName <- lookupInstance h templateName instanceKey
+  findOrCreateInstance h templateName instanceKey $ \instanceName -> do
+    let templateDefinition =
+          TD.Definition
+            { TD.impParams = [],
+              TD.expParams = templateExpParams,
+              TD.defaultParams = templateDefaultParams,
+              TD.codType = templateCodType,
+              TD.body = templateBody
+            }
+    inlined <- inlineInstanceDefinition h m templateName Template (Subst.typeOnly subType) templateCapturedVars templateDefinition
+    TD.Definition {..} <- generalizeOverTypeVars h m callerTypeVars inlined
+    return $ Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams expParams defaultParams codType body
+
+findOrCreateInstance :: Handle -> DD.DefiniteDescription -> InstanceKey -> (DD.DefiniteDescription -> App Stmt.Stmt) -> App DD.DefiniteDescription
+findOrCreateInstance h dd instanceKey makeStmt = do
+  mInstanceName <- lookupInstance h dd instanceKey
   case mInstanceName of
     Just instanceName ->
       return instanceName
     Nothing -> do
-      instanceName <- createInstanceName h templateName
-      beginInstance h templateName instanceKey instanceName
-      TD.Definition {TD.expParams, TD.defaultParams, TD.codType, TD.body} <-
-        liftIO $
-          Subst.substAndRefreshDefinition
-            (substHandle h)
-            (Subst.typeOnly subType)
-            TD.Definition
-              { TD.impParams = [],
-                TD.expParams = templateExpParams,
-                TD.defaultParams = templateDefaultParams,
-                TD.codType = templateCodType,
-                TD.body = templateBody
-              }
-      let hBody = withBinders (expParams ++ map fst defaultParams) $ enterInstanceBody h
-      instanceExpParams <- mapM (inlineTypeBinder hBody) $ templateCapturedVars ++ expParams
-      instanceDefaultParams <- mapM (bimapM (inlineTypeBinder hBody) (inline' hBody)) defaultParams
-      codType' <- inlineType' hBody codType
-      body' <- withMacroHint h templateName Template m $ inline' hBody body
-      generalized <-
-        generalizeOverTypeVars h m callerTypeVars $
-          TD.Definition
-            { TD.impParams = [],
-              TD.expParams = instanceExpParams,
-              TD.defaultParams = instanceDefaultParams,
-              TD.codType = codType',
-              TD.body = body'
-            }
-      let TD.Definition {TD.impParams = impParams', TD.expParams = expParams', TD.defaultParams = defaultParams', TD.codType = codType'', TD.body = body''} = generalized
-      completeInstance h $
-        Stmt.StmtDefineTerm False isDestinationPassing SK.Define (SavedHint m) instanceName impParams' expParams' defaultParams' codType'' body''
+      instanceName <- createInstanceName h dd
+      beginInstance h dd instanceKey instanceName
+      makeStmt instanceName >>= completeInstance h
       return instanceName
+
+inlineInstanceDefinition ::
+  Handle ->
+  Hint ->
+  DD.DefiniteDescription ->
+  DefKind ->
+  Subst.Subst ->
+  [BinderF TM.Type] ->
+  TD.Definition ->
+  App TD.Definition
+inlineInstanceDefinition h m dd defKind sub capturedVars definition = do
+  TD.Definition {..} <- liftIO $ Subst.substAndRefreshDefinition (substHandle h) sub definition
+  let hBody = withBinders (impParams ++ expParams ++ map fst defaultParams) $ enterInstanceBody h
+  impParams' <- mapM (inlineTypeBinder hBody) impParams
+  expParams' <- mapM (inlineTypeBinder hBody) $ capturedVars ++ expParams
+  defaultParams' <- mapM (bimapM (inlineTypeBinder hBody) (inline' hBody)) defaultParams
+  codType' <- inlineType' hBody codType
+  body' <- withMacroHint h dd defKind m $ inline' hBody body
+  return
+    TD.Definition
+      { TD.impParams = impParams',
+        TD.expParams = expParams',
+        TD.defaultParams = defaultParams',
+        TD.codType = codType',
+        TD.body = body'
+      }
 
 getCapturedVars :: Handle -> Hint -> TM.Term -> App ([BinderF TM.Type], [Ident])
 getCapturedVars h m templateTerm = do
