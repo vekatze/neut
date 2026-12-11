@@ -189,10 +189,15 @@ divisionOf ::
   Integer ->
   Maybe Integer
 divisionOf interpret size f val1 val2 = do
+  let dividend = interpret val1
   let divisor = interpret val2
   if divisor == 0
     then Nothing
-    else Just $ Wrap.unsignedOf size (f (interpret val1) divisor)
+    else do
+      let quotient = dividend `quot` divisor
+      if interpret quotient /= quotient
+        then Nothing
+        else Just $ Wrap.unsignedOf size (f dividend divisor)
 
 shiftOf ::
   (Integer -> Integer) ->
