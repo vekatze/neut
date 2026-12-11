@@ -484,6 +484,22 @@ reportCompileTimeMagicUse h spliceHint use = do
       <> ":\n\n"
       <> traceBlock
 
+raiseBlockedCode :: Handle -> Hint -> TM.Term -> App a
+raiseBlockedCode h m e =
+  case TraceSites.findBlocker e of
+    Just blocker -> do
+      let blockerTraceID = TraceSites.blockerTraceID blocker
+      frames <- liftIO $ getSpliceSiteFrames h m blockerTraceID
+      site <- liftIO $ getSourceHint h (TraceSites.blockerHint blocker) blockerTraceID
+      traceBlock <- liftIO $ renderTrace h frames site (TraceSites.describeTraceBlocker blocker)
+      raiseError m $
+        "Expected code at compile time, but got "
+          <> TraceSites.describeBlocker blocker
+          <> ":\n\n"
+          <> traceBlock
+    Nothing ->
+      raiseError m "Expected code at compile time, but got a term that is not a value"
+
 getSourceHint :: Handle -> Hint -> TraceID -> IO Hint
 getSourceHint h m traceID =
   if not (null (hintFilePath m))
@@ -675,8 +691,11 @@ inlineNormal h term = do
           if crossesBoundary
             then inlineNormal (withoutPending h) e''
             else return $ asNormal e''
-        _ ->
-          registerResidual h $ m :< TM.CodeElim traceID e'
+        _
+          | crossesBoundary ->
+              raiseBlockedCode h m e'
+          | otherwise ->
+              registerResidual h $ m :< TM.CodeElim traceID e'
     m :< TM.TauIntro ty -> do
       ty' <- inlineType' h ty
       return $ asValue $ m :< TM.TauIntro ty'
