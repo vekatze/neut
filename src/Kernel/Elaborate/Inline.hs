@@ -54,6 +54,8 @@ import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.Opacity qualified as O
 import Language.Common.PiKind qualified as PK
+import Language.Common.PrimNumSize (IntSize (..))
+import Language.Common.PrimNumSize.Wrap qualified as Wrap
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
 import Language.Term.Children (globalNames)
@@ -694,8 +696,8 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
                         zip3 (map fst newBaseCursorList) (map (asComponent e) consArgs) newCursorTypes
                   continueDataElim (withNormalized [(cursor, e)] hTyped) m traceID isNoetic (oets'' ++ newCursorList) cont
             Just (e, oets'')
-              | Just literal <- asLiteralTerm (normalTerm e) -> do
-                  case findLiteralClause literal caseList of
+              | Just (size, literal) <- asLiteralTerm (normalTerm e) -> do
+                  case findLiteralClause size literal caseList of
                     Just cont -> do
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' cont
                     Nothing
@@ -964,20 +966,21 @@ findClause consDisc fallbackTree clauseList =
           findClause consDisc fallbackTree rest
 
 findLiteralClause ::
+  IntSize ->
   L.Literal ->
   [DT.Case TM.Type TM.Term] ->
   Maybe (DT.DecisionTree TM.Type TM.Term)
-findLiteralClause literal clauseList =
+findLiteralClause size literal clauseList =
   case clauseList of
     [] ->
       Nothing
     clause : rest ->
       case clause of
         DT.LiteralCase _ literal' cont
-          | literal == literal' ->
+          | Wrap.unsignedOf size (L.asInt literal) == Wrap.unsignedOf size (L.asInt literal') ->
               Just cont
         _ ->
-          findLiteralClause literal rest
+          findLiteralClause size literal rest
 
 findConsCaseByDisc ::
   D.Discriminant ->
@@ -995,13 +998,13 @@ findConsCaseByDisc disc clauseList =
         _ ->
           findConsCaseByDisc disc rest
 
-asLiteralTerm :: TM.Term -> Maybe L.Literal
+asLiteralTerm :: TM.Term -> Maybe (IntSize, L.Literal)
 asLiteralTerm term =
   case term of
-    _ :< TM.Prim (PV.Int _ _ value) ->
-      Just (L.Int value)
+    _ :< TM.Prim (PV.Int _ size value) ->
+      Just (size, L.Int value)
     _ :< TM.Prim (PV.Rune rune) ->
-      Just (L.Rune rune)
+      Just (IntSize32, L.Rune rune)
     _ ->
       Nothing
 

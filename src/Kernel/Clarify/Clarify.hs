@@ -1317,11 +1317,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
   case decisionCase of
     DT.LiteralCase _ l cont -> do
       (body', contChain) <- clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap cont
-      case l of
-        L.Int i ->
-          return (EC.Int i, body', contChain)
-        L.Rune r ->
-          return (EC.Int (RU.asInt r), body', contChain)
+      return (EC.Int (L.asInt l), body', contChain)
     DT.ConsCase (DT.ConsCaseRecord {..}) -> do
       let (_, dataTypes) = unzip dataArgs
       dataArgVars <- liftIO $ mapM (const $ Gensym.newIdentFromText (gensymHandle h) "dataArg") dataTypes

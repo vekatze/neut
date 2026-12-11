@@ -470,6 +470,31 @@ define test-keyword-term-in-condition() -> unit {
   assert("else", eq-int(keyword-term-in-condition(False, 5), 223));
 }
 
+constant rune-matched-by-another-spelling: int {
+  let r: rune = `あ`;
+  match r {
+  | `\u{3042}` =>
+    1
+  | _ =>
+    2
+  }
+}
+
+constant rune-matched-by-cast-integer: int {
+  let r: rune = magic cast(int32, rune, 97);
+  match r {
+  | `a` =>
+    1
+  | _ =>
+    2
+  }
+}
+
+define test-literal-match-at-compile-time() -> unit {
+  assert("different spellings of the same rune match at compile time", eq-int(rune-matched-by-another-spelling, 1));
+  assert("an integer cast to a rune matches the rune at compile time", eq-int(rune-matched-by-cast-integer, 1));
+}
+
 define test-literal-match-width() -> unit {
   let min8: int8 = -128;
   let max8: int8 = 127;
@@ -571,6 +596,7 @@ define test-match() -> unit {
   let _ = literal-match-in-cons(xs);
   let _ on !xs = literal-match-in-cons-N(xs);
   test-literal-match-width();
+  test-literal-match-at-compile-time();
   test-keyword-term-in-condition();
   let _ = with-bind-through-if(True);
   let _ = with-bind-through-local-define();
