@@ -62,7 +62,22 @@ define same-int8(label: &string, folded: int8, computed: int8) -> unit {
   assert(label, eq-int8(folded, computed))
 }
 
+constant folded-rem-float-zero-divisor: float {
+  rem-float(1.0, 0.0)
+}
+
+constant folded-rem-float-infinite-dividend: float {
+  rem-float(div-float(1.0, 0.0), 1.0)
+}
+
+constant folded-rem-float-infinite-divisor: float {
+  rem-float(-1.5, div-float(1.0, 0.0))
+}
+
 define test-float-rem() -> unit {
+  same-float("rem-float-zero-divisor", folded-rem-float-zero-divisor, nan);
+  same-float("rem-float-infinite-dividend", folded-rem-float-infinite-dividend, nan);
+  same-float("rem-float-infinite-divisor", folded-rem-float-infinite-divisor, rem-float(opaque-float(-1.5), div-float(opaque-float(1.0), opaque-float(0.0))));
   same-float("rem-float-huge", rem-float(1.0e17, 3.0), rem-float(opaque-float(1.0e17), opaque-float(3.0)));
   same-float("rem-float-huge-neg", rem-float(-1.0e17, 3.0), rem-float(opaque-float(-1.0e17), opaque-float(3.0)));
   same-float("rem-float-small", rem-float(7.5, 2.0), rem-float(opaque-float(7.5), opaque-float(2.0)));
@@ -74,6 +89,39 @@ define test-float-rem() -> unit {
   same-float("rem-float-exact", rem-float(9007199254740993.0, 2.0), rem-float(opaque-float(9007199254740993.0), opaque-float(2.0)));
   same-float32("rem-float32", rem-float32(1.0e10, 3.0), rem-float32(opaque-float32(1.0e10), opaque-float32(3.0)));
   same-float16("rem-float16", rem-float16(1024.0, 3.0), rem-float16(opaque-float16(1024.0), opaque-float16(3.0)));
+}
+
+constant folded-nan-inf-minus-inf: float {
+  add-float(inf, -inf)
+}
+
+constant folded-nan-first-operand: float {
+  add-float(-nan, nan)
+}
+
+constant folded-nan-first-operand-swapped: float {
+  add-float(nan, -nan)
+}
+
+constant folded-nan-operand-over-invalid: float {
+  rem-float(-nan, 0.0)
+}
+
+constant folded-nan32-inf-minus-inf: float32 {
+  sub-float32(inf, inf)
+}
+
+constant folded-nan16-zero-times-inf: float16 {
+  mul-float16(0.0, inf)
+}
+
+define test-float-nan() -> unit {
+  same-float("nan-inf-minus-inf", folded-nan-inf-minus-inf, nan);
+  same-float("nan-first-operand", folded-nan-first-operand, -nan);
+  same-float("nan-first-operand-swapped", folded-nan-first-operand-swapped, nan);
+  same-float("nan-operand-over-invalid", folded-nan-operand-over-invalid, -nan);
+  same-float32("nan32-inf-minus-inf", folded-nan32-inf-minus-inf, nan);
+  same-float16("nan16-zero-times-inf", folded-nan16-zero-times-inf, nan);
 }
 
 define test-float-arith() -> unit {
@@ -202,6 +250,7 @@ define test-conv() -> unit {
 
 define main() -> unit {
   test-float-rem();
+  test-float-nan();
   test-float-arith();
   test-int-arith();
   test-cmp();
