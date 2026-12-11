@@ -704,6 +704,8 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
                       | L.Int value <- literal,
                         Just ([], cont) <- findConsCaseByDisc (D.MakeDiscriminant value) caseList -> do
                           continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' cont
+                      | all DT.isLiteralCase caseList ->
+                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' fallbackTree
                       | otherwise ->
                           residualTree
             _ ->

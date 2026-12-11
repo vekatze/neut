@@ -490,9 +490,20 @@ constant rune-matched-by-cast-integer: int {
   }
 }
 
+constant literal-matched-by-fallback: int {
+  let s: int = 5;
+  match s {
+  | 1 =>
+    10
+  | _ =>
+    20
+  }
+}
+
 define test-literal-match-at-compile-time() -> unit {
   assert("different spellings of the same rune match at compile time", eq-int(rune-matched-by-another-spelling, 1));
   assert("an integer cast to a rune matches the rune at compile time", eq-int(rune-matched-by-cast-integer, 1));
+  assert("a compile-time `match` uses the fallback when no literal matches", eq-int(literal-matched-by-fallback, 20));
 }
 
 define test-literal-match-width() -> unit {

@@ -1707,17 +1707,9 @@ getSwitchSpec h m cursorType = do
 
 getSwitchSpecForCaseList :: Handle -> Hint -> TM.Type -> [DT.Case t a] -> App SwitchSpec
 getSwitchSpecForCaseList h m cursorType caseList =
-  if any isLiteralCase caseList
+  if any DT.isLiteralCase caseList
     then return LiteralSwitch
     else getSwitchSpec h m cursorType
-
-isLiteralCase :: DT.Case t a -> Bool
-isLiteralCase decisionCase =
-  case decisionCase of
-    DT.LiteralCase {} ->
-      True
-    _ ->
-      False
 
 fillHole ::
   Handle ->

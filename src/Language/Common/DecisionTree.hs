@@ -5,6 +5,7 @@ module Language.Common.DecisionTree
     Case (..),
     getConstructors,
     isUnreachable,
+    isLiteralCase,
     findCase,
   )
 where
@@ -60,6 +61,14 @@ isUnreachable tree =
     Unreachable ->
       True
     _ ->
+      False
+
+isLiteralCase :: Case t a -> Bool
+isLiteralCase decisionCase =
+  case decisionCase of
+    LiteralCase {} ->
+      True
+    ConsCase {} ->
       False
 
 findCase :: D.Discriminant -> Case t a -> Maybe ([Ident], [(Ident, t)], DecisionTree t a)
