@@ -8,21 +8,27 @@ module Language.Common.VarKind
     isMarkedCopy,
     canCopy,
     withSource,
+    withoutCopy,
     withAttr,
     attrList,
-    attrClosure,
+    isPreservedByNoema,
     reifyAttr,
+    reifyAttrs,
     reifyUnsafeAttr,
+    declarableAttrs,
+    fromDeclarableText,
   )
 where
 
 import Binary.Derive (deriveBinary)
+import Data.List (find)
 import Data.Set qualified as S
 import Data.Text qualified as T
 
 data TypeAttr
   = Sized
   | Actual
+  | Sync
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 data CopyKind
@@ -62,6 +68,10 @@ withSource :: VarKind -> VarKind
 withSource k =
   k {isSource = True}
 
+withoutCopy :: VarKind -> VarKind
+withoutCopy k =
+  k {copyKind = NoCopy}
+
 withAttr :: TypeAttr -> VarKind -> VarKind
 withAttr attr k =
   k {typeAttrs = S.insert attr (typeAttrs k)}
@@ -70,13 +80,15 @@ attrList :: VarKind -> [TypeAttr]
 attrList k =
   S.toAscList $ typeAttrs k
 
-attrClosure :: TypeAttr -> S.Set TypeAttr
-attrClosure attr =
+isPreservedByNoema :: TypeAttr -> Bool
+isPreservedByNoema attr =
   case attr of
     Sized ->
-      S.singleton Sized
+      False
     Actual ->
-      S.singleton Actual
+      False
+    Sync ->
+      True
 
 reifyAttr :: TypeAttr -> T.Text
 reifyAttr attr =
@@ -85,6 +97,20 @@ reifyAttr attr =
       "sized"
     Actual ->
       "actual"
+    Sync ->
+      "sync"
+
+reifyAttrs :: S.Set TypeAttr -> [T.Text]
+reifyAttrs attrs =
+  map reifyAttr $ S.toAscList attrs
+
+declarableAttrs :: [TypeAttr]
+declarableAttrs =
+  [Actual, Sync]
+
+fromDeclarableText :: T.Text -> Maybe TypeAttr
+fromDeclarableText text =
+  find (\attr -> reifyAttr attr == text) declarableAttrs
 
 reifyUnsafeAttr :: TypeAttr -> T.Text
 reifyUnsafeAttr attr =

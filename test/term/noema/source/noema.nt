@@ -1,5 +1,4 @@
 import {
-  core::layer {axiom-T},
   core::list {length},
   core::sync.cell {cell, clone, make-cell, mutate},
 }
@@ -176,7 +175,7 @@ define with-ctx(c: &ctx) -> unit {
   } else {
     print("loop\n");
     mutate(counter, (x) => {
-      lift {sub-int(axiom-T(x), 1)}
+      sub-int(x, 1)
     });
     with-ctx(c)
   }
@@ -199,7 +198,7 @@ define test-resource() -> unit {
   let _ = t2;
   let _ = t3;
   let _ = t4;
-  let c = Ctx(make-cell(lift {5}));
+  let c = Ctx(make-cell(5));
   let _ on c = with-ctx(c);
   let _ = c;
   Unit

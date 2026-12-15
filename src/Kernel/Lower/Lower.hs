@@ -140,6 +140,7 @@ lower h stmtList auxStmtList = do
   liftIO $ forM DD.baseTypes $ \dd ->
     insDeclEnv h (DN.Internal dd) Arity.muxArity (FCT.Cod BLT.Pointer)
   stmtDefList <- catMaybes <$> mapM (lowerStmt h) stmtList
+  liftIO $ forM_ (mapMaybe C.getCompStmtName stmtList) $ insertReferencedName h . DD.getDefaultEnvDD
   auxDefList <- lowerAuxStmtList h auxNameSet auxStmtList
   LC.LowCodeNormal <$> liftIO (summarize h (stmtDefList ++ auxDefList))
 
@@ -164,7 +165,7 @@ summarize h stmtList = do
 optimize :: Handle -> LC.Comp -> IO LC.Comp
 optimize h = do
   let freeMallocCancel matchMode leftover = FreeMallocCancel.freeMallocCancel matchMode leftover (gensymHandle h)
-  return . MallocFreeCancel.mallocFreeCancel (dataSize h)
+  return . MallocFreeCancel.mallocFreeCancel
     >=> freeMallocCancel FreeMallocCancel.Exact FreeMallocCancel.KeepInPlace
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
     >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)

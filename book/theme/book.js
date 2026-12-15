@@ -56,7 +56,6 @@ hljs.registerLanguage("neut", function (hljs) {
         "quote",
         "require",
         "resource",
-        "resource-actual",
         "rule-left",
         "rule-right",
         "template",
@@ -77,16 +76,19 @@ hljs.registerLanguage("neut", function (hljs) {
       ],
       type: [
         "actual",
+        "inferred",
         "integer",
         "meta",
         "pointer",
         "rune",
         "sized",
+        "sync",
         "thread",
         "type",
         "unsafe-actual",
         "unsafe-integer",
         "unsafe-sized",
+        "unsafe-sync",
         "void",
       ],
       constant: [
@@ -109,13 +111,17 @@ hljs.registerLanguage("neut", function (hljs) {
       },
       {
         begin: [
-          /(?<![\w-])(?:define|inline|define-meta|template|function|alias|constant|data|resource-actual|resource|trope|namespace)/,
+          /(?<![\w-])(?:inline|template|alias|constant|data|trope|namespace)/,
           /\s+/,
           /[\w-]+/,
         ],
         beginScope: {
           3: "definition"
         },
+      },
+      {
+        scope: "definition",
+        begin: /(?<=(?<![\w-])(?:define-meta|define|function|resource)\s+(?:(?:actual|sync|inferred)\s+)*)(?!(?:actual|sync|inferred)(?![\w-]))[\w-]+/,
       },
       {
         scope: "string",

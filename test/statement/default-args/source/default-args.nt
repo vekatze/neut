@@ -18,6 +18,7 @@ import {
   core::int.io {print-int-line},
   core::show.generic {to-doc},
   core::vector {access, from-list, length},
+  this::key-callee {add-key, count-down-across},
   this::key-caller {add-key-to},
 }
 
@@ -169,8 +170,8 @@ define call-inline-default() -> unit {
   print-int-line(v2);
 }
 
-define expect-int(label: &string, actual: int, expected: int) -> unit {
-  assert(label, eq-int(actual, expected))
+define expect-int(label: &string, found: int, expected: int) -> unit {
+  assert(label, eq-int(found, expected))
 }
 
 define expect-vector-2(label: &string, xs: &vector(int), x0: int, x1: int) -> unit {
@@ -178,14 +179,14 @@ define expect-vector-2(label: &string, xs: &vector(int), x0: int, x1: int) -> un
   match access@(xs, 0) {
   | Left(_) =>
     panic(label)
-  | Right(actual) =>
-    expect-int(label, *actual, x0)
+  | Right(found) =>
+    expect-int(label, *found, x0)
   };
   match access@(xs, 1) {
   | Left(_) =>
     panic(label)
-  | Right(actual) =>
-    expect-int(label, *actual, x1)
+  | Right(found) =>
+    expect-int(label, *found, x1)
   }
 }
 
@@ -291,15 +292,15 @@ define-meta meta-add(x: 'int, y: 'int) -> 'int {
   quote {add-int(unquote {x}, unquote {y})}
 }
 
-define-meta dependent-default-meta(x: 'int)[
-  lo: 'int := quote {add-int(unquote {x}, 2)},
+define-meta dependent-default-meta(!x: 'int)[
+  !lo: 'int := quote {add-int(unquote {x}, 2)},
   hi: 'int := meta-add(lo, x),
   total: 'int := quote {add-int(unquote {lo}, unquote {hi})},
 ] -> 'int {
   quote {add-int(unquote {total}, 100)}
 }
 
-define-meta inline-dependent-default-meta(x: 'int)[
+define-meta inline-dependent-default-meta(!x: 'int)[
   delta: 'int := quote {add-int(unquote {x}, 1)},
   answer: 'int := meta-add(x, delta),
 ] -> 'int {
@@ -315,10 +316,10 @@ define-meta vector-from-defaults(lo: 'int, hi: 'int) -> 'vector(int) {
 }
 
 define-meta dependent-default-vector(seed: 'int)[
-  lo: 'int := quote {sub-int(unquote {seed}, 1)},
+  !lo: 'int := quote {sub-int(unquote {seed}, 1)},
   hi: 'int := quote {add-int(unquote {lo}, 4)},
-  expected-lo: 'int := lo,
-  expected-hi: 'int := hi,
+  !expected-lo: 'int := lo,
+  !expected-hi: 'int := hi,
   xs: 'vector(int) := vector-from-defaults(expected-lo, expected-hi),
 ] -> 'unit {
   quote {
@@ -363,7 +364,7 @@ define once-runtime(x: int)[y: int := x, z: int := add-int(y, 1)] -> int {
 }
 
 define-meta twice-code(c: 'int)[
-  d: 'int := quote {
+  !d: 'int := quote {
     let t = unquote {c};
     add-int(t, 1)
   },
@@ -393,8 +394,134 @@ define call-scale-early() -> unit {
   print-int-line(scale-early(3)[factor := 4]);
 }
 
+define-meta self-default-meta()[n: 'int := self-default-meta()[n := quote {4}]] -> 'int {
+  n
+}
+
+define count-down-default(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-default(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+template count-down-template<a>(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-template<a>(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+define count-with-list(n: int)[xs: list(bool) := Nil, d: int := if eq-int(n, 0) {0} else {count-with-list(sub-int(n, 1))}] -> int {
+  let _ = xs;
+  add-int(d, 1)
+}
+
+nominal {
+  define count-down-odd(n: int)[d: int] -> int,
+}
+
+define count-down-even(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-odd(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+define count-down-odd(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-even(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}
+
+define call-self-defaults() -> unit {
+  expect-int("a function calls itself from a default expression without passing `d`\n", count-down-default(3), 4);
+  expect-int("a template calls itself from a default expression without passing `d`\n", count-down-template<bool>(3), 4);
+  expect-int("a recursive default expression follows a linear parameter\n", count-with-list(3), 4);
+  expect-int("a function in another file calls itself from a default expression\n", count-down-across(3), 4);
+  expect-int("two functions call each other from their default expressions without passing `d`\n", count-down-even(3), 4);
+  expect-int("a meta function calls itself from a default expression\n", unquote {self-default-meta()}, 4)
+}
+
+define call-local-self-defaults(k: int) -> unit {
+  define local-count-down(n: int)[d: int := if eq-int(n, 0) {k} else {local-count-down(sub-int(n, 1))}] -> int {
+    add-int(d, 1)
+  };
+  expect-int("a local function calls itself from a default expression without passing `d`\n", local-count-down(3), 14);
+  define local-sum(n: int)[d: int := local-sum(0)[d := k]] -> int {
+    if eq-int(n, 0) {
+      d
+    } else {
+      add-int(n, local-sum(sub-int(n, 1))[d])
+    }
+  };
+  expect-int("a local function calls itself from both its body and a default expression\n", local-sum(3), 16);
+  define through-closure(x: int)[g: () -> int := () => {through-closure(k)[g := () => {mul-int(x, k)}]}] -> int {
+    g()
+  };
+  expect-int("a closure in a default expression captures the local function\n", through-closure(2), 20);
+  inline local-inline()[n: int := local-inline()[n := 5]] -> int {
+    n
+  };
+  expect-int("a local inline function calls itself from a default expression\n", local-inline(), 5);
+  template local-template<a>()[n: int := local-template<a>()[n := 6]] -> int {
+    n
+  };
+  expect-int("a local template calls itself from a default expression\n", local-template<bool>(), 6)
+}
+
 define scale-early(x: int)[factor: int := 2] -> int {
   mul-int(x, factor)
+}
+
+define head-plus(xs: list(int))[n: int := 1] -> int {
+  match xs {
+  | Cons(x, _) =>
+    add-int(x, n)
+  | Nil =>
+    n
+  }
+}
+
+define apply-to-list(f: (xs: list(int))[n: int] -> int, xs: list(int)) -> int {
+  f(xs)
+}
+
+define apply-to-five(f: (x: int)[k: int] -> int) -> int {
+  f(5)
+}
+
+define first-plus(!xs: list(int))[n: int := head-plus(xs)] -> int {
+  add-int(head-plus(xs), n)
+}
+
+define apply-to-new-list(f: (!xs: list(int))[n: int] -> int) -> int {
+  f(Cons(1, Cons(2, Nil)))
+}
+
+define pick-twice<a>(!x: a)[y: a := x] -> pair(a, a) {
+  Pair(x, y)
+}
+
+define head-of-second(f: <a>(!x: a)[y: a] -> pair(a, a)) -> int {
+  let Pair(xs, ys) = f(Cons(1, Cons(2, Nil)));
+  let _ = xs;
+  match ys {
+  | Cons(z, _) =>
+    z
+  | Nil =>
+    0
+  }
+}
+
+define nested-first(!xs: list(int))[n: int := first-plus(xs)] -> int {
+  add-int(head-plus(xs), n)
+}
+
+define sum-with-default(xs: list(int))[!ys: list(int) := Cons(3, Nil)] -> int {
+  add-int(head-plus(xs), add-int(head-plus(ys), head-plus(ys)))
+}
+
+define apply-to-single(f: (xs: list(int))[ys: list(int)] -> int) -> int {
+  f(Cons(10, Nil))
+}
+
+define call-omitted-defaults() -> unit {
+  expect-int("computing the default value leaves the linear argument available to the function\n", apply-to-list(head-plus, Cons(10, Nil)), 11);
+  expect-int("the default expression uses a list created at the call site\n", apply-to-new-list(first-plus), 4);
+  expect-int("a generic function uses its first argument as the default value\n", head-of-second(pick-twice), 1);
+  expect-int("the default expression needs a copy of `xs` after inlining\n", apply-to-new-list(nested-first), 6);
+  expect-int("a function passed from another file keeps its default value\n", apply-to-five(add-key), 5);
+  expect-int("`!` on a default parameter doesn't affect the function type\n", apply-to-single(sum-with-default), 19);
 }
 
 define main() -> unit {
@@ -415,6 +542,9 @@ define main() -> unit {
   expect-int("key argument names a variable of the caller\n", add-key-to(7), 107);
   call-defaults-evaluated-once();
   call-scale-early();
+  call-omitted-defaults();
+  call-local-self-defaults(10);
+  call-self-defaults();
 }
 
 define zen() -> unit {

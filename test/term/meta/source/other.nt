@@ -58,16 +58,182 @@ inline _neither(x: int, y: int) -> int {
   0
 }
 
-define _quoted-both() -> 'int {
+define-meta _quoted-both() -> 'int {
   quote {_both(_tick("[a]", 1), _tick("[b]", 2))}
 }
 
-define _quoted-neither() -> 'int {
+define-meta _quoted-neither() -> 'int {
   quote {_neither(_tick("[c]", 1), _tick("[d]", 2))}
 }
 
+define _quoted-at-run-time() -> 'int {
+  quote {_tick("[e]", 1)}
+}
+
+define _promoted-at-run-time() -> 'int {
+  promote {_tick("[f]", 1)}
+}
+
 define report-quoted-inline() -> unit {
-  let _ = _quoted-both();
-  let _ = _quoted-neither();
+  let _ = _quoted-both::();
+  let _ = _quoted-neither::();
+  let _ = _quoted-at-run-time();
+  let _ = _promoted-at-run-time();
   print("\n");
+}
+
+define-meta _successor(x: int) -> int {
+  add-int(x, 1)
+}
+
+define-meta _shifted(x: int)[y: int := 10] -> int {
+  add-int(x, y)
+}
+
+define-meta _identity<a>(x: a) -> a {
+  x
+}
+
+define-meta _twice(!f: (int) -> int) -> (int) -> int {
+  (x: int) => {f(f(x))}
+}
+
+define-meta _count(n: int) -> int {
+  if eq-int(n, 0) {
+    0
+  } else {
+    add-int(1, _count(sub-int(n, 1)))
+  }
+}
+
+nominal {
+  define-meta _is-odd(n: int) -> int,
+}
+
+define-meta _is-even(n: int) -> int {
+  if eq-int(n, 0) {
+    1
+  } else {
+    _is-odd(sub-int(n, 1))
+  }
+}
+
+define-meta _is-odd(n: int) -> int {
+  if eq-int(n, 0) {
+    0
+  } else {
+    _is-even(sub-int(n, 1))
+  }
+}
+
+define-meta _is-int<a>() -> int {
+  if magic eq-type(a, int) {1} else {0}
+}
+
+define _apply(f: (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define _apply-shifted(!f: (x: int)[y: int] -> int) -> int {
+  add-int(f(1), f(1)[y := 100])
+}
+
+define _count-at-run-time(n: int) -> int {
+  let f = unquote {promote {_count}};
+  f(n)
+}
+
+define _count-in-lambda(n: int) -> int {
+  let f = unquote {promote {(x: int) => {_count(x)}}};
+  f(n)
+}
+
+define-meta _make-local-count() -> '{(int) -> int} {
+  define-meta count(n: int) -> int {
+    if eq-int(n, 0) {
+      0
+    } else {
+      add-int(1, count(sub-int(n, 1)))
+    }
+  };
+  promote {count}
+}
+
+define-meta _self-default()[n: int := _self-default()[n := 13]] -> int {
+  n
+}
+
+define-meta _self-in-closure()[g: () -> int := () => {_self-in-closure()[g := () => {14}]}] -> int {
+  g()
+}
+
+define _call-self-defaults() -> unit {
+  let f = unquote {promote {_self-default}};
+  print-int-line(f());
+  let g = unquote {promote {_self-in-closure}};
+  print-int-line(g())
+}
+
+define _count-locally(n: int) -> int {
+  let f = unquote {_make-local-count()};
+  f(n)
+}
+
+define report-promoted-functions() -> unit {
+  print-int-line(_apply(unquote {promote {_successor}}, 3));
+  let Pair(f, k) = unquote {promote {Pair(_successor, 4)}};
+  print-int-line(_apply(f, k));
+  print-int-line(_apply(unquote {promote {exact _identity}}, 5));
+  print-int-line(_apply-shifted(unquote {promote {_shifted}}));
+  print-int-line(_apply(unquote {promote {_twice(_successor)}}, 6));
+  print-int-line(
+    _apply(
+      unquote {
+        unquote {
+          let c = quote {_successor};
+          let d = promote {c};
+          quote {unquote {d}}
+        }
+      },
+      7,
+    ),
+  );
+  print-int-line(_apply(unquote {promote {_count}}, 9));
+  print-int-line(_count-at-run-time(10));
+  print-int-line(_count-in-lambda(11));
+  print-int-line(_count-locally(12));
+  _call-self-defaults();
+  print-int-line(_apply(unquote {promote {_is-even}}, 10));
+  let f =
+    unquote {
+      promote {
+        let r = _is-int<int>();
+        () => {r}
+      }
+    };
+  print-int-line(f());
+}
+
+data code-box {
+| Code-Box(c: 'list(int))
+}
+
+data inline-code {
+| Inline-Code(+'list(int), int)
+}
+
+define _hold-code(!xs: list(int)) -> int {
+  let !holder = Code-Box(promote {xs});
+  let _ = holder;
+  let Code-Box(c) = holder;
+  let _ = c;
+  let !inlined = Inline-Code(~promote {xs}, 30);
+  let _ = inlined;
+  let Inline-Code(+d, n) = inlined;
+  let _ = d;
+  n
+}
+
+define report-code-values() -> unit {
+  print-int-line(_hold-code(Cons(1, Cons(2, Nil))));
 }

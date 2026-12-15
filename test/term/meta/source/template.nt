@@ -111,7 +111,7 @@ template outer<b>() -> int {
   f(True)
 }
 
-define-meta make-scaled(x: 'int) -> 'int {
+define-meta make-scaled(!x: 'int) -> 'int {
   quote {
     template scaled<a>(y: a) -> int {
       let _ = y;

@@ -22,8 +22,9 @@ freeVars term =
     _ :< TM.VarGlobal {} ->
       S.empty
     _ :< TM.PiIntro k impParams expParams defaultParams e -> do
-      let body = freeVarsBinderType (catMaybes [AttrL.fromAttr k]) (freeVars e)
-      freeVarsBinderType (impParams ++ expParams) (freeVarsDefaultParams defaultParams body)
+      freeVarsBinderType (impParams ++ expParams) $
+        freeVarsBinderType (catMaybes [AttrL.fromAttr k]) $
+          freeVarsDefaultParams defaultParams (freeVars e)
     _ :< TM.PiElim _ conv e impArgs expArgs defaultArgs -> do
       let xs = freeVars e
       let ys0 = S.unions $ map freeVarsType (CC.types conv)
@@ -81,7 +82,7 @@ freeVarsType ty =
       S.empty
     _ :< TM.TyApp t args ->
       S.unions $ freeVarsType t : map freeVarsType args
-    _ :< TM.Pi _ impParams expParams defaultParams t ->
+    _ :< TM.Pi _ _ impParams expParams defaultParams t ->
       freeVarsBinderType impParams $ S.unions $ map freeVarsType $ t : map getBinderType (expParams ++ defaultParams)
     _ :< TM.Data _ _ es ->
       S.unions $ map freeVarsType es
@@ -91,7 +92,7 @@ freeVarsType ty =
       freeVarsType t
     _ :< TM.Embed t ->
       freeVarsType t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       freeVarsType t
     _ :< TM.PrimType {} ->
       S.empty

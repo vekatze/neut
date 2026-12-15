@@ -114,7 +114,8 @@ collectTraceIDs traceIDs (_ :< node) = do
   foldl' collectTraceIDs traceIDs' $ termChildren node
 
 data Blocker = Blocker
-  { blockerTraceID :: TraceID,
+  { blockerHint :: Hint,
+    blockerTraceID :: TraceID,
     blockerKind :: BlockerKind
   }
 
@@ -129,7 +130,7 @@ data BlockerKind
   | MagicOperation T.Text T.Text
 
 findBlocker :: TM.Term -> Maybe Blocker
-findBlocker (_ :< node) =
+findBlocker (m :< node) =
   case node of
     TM.Let _ rhs body ->
       findBlocker rhs <|> findBlocker body
@@ -141,14 +142,14 @@ findBlocker (_ :< node) =
       findBlocker child
     TM.PiElim traceID _ callee _ args defaults ->
       firstBlocker (callee : args ++ foldMap toList defaults)
-        <|> Just (Blocker traceID (applicationKind callee args))
+        <|> Just (Blocker m traceID (applicationKind callee args))
     TM.DataElim traceID _ oets _ ->
       firstBlocker (map (\(_, e, _) -> e) oets)
-        <|> Just (Blocker traceID StuckMatch)
+        <|> Just (Blocker m traceID StuckMatch)
     TM.CodeElim traceID child ->
-      findBlocker child <|> Just (Blocker traceID StageElimination)
+      findBlocker child <|> Just (Blocker m traceID StageElimination)
     TM.TauElim traceID _ child _ ->
-      findBlocker child <|> Just (Blocker traceID TypeElimination)
+      findBlocker child <|> Just (Blocker m traceID TypeElimination)
     TM.Magic traceID magic ->
       if isValueMagic magic
         then Nothing
@@ -156,13 +157,14 @@ findBlocker (_ :< node) =
           firstBlocker (toList magic)
             <|> Just
               ( Blocker
+                  m
                   traceID
                   (MagicOperation (describeMagicCall magic) (describeMagicBlocker magic))
               )
     TM.BoxIntro traceID _ _ ->
-      Just (Blocker traceID BoxComputation)
+      Just (Blocker m traceID BoxComputation)
     TM.BoxElim traceID _ _ _ _ _ ->
-      Just (Blocker traceID BoxElimination)
+      Just (Blocker m traceID BoxElimination)
     TM.Var {} ->
       Nothing
     TM.VarGlobal {} ->

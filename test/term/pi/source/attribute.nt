@@ -1,0 +1,221 @@
+import {
+  core::debug {assert},
+}
+
+define _apply-sync(f: sync (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define _apply-actual(f: actual (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define _keep-actual<actual a>(x: a) -> a {
+  x
+}
+
+define _keep-sync<sync a>(x: a) -> a {
+  x
+}
+
+define sync _increment(x: int) -> int {
+  add-int(x, 1)
+}
+
+define _make-adder(n: int) -> actual (int) -> int {
+  actual (x: int) => {
+    add-int(x, n)
+  }
+}
+
+define _box-adder(n: int) -> ^{actual (int) -> int} {
+  let f = _make-adder(n);
+  lift {f}
+}
+
+define test-syntax() -> unit {
+  let _ = pack-type {actual sync (int) -> int};
+  let _ = pack-type {sync <sized a>(a) ->> a};
+  let _ = pack-type {sync (int) -> actual (int) -> int};
+  let _ = pack-type {actual sync '(int) -> int};
+  let _ = pack-type {'sync (int) -> int};
+  Unit
+}
+
+define-meta _sync-code() -> sync 'int {
+  quote sync {
+    add-int(1, 2)
+  }
+}
+
+define-meta _actual-sync-code(n: int) -> actual sync 'int {
+  quote actual sync {
+    add-int(unquote {promote {n}}, 2)
+  }
+}
+
+define-meta _promoted-sync-code(n: int) -> sync 'int {
+  promote sync {n}
+}
+
+define-meta _promoted-inferred-code(n: int) -> actual sync 'int {
+  promote inferred {n}
+}
+
+define-meta _add-in-sync-function(c: sync 'int) -> 'int {
+  quote {
+    _apply-sync(
+      sync (x: int) => {
+        add-int(x, unquote {c})
+      },
+      1,
+    )
+  }
+}
+
+define-meta _switch-sync(k: sync 'int) -> sync 'int {
+  magic make-switch(k, quote sync {0}, Cons(Pair(1, quote sync {10}), Cons(Pair(2, quote sync {20}), Nil)))
+}
+
+define-meta _switch-on-sync-key(k: sync 'int) -> 'int {
+  magic make-switch(k, quote {0}, Cons(Pair(2, quote {20}), Nil))
+}
+
+define-meta _has-free-variable(c: sync 'int) -> 'bool {
+  match magic free-variables(c) {
+  | Nil =>
+    promote {False}
+  | Cons(_, _) =>
+    promote {True}
+  }
+}
+
+define _check-switch-and-free-variables(k: int) -> unit {
+  assert("`make-switch` generates `sync` code", eq-int(unquote {_switch-sync(quote sync {k})}, 20));
+  assert("`make-switch` takes a key with more attributes than the result", eq-int(unquote {_switch-on-sync-key(quote sync {k})}, 20));
+  assert("`free-variables` accepts `sync` code", unquote {_has-free-variable(quote sync {k})});
+}
+
+define test-code() -> unit {
+  assert("`quote` with `sync`", eq-int(unquote {_sync-code()}, 3));
+  assert("`quote` with `actual` and `sync`", eq-int(unquote {_actual-sync-code(5)}, 7));
+  assert("`promote` with `sync`", eq-int(unquote {_promoted-sync-code(4)}, 4));
+  assert("`promote` with inferred attributes", eq-int(unquote {_promoted-inferred-code(6)}, 6));
+  assert("a `sync` function captures `sync` code", eq-int(unquote {_add-in-sync-function(quote sync {2})}, 3));
+  _check-switch-and-free-variables(2);
+}
+
+define test-capture() -> unit {
+  let k = 10;
+  let f =
+    sync (x: int) => {
+      add-int(x, k)
+    };
+  assert("a `sync` lambda captures `k`", eq-int(_apply-sync(f, 1), 11));
+  define actual g(x: int) -> int {
+    if eq-int(x, 0) {
+      k
+    } else {
+      g(sub-int(x, 1))
+    }
+  };
+  assert("a local `actual` function captures `k`", eq-int(_apply-actual(g, 3), 10));
+  let h = function sync h(x: int) -> int {add-int(x, k)};
+  assert("a named `sync` function captures `k`", eq-int(_apply-sync(h, 2), 12));
+  let x: int = 5;
+  let n on x = {
+    let read =
+      sync () => {
+        *x
+      };
+    let kept = _keep-sync(read);
+    kept()
+  };
+  let _ = x;
+  assert("a `sync` lambda captures a noema", eq-int(n, 5));
+}
+
+define test-value() -> unit {
+  assert("a top-level `sync` function", eq-int(_apply-sync(_increment, 1), 2));
+  let f = _keep-actual(_make-adder(3));
+  assert("an `actual` function satisfies the `actual` constraint", eq-int(f(4), 7));
+  letbox-T g = _box-adder(5);
+  assert("an `actual` function can be lifted", eq-int(g(1), 6));
+}
+
+define test-exact() -> unit {
+  let f = exact _increment;
+  assert("`exact` preserves the function's `sync` attribute", eq-int(_apply-sync(f, 2), 3));
+  let g = exact _make-adder(20);
+  assert("`exact` preserves `actual` on a function returned by a call", eq-int(_apply-actual(g, 2), 22));
+}
+
+define-meta sync _successor(x: int) -> int {
+  add-int(x, 1)
+}
+
+define-meta _apply-sync-meta(g: sync (int) -> int, k: int) -> int {
+  g(k)
+}
+
+define-meta _apply-successor() -> 'int {
+  let n = _apply-sync-meta(_successor, 3);
+  promote {n}
+}
+
+define-meta _apply-meta-lambda() -> 'int {
+  let k = 10;
+  let f =
+    sync (x: int) => {
+      add-int(_successor(x), k)
+    };
+  let n = _apply-sync-meta(f, 3);
+  promote {n}
+}
+
+define-meta _promote-sync() -> '{sync (int) -> int} {
+  promote {
+    sync (x: int) => {
+      _successor(x)
+    }
+  }
+}
+
+define test-meta() -> unit {
+  assert("a `sync` meta function", eq-int(_apply-successor::(), 4));
+  assert("a `sync` lambda at stage 1", eq-int(_apply-meta-lambda::(), 14));
+  assert("a promoted `sync` lambda", eq-int(_apply-sync(unquote {_promote-sync()}, 3), 4));
+}
+
+define-meta _add-sync(c: sync 'int, d: 'int) -> 'int {
+  quote {
+    _apply-sync(
+      sync (x: int) => {
+        add-int(x, unquote {c})
+      },
+      unquote {d},
+    )
+  }
+}
+
+define test-inferred() -> unit {
+  let k = 10;
+  assert("a lambda with inferred attributes", eq-int(_apply-sync(inferred (x: int) => {add-int(x, k)}, 1), 11));
+  assert("a named function with inferred attributes", eq-int(_apply-sync(function inferred g(x: int) -> int {add-int(x, k)}, 2), 12));
+  assert("`quote` with inferred attributes", eq-int(unquote {_add-sync(quote inferred {k}, quote inferred {3})}, 13));
+  assert("a meta call infers the attributes of its arguments", eq-int(_add-sync::(k, 4), 14));
+  let g = inferred (x: int) => {add-int(x, k)};
+  assert("a later use determines the lambda's attributes", eq-int(_apply-sync(g, 5), 15));
+  let f = if eq-int(k, 10) {inferred (x: int) => {x}} else {inferred (x: int) => {add-int(x, k)}};
+  assert("a later use determines the attributes of both branches", eq-int(_apply-sync(f, 6), 6));
+}
+
+define test-attribute() -> unit {
+  test-syntax();
+  test-capture();
+  test-value();
+  test-exact();
+  test-meta();
+  test-code();
+  test-inferred()
+}

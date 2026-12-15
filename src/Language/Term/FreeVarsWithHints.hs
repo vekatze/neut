@@ -23,8 +23,9 @@ collect term =
     _ :< TM.VarGlobal {} ->
       []
     _ :< TM.PiIntro k impParams expParams defaultParams e -> do
-      let body = removeBinders (catMaybes [AttrL.fromAttr k]) (collect e)
-      removeBinders (impParams ++ expParams) (collectDefaultParams defaultParams body)
+      removeBinders (impParams ++ expParams) $
+        removeBinders (catMaybes [AttrL.fromAttr k]) $
+          collectDefaultParams defaultParams (collect e)
     _ :< TM.PiElim _ _ e _ expArgs defaultArgs -> do
       let xs = collect e
       let ys1 = concatMap collect expArgs

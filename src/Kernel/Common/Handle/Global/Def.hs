@@ -17,9 +17,11 @@ import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as S
 import Data.IORef
 import Data.IntSet qualified as IntSet
+import Data.Set qualified as Set
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.VarKind qualified as VK
 import Language.Term.Term qualified as TM
 
 data DefKind
@@ -36,6 +38,7 @@ data DefInfo = DefInfo
     defDefaultParams :: [(BinderF TM.Type, TM.Term)],
     defBody :: TM.Term,
     codType :: TM.Type,
+    defTypeAttrs :: Set.Set VK.TypeAttr,
     defKind :: DefKind,
     traceSiteIDs :: IntSet.IntSet
   }
@@ -67,11 +70,12 @@ insert ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   TM.Type ->
+  Set.Set VK.TypeAttr ->
   Maybe DefKind ->
   IntSet.IntSet ->
   IO ()
-insert h name impParams expParams defaultParams e typ mDefKind traceSiteIDs =
-  insertMany h $ makeEntry name impParams expParams defaultParams e typ mDefKind traceSiteIDs
+insert h name impParams expParams defaultParams e typ typeAttrs mDefKind traceSiteIDs =
+  insertMany h $ makeEntry name impParams expParams defaultParams e typ typeAttrs mDefKind traceSiteIDs
 
 makeEntry ::
   DD.DefiniteDescription ->
@@ -80,10 +84,11 @@ makeEntry ::
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
   TM.Type ->
+  Set.Set VK.TypeAttr ->
   Maybe DefKind ->
   IntSet.IntSet ->
   [(DD.DefiniteDescription, DefInfo)]
-makeEntry name impParams expParams defaultParams e typ mDefKind traceSiteIDs = do
+makeEntry name impParams expParams defaultParams e typ typeAttrs mDefKind traceSiteIDs = do
   defKind <- toList mDefKind
   return
     ( name,
@@ -93,6 +98,7 @@ makeEntry name impParams expParams defaultParams e typ mDefKind traceSiteIDs = d
           defDefaultParams = defaultParams,
           defBody = e,
           codType = typ,
+          defTypeAttrs = typeAttrs,
           defKind = defKind,
           traceSiteIDs = traceSiteIDs
         }

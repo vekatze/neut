@@ -77,6 +77,19 @@ define use-code-2(x: 'int) -> 'int {
 }
 ```
 
+`quote` can take attributes:
+
+```neut
+define use-code-3() -> actual 'int {
+  quote actual {42}
+}
+
+define use-code-4() -> actual 'int {
+  // the return type determines the attributes
+  quote inferred {42} // == quote actual {42}
+}
+```
+
 ## Top-Level Meta Functions
 
 `define-meta` defines a function at stage 1. It should look like the following:
@@ -102,7 +115,7 @@ define use-duplicate() -> pair(int, int) {
 // ↓
 
 define use-duplicate() -> pair(int, int) {
-  unquote {duplicate(quote {10})}
+  unquote {duplicate(quote inferred {10})}
 }
 ```
 
@@ -269,5 +282,3 @@ define-meta make-message<a>() -> 'unit {
 ```
 
 Here, `magic show-type(a)` runs at compile time. The generated code prints its result.
-
-The operand of `promote` must have an [actual type](./terms.md#lift).

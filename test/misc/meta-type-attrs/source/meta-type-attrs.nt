@@ -3,7 +3,6 @@ import {
   core::array.unsafe {put-unchecked},
   core::cell {cell, clone, extract, make-cell, mutate},
   core::debug {assert},
-  core::layer {axiom-T},
 }
 
 template make-boxed-pair<actual a>(x: a) -> pair(^a, ^a) {
@@ -62,7 +61,7 @@ define _unbox-item(x: ^item) -> int {
   _item-code(y)
 }
 
-resource-actual _plain-word {
+resource actual _plain-word {
   (_: pointer, _: int) => {
     Unit
   },
@@ -78,7 +77,7 @@ define use-actual-define() -> unit {
   assert("define.actual: adt\n", eq-int(_unbox-item(_box-value(Foo(3))), 3));
   assert("define.actual: relayed\n", eq-int(_unbox-item(_relay-box-value(Bar(True))), 1000));
   letbox-T w = _box-value(magic cast(int, _plain-word, 5));
-  assert("define.actual: resource-actual\n", eq-int(magic cast(_plain-word, int, w), 5))
+  assert("define.actual: resource with actual\n", eq-int(magic cast(_plain-word, int, w), 5))
 }
 
 define _item-code-N(x: &item) -> int {
@@ -183,7 +182,7 @@ define _mutate-cell-at(label: &string, xs: &array(cell(int)), index: int, delta:
     panic(label)
   | Right(elem) =>
     mutate(elem, (x) => {
-      lift {add-int(axiom-T(x), delta)}
+      add-int(x, delta)
     })
   }
 }
@@ -400,10 +399,10 @@ define _test-complex-array() -> unit {
 
 define _test-cell-array() -> unit {
   let xs: array(cell(int)) = make(-1);
-  let xs = push-front(xs, ~make-cell(lift {20}));
-  let xs = push-front(xs, ~make-cell(lift {10}));
-  let xs = push-back(xs, ~make-cell(lift {30}));
-  let xs = push-back(xs, ~make-cell(lift {40}));
+  let xs = push-front(xs, ~make-cell(20));
+  let xs = push-front(xs, ~make-cell(10));
+  let xs = push-back(xs, ~make-cell(30));
+  let xs = push-back(xs, ~make-cell(40));
   let _ on !xs = {
     assert("array.cell: length\n", eq-int(length(xs), 4));
     _expect-cell("array.cell: front\n", xs, 0, 10);
@@ -425,12 +424,12 @@ define _test-cell-array() -> unit {
   | Left(_) =>
     panic("array.cell: pop-front\n")
   | Right(Pair(front, rest)) =>
-    assert("array.cell: pop-front value\n", eq-int(axiom-T(extract(front)), 110));
+    assert("array.cell: pop-front value\n", eq-int(extract(front), 110));
     match pop-back@(rest) {
     | Left(_) =>
       panic("array.cell: pop-back\n")
     | Right(Pair(rest, back)) =>
-      assert("array.cell: pop-back value\n", eq-int(axiom-T(extract(back)), 35));
+      assert("array.cell: pop-back value\n", eq-int(extract(back), 35));
       let _ on rest = {
         assert("array.cell: pop length\n", eq-int(length(rest), 2));
         _expect-cell("array.cell: pop remaining 0\n", rest, 0, 1020);
@@ -458,12 +457,12 @@ define _test-put() -> unit {
   _expect-item("array.put: middle overwritten\n", xs, 1, 22);
   _expect-item("array.put: out-of-range ignored\n", xs, 2, 3);
   let cs: array(cell(int)) = make(0);
-  let cs = push-back(cs, ~make-cell(lift {10}));
-  let cs = push-back(cs, ~make-cell(lift {20}));
-  let cs = put::(cs, 1, make-cell(lift {99}));
-  let cs = put::(cs, 4, make-cell(lift {77}));
-  let cs = put-unchecked::(cs, 0, make-cell(lift {42}));
-  pin cs = put::(cs, -1, make-cell(lift {123}));
+  let cs = push-back(cs, ~make-cell(10));
+  let cs = push-back(cs, ~make-cell(20));
+  let cs = put::(cs, 1, make-cell(99));
+  let cs = put::(cs, 4, make-cell(77));
+  let cs = put-unchecked::(cs, 0, make-cell(42));
+  pin cs = put::(cs, -1, make-cell(123));
   assert("array.put cell: length\n", eq-int(length(cs), 2));
   _expect-cell("array.put cell: front overwritten\n", cs, 0, 42);
   _expect-cell("array.put cell: back overwritten\n", cs, 1, 99);

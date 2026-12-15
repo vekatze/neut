@@ -11,6 +11,7 @@ module Kernel.Elaborate.Inline.Handle
     Pending (..),
     Instantiation (..),
     PendingTerm (..),
+    DefaultOwner (..),
   )
 where
 
@@ -21,6 +22,7 @@ import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
 import Data.Map.Strict qualified as OrdMap
 import Data.Set qualified as OrdSet
+import Data.Text qualified as T
 import Gensym.Handle qualified as GensymHandle
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def (DefInfo, DefKind)
@@ -29,6 +31,7 @@ import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
+import Kernel.Elaborate.Trace.Render (FrameInfo)
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident (Ident)
@@ -113,7 +116,7 @@ data Handle = Handle
     macroCallStack :: IORef [(DD.DefiniteDescription, DefKind, Hint)],
     gensymHandle :: GensymHandle.Handle,
     currentStage :: Int,
-    isBuildingCode :: Bool,
+    isInsideBoundaryUnquote :: Bool,
     activeTropeEntries :: IntMap.IntMap [Stmt.TropeEntry],
     pendingTerms :: IntMap.IntMap (Pending PendingTerm),
     pendingTypes :: IntMap.IntMap (Pending Subst.TypeEntry),
@@ -125,5 +128,12 @@ data Handle = Handle
     modulePathMap :: ModulePath.ModulePathMap,
     traceHandle :: TermTrace.Handle,
     localTypeEnv :: TM.TypeEnv,
-    localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr)
+    localTypeAttrs :: IntMap.IntMap (OrdSet.Set VK.TypeAttr),
+    renderTrace :: [FrameInfo] -> Hint -> T.Text -> IO T.Text,
+    expandingDefaults :: OrdSet.Set DefaultOwner
   }
+
+data DefaultOwner
+  = GlobalOwner DD.DefiniteDescription
+  | LocalOwner Int
+  deriving (Eq, Ord)

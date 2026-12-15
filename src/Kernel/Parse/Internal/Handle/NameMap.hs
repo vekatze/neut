@@ -40,7 +40,6 @@ import Language.Common.GlobalName (getIsConstLike)
 import Language.Common.GlobalName qualified as GN
 import Language.Common.HeadOnlyKind qualified as HOK
 import Language.Common.Ident.Reify qualified as Ident
-import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.IsDestinationPassing
 import Language.Common.NominalTag
@@ -244,8 +243,8 @@ _getGlobalNames stmt = do
       [(name, (m, Nothing, GN.Rule kind))]
     PostRawStmtNominal {} -> do
       []
-    PostRawStmtDefineResource m isActual name _ _ _ -> do
-      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
+    PostRawStmtDefineResource m attrs name _ _ _ -> do
+      [(name, (m, Just (Resource attrs), GN.TopLevelFuncType Arity.zero True))]
     PostRawStmtTrope m name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     PostRawStmtForeign {} ->
@@ -303,7 +302,7 @@ getGlobalNames' stmtList = do
 _getGlobalNames' :: Stmt -> [NameEntry]
 _getGlobalNames' stmt = do
   case stmt of
-    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike isDestinationPassing _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       let defaultParamBinders = map fst defaultParams
       let arity = Arity.fromInt $ length $ impParams ++ defaultParamBinders ++ expParams
       case SK.toNominalTag stmtKind of
@@ -324,8 +323,8 @@ _getGlobalNames' stmt = do
           let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
-    StmtDefineResource (SavedHint m) isActual name _ _ _ _ _ -> do
-      [(name, (m, Just (resourceTag isActual), GN.TopLevelFuncType Arity.zero True))]
+    StmtDefineResource (SavedHint m) attrs name _ _ _ _ _ -> do
+      [(name, (m, Just (Resource attrs), GN.TopLevelFuncType Arity.zero True))]
     StmtTrope (SavedHint m) name _ -> do
       [(name, (m, Nothing, GN.Trope))]
     StmtRule kind (SavedHint m) name -> do
@@ -367,12 +366,6 @@ tagToGlobalName tag arity isConstLike isDestinationPassing =
       GN.TopLevelMetaTerm arity
     _ ->
       GN.TopLevelFuncTerm arity isConstLike isDestinationPassing
-
-resourceTag :: IsActual -> NominalTag
-resourceTag isActual =
-  if isActual
-    then ResourceActual
-    else Resource
 
 stmtKindTypeToNominalTag :: SK.StmtKindTypeF binder -> Maybe NominalTag
 stmtKindTypeToNominalTag stmtKind =

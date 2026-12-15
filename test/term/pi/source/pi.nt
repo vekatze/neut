@@ -1,6 +1,8 @@
 import {
   core::debug {assert},
+  core::int.io {print-int-line},
   core::rc {rc},
+  this::attribute,
   this::capture,
   this::pi-keyword,
   this::pi-term,
@@ -123,9 +125,30 @@ define test-local-function-applied-twice() -> unit {
   assert("the second application of a local function", eq-int(b, 4));
 }
 
+define _apply-twice(x: int, !f: (int) -> int) -> int {
+  f(f(x))
+}
+
+define test-exact-copied-param() -> unit {
+  let g = exact _apply-twice;
+  assert("`exact` on a function that copies a parameter", eq-int(g(3, (y) => {add-int(y, 2)}), 7));
+}
+
+define _noisy-successor() -> (x: int) -> int {
+  print-int-line(1);
+  (x: int) => {add-int(x, 1)}
+}
+
+define test-exact-evaluated-once() -> unit {
+  let !g = exact _noisy-successor();
+  assert("`exact` evaluates its function once", eq-int(g(g(0)), 2));
+}
+
 define main() -> unit {
   test-higher-kinded();
   test-local-function-applied-twice();
+  test-exact-copied-param();
+  test-exact-evaluated-once();
   test-syntax();
   test-resource();
   this::pi-term::test-syntax();
@@ -133,5 +156,6 @@ define main() -> unit {
   this::pi-keyword::test-syntax();
   this::pi-keyword::test-local-keywords();
   this::pi-keyword::test-function();
-  this::capture::test-capture()
+  this::capture::test-capture();
+  this::attribute::test-attribute()
 }

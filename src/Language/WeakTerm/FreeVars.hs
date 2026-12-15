@@ -19,8 +19,9 @@ freeVars term =
     _ :< WT.VarGlobal {} ->
       S.empty
     _ :< WT.PiIntro k _ expParams defaultParams e -> do
-      let body = removeBinders (catMaybes [AttrL.fromAttr k]) (freeVars e)
-      removeBinders expParams (freeVarsDefaultParams defaultParams body)
+      removeBinders expParams $
+        removeBinders (catMaybes [AttrL.fromAttr k]) $
+          freeVarsDefaultParams defaultParams (freeVars e)
     _ :< WT.PiElim _ e _ expArgs defaultArgs ->
       S.unions $ freeVars e : map freeVars (toList defaultArgs ++ expArgs)
     _ :< WT.PiElimExact e ->
@@ -42,7 +43,7 @@ freeVars term =
     _ :< WT.BoxElim castSeq mxt e1 uncastSeq e2 -> do
       let (xts, es) = unzip $ castSeq ++ [(mxt, e1)] ++ uncastSeq
       removeBinders xts (S.unions $ map freeVars $ es ++ [e2])
-    _ :< WT.CodeIntro _ e ->
+    _ :< WT.CodeIntro _ _ e ->
       freeVars e
     _ :< WT.CodeElim e ->
       freeVars e
@@ -104,7 +105,7 @@ freeVarsType ty =
       S.empty
     _ :< WT.TyApp t args -> do
       S.unions $ freeVarsType t : map freeVarsType args
-    _ :< WT.Pi _ impParams expParams defaultParams t ->
+    _ :< WT.Pi _ _ impParams expParams defaultParams t ->
       freeVarsTypeBinders impParams $ S.unions $ map freeVarsType $ t : map getBinderType (expParams ++ defaultParams)
     _ :< WT.Data _ _ es ->
       S.unions $ map freeVarsType es
@@ -114,7 +115,7 @@ freeVarsType ty =
       freeVarsType t
     _ :< WT.Embed t ->
       freeVarsType t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       freeVarsType t
     _ :< WT.PrimType {} ->
       S.empty

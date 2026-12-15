@@ -22,9 +22,9 @@ eqType (_ :< ty1) (_ :< ty2)
       let b2 = length args1 == length args2
       let b3 = all (uncurry eqType) $ zip args1 args2
       b1 && b2 && b3
-  | WT.Pi pk1 impParams1 expParams1 defaultParams1 cod1 <- ty1,
-    WT.Pi pk2 impParams2 expParams2 defaultParams2 cod2 <- ty2 = do
-      let b1 = pk1 == pk2
+  | WT.Pi pk1 piAttrs1 impParams1 expParams1 defaultParams1 cod1 <- ty1,
+    WT.Pi pk2 piAttrs2 impParams2 expParams2 defaultParams2 cod2 <- ty2 = do
+      let b1 = pk1 == pk2 && piAttrs1 == piAttrs2
       let b2 = eqImpParams impParams1 impParams2
       let b3 = eqExpParams expParams1 expParams2
       let b4 = eqDefaultBinderType defaultParams1 defaultParams2
@@ -45,9 +45,9 @@ eqType (_ :< ty1) (_ :< ty2)
   | WT.Embed t1 <- ty1,
     WT.Embed t2 <- ty2 =
       eqType t1 t2
-  | WT.Code t1 <- ty1,
-    WT.Code t2 <- ty2 =
-      eqType t1 t2
+  | WT.Code attrs1 t1 <- ty1,
+    WT.Code attrs2 t2 <- ty2 =
+      attrs1 == attrs2 && eqType t1 t2
   | WT.PrimType pt1 <- ty1,
     WT.PrimType pt2 <- ty2 =
       pt1 == pt2

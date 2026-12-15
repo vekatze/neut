@@ -7,6 +7,7 @@ where
 import Control.Comonad.Cofree
 import Data.Bifunctor
 import Language.Common.Attr.Lam qualified as AttrL
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
@@ -17,7 +18,6 @@ import Language.Common.DefaultArgs qualified as DefaultArgs
 import Language.Common.ExactFloat (doubleToExactFloat)
 import Language.Common.Foreign qualified as F
 import Language.Common.ImpArgs qualified as ImpArgs
-import Language.Common.LamKind qualified as LK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.StmtKind
@@ -32,14 +32,14 @@ import Logger.Hint
 weakenStmt :: Stmt -> WeakStmt
 weakenStmt stmt = do
   case stmt of
-    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
+    StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind (SavedHint m) name impParams expParams defaultParams codType e -> do
       let stmtKind' = weakenStmtKindTerm stmtKind
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
       let defaultParams' = map (bimap weakenTypeBinder weaken) defaultParams
       let codType' = weakenType codType
       let e' = weaken e
-      WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind' m name impParams' expParams' defaultParams' codType' e'
+      WeakStmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' m name impParams' expParams' defaultParams' codType' e'
     StmtDefineType isConstLike stmtKind (SavedHint m) name impParams expParams defaultParams codType body -> do
       let stmtKind' = weakenStmtKindType stmtKind
       let impParams' = map weakenTypeBinder impParams
@@ -48,12 +48,12 @@ weakenStmt stmt = do
       let codType' = weakenType codType
       let body' = weakenType body
       WeakStmtDefineType isConstLike stmtKind' m name impParams' expParams' defaultParams' codType' body'
-    StmtDefineResource (SavedHint m) isActual name resourceID unitType discarder copier resourceSize -> do
+    StmtDefineResource (SavedHint m) attrs name resourceID unitType discarder copier resourceSize -> do
       let discarder' = weaken discarder
       let copier' = weaken copier
       let resourceSize' = weaken resourceSize
       let unitType' = weakenType unitType
-      WeakStmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
+      WeakStmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize'
     StmtTrope (SavedHint m) name tropeEntryList -> do
       WeakStmtTrope m name $ map weakenTropeEntry tropeEntryList
     StmtRule kind (SavedHint m) name -> do
@@ -125,7 +125,7 @@ weaken term =
       let e2' = weaken e2
       m :< WT.BoxElim castSeq' mxt' e1' uncastSeq' e2'
     m :< TM.CodeIntro codeVariant e ->
-      m :< WT.CodeIntro codeVariant (weaken e)
+      m :< WT.CodeIntro codeVariant AS.empty (weaken e)
     m :< TM.CodeElim _ e ->
       m :< WT.CodeElim (weaken e)
     m :< TM.TauIntro ty ->
@@ -152,11 +152,11 @@ weakenType ty =
       m :< WT.TyVarGlobal g arity
     m :< TM.TyApp t args ->
       m :< WT.TyApp (weakenType t) (map weakenType args)
-    m :< TM.Pi piKind impParams expParams defaultParams t -> do
+    m :< TM.Pi piKind piAttrs impParams expParams defaultParams t -> do
       let impParams' = map weakenTypeBinder impParams
       let expParams' = map weakenTypeBinder expParams
       let defaultParams' = map weakenTypeBinder defaultParams
-      m :< WT.Pi piKind impParams' expParams' defaultParams' (weakenType t)
+      m :< WT.Pi piKind (AS.Declared piAttrs) impParams' expParams' defaultParams' (weakenType t)
     m :< TM.Data attr name es -> do
       let es' = map weakenType es
       m :< WT.Data attr name es'
@@ -166,8 +166,8 @@ weakenType ty =
       m :< WT.BoxNoema (weakenType t)
     m :< TM.Embed t ->
       m :< WT.Embed (weakenType t)
-    m :< TM.Code t ->
-      m :< WT.Code (weakenType t)
+    m :< TM.Code attrs t ->
+      m :< WT.Code (AS.Declared attrs) (weakenType t)
     m :< TM.PrimType pt ->
       m :< WT.PrimType pt
     m :< TM.Void ->
@@ -244,13 +244,9 @@ weakenLet :: (BinderF TM.Type, TM.Term) -> (BinderF WT.WeakType, WT.WeakTerm)
 weakenLet ((m, k, x, t), e) =
   ((m, k, x, weakenType t), weaken e)
 
-weakenAttr :: AttrL.Attr TM.Type -> AttrL.Attr WT.WeakType
-weakenAttr AttrL.Attr {lamKind, identity} =
-  case lamKind of
-    LK.Normal name isDestinationPassing codType ->
-      AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (weakenType codType), identity}
-    LK.Fix kind isDestinationPassing xt ->
-      AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (weakenTypeBinder xt), identity}
+weakenAttr :: AttrL.Attr TM.Type -> AttrL.AttrF AS.AttrSpec WT.WeakType
+weakenAttr AttrL.Attr {lamKind, typeAttrs, identity} =
+  AttrL.Attr {lamKind = fmap weakenType lamKind, typeAttrs = AS.Declared typeAttrs, identity}
 
 weakenPrimValue :: PV.PrimValue TM.Type -> WPV.WeakPrimValue WT.WeakType
 weakenPrimValue prim =

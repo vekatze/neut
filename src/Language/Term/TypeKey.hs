@@ -8,6 +8,7 @@ where
 import Control.Comonad.Cofree
 import Control.Monad.State.Strict
 import Data.IntMap qualified as IntMap
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
@@ -23,12 +24,12 @@ data TypeKey
   | FreeVarKey Int
   | GlobalKey DD.DefiniteDescription
   | AppKey TypeKey [TypeKey]
-  | PiKey PK.PiKind [(VK.VarKind, TypeKey)] [(VK.VarKind, TypeKey)] [(VK.VarKind, T.Text, TypeKey)] TypeKey
+  | PiKey PK.PiKind (S.Set VK.TypeAttr) [(VK.VarKind, TypeKey)] [(VK.VarKind, TypeKey)] [(VK.VarKind, T.Text, TypeKey)] TypeKey
   | DataKey DD.DefiniteDescription [TypeKey]
   | BoxKey TypeKey
   | BoxNoemaKey TypeKey
   | EmbedKey TypeKey
-  | CodeKey TypeKey
+  | CodeKey (S.Set VK.TypeAttr) TypeKey
   | PrimTypeKey PT.PrimType
   | VoidKey
   | ResourceKey DD.DefiniteDescription Int
@@ -70,12 +71,12 @@ makeTypeKey levels (_ :< t) =
       return $ GlobalKey dd
     TM.TyApp t1 args ->
       AppKey <$> makeTypeKey levels t1 <*> mapM (makeTypeKey levels) args
-    TM.Pi piKind impParams expParams defaultParams cod -> do
+    TM.Pi piKind piAttrs impParams expParams defaultParams cod -> do
       (impKeys, levels') <- makeBinderKeys levels impParams
       expKeys <- mapM (makeParamKey levels') expParams
       defaultKeys <- mapM (makeParamKey levels') defaultParams
       let defaultKeys' = zipWith (\(k, key) (_, _, x, _) -> (k, Ident.toText x, key)) defaultKeys defaultParams
-      PiKey piKind impKeys expKeys defaultKeys' <$> makeTypeKey levels' cod
+      PiKey piKind piAttrs impKeys expKeys defaultKeys' <$> makeTypeKey levels' cod
     TM.Data _ dd args ->
       DataKey dd <$> mapM (makeTypeKey levels) args
     TM.Box t1 ->
@@ -84,8 +85,8 @@ makeTypeKey levels (_ :< t) =
       BoxNoemaKey <$> makeTypeKey levels t1
     TM.Embed t1 ->
       EmbedKey <$> makeTypeKey levels t1
-    TM.Code t1 ->
-      CodeKey <$> makeTypeKey levels t1
+    TM.Code attrs t1 ->
+      CodeKey attrs <$> makeTypeKey levels t1
     TM.PrimType pt ->
       return $ PrimTypeKey pt
     TM.Void ->

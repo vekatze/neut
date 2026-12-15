@@ -88,17 +88,17 @@ define def-func-using-of(
 
 define test-function() -> unit {
   let plain =
-    function (x: int) -> int {
+    function plain(x: int) -> int {
       add-int(x, 1)
     };
   assert("a function with a full signature", eq-int(plain(1), 2));
   let generic =
-    function <a>(x: a) -> a {
+    function generic<a>(x: a) -> a {
       x
     };
   assert("a function with an implicit parameter", eq-int(generic(1), 1));
   let with-default =
-    function (x: int)[step: int := 2] -> int {
+    function with-default(x: int)[step: int := 2] -> int {
       add-int(x, step)
     };
   assert("a function with a default parameter", eq-int(with-default(1), 3));

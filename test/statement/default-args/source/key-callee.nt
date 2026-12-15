@@ -1,3 +1,7 @@
 define add-key(x: int)[k: int := 0] -> int {
   add-int(x, k)
 }
+
+define count-down-across(n: int)[d: int := if eq-int(n, 0) {0} else {count-down-across(sub-int(n, 1))}] -> int {
+  add-int(d, 1)
+}

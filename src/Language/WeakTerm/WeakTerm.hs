@@ -20,6 +20,7 @@ import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Attr.VarGlobal qualified as AttrVG
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.BasePrimType qualified as BPT
 import Language.Common.Binder
@@ -49,12 +50,12 @@ data WeakTypeF a
   | TyVar Ident
   | TyVarGlobal AttrVG.Attr DD.DefiniteDescription
   | TyApp a [a]
-  | Pi PiKind [BinderF a] [BinderF a] [BinderF a] a
+  | Pi PiKind AS.AttrSpec [BinderF a] [BinderF a] [BinderF a] a
   | Data AttrD.Attr DD.DefiniteDescription [a]
   | Box a
   | BoxNoema a
   | Embed a
-  | Code a
+  | Code AS.AttrSpec a
   | PrimType PT.PrimType
   | Void
   | Resource DD.DefiniteDescription Int
@@ -66,7 +67,7 @@ type WeakTerm = Cofree WeakTermF Hint
 data WeakTermF a
   = Var Ident
   | VarGlobal AttrVG.Attr DD.DefiniteDescription
-  | PiIntro (AttrL.Attr WeakType) [BinderF WeakType] [BinderF WeakType] [(BinderF WeakType, WeakTerm)] a
+  | PiIntro (AttrL.AttrF AS.AttrSpec WeakType) [BinderF WeakType] [BinderF WeakType] [(BinderF WeakType, WeakTerm)] a
   | PiElim (CCS.CallConvSpec WeakType) a (ImpArgs.ImpArgs WeakType) [a] (DefaultArgs.DefaultArgs a)
   | PiElimExact a
   | DataIntro AttrDI.Attr DD.DefiniteDescription [WeakType] [WeakType] [a]
@@ -75,7 +76,7 @@ data WeakTermF a
   | BoxIntroLift (Maybe WeakType) a
   | EmbedIntro a
   | BoxElim [(BinderF WeakType, a)] (BinderF WeakType) a [(BinderF WeakType, a)] a
-  | CodeIntro CV.CodeVariant a
+  | CodeIntro CV.CodeVariant AS.AttrSpec a
   | CodeElim a
   | TauIntro WeakType
   | TauElim (Hint, VK.VarKind, Ident) a a

@@ -67,8 +67,8 @@ resolveWidth h ty =
       resolveWidth h inner
     _ :< TM.Embed inner ->
       resolveWidth h inner
-    _ :< TM.Code inner ->
-      resolveWidth h inner
+    _ :< TM.Code {} ->
+      return CL.WidthPointer
     _ :< TM.PrimType primType ->
       return $ CL.widthOfPrimType primType
     _ :< TM.Void ->

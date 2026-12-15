@@ -20,6 +20,7 @@ import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
 import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Attr.VarGlobal qualified as AttrVG
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.Binder
 import Language.Common.CallConvSpec qualified as CCS
 import Language.Common.CallSite (IsSourceArg)
@@ -111,8 +112,8 @@ toTextIndented kit term =
           <> toTextIndented (atLevel kit 0) e1
           <> "; "
           <> toTextIndented (atLevel kit 0) e2
-    _ :< WT.CodeIntro codeVariant e ->
-      indentText (level kit) (CV.toText codeVariant <> " " <> inBrace (toTextIndented (atLevel kit 0) e))
+    _ :< WT.CodeIntro codeVariant attrs e ->
+      indentText (level kit) (CV.toText codeVariant <> " " <> showAttrs (AS.reifyAttrs attrs) <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.CodeElim e ->
       indentText (level kit) ("unquote " <> inBrace (toTextIndented (atLevel kit 0) e))
     _ :< WT.TauIntro ty ->
@@ -211,7 +212,7 @@ renderImpArgs impArgs =
 
 renderPiIntro ::
   Kit ->
-  AttrL.Attr WT.WeakType ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
   [BinderF WT.WeakType] ->
   [BinderF WT.WeakType] ->
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
@@ -226,7 +227,7 @@ renderPiIntro kit attr impParams expParams defaultParams e =
 
 renderPiIntroHeader ::
   Bool ->
-  AttrL.Attr WT.WeakType ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
   [BinderF WT.WeakType] ->
   [BinderF WT.WeakType] ->
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
@@ -236,6 +237,7 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
     LK.Fix kind isDestinationPassing (_, k, x, codType) ->
       LDK.toText kind
         <> " "
+        <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
         <> showVarWithKind distinct k x
         <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
@@ -243,10 +245,15 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
         <> (if isDestinationPassing then " ->> " else " -> ")
         <> toTextType codType
     LK.Normal _ isDestinationPassing _ ->
-      showSourceImpParams distinct impParams
+      showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+        <> showSourceImpParams distinct impParams
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
         <> (if isDestinationPassing then " =>>" else " =>")
+
+showAttrs :: [T.Text] -> T.Text
+showAttrs attrs =
+  T.concat $ map (<> " ") attrs
 
 showSourceImpParams :: Bool -> [BinderF WT.WeakType] -> T.Text
 showSourceImpParams distinct impParams =
@@ -462,7 +469,7 @@ collectPrintedTypeVars bound ty =
       []
     _ :< WT.TyApp t args ->
       collectPrintedTypeVars bound t ++ concatMap (collectPrintedTypeVars bound) args
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       let bound' = foldr (IntSet.insert . Ident.toInt . getBinderIdent) bound impParams
       let printedBinders = if isForAllShaped piKind then impParams ++ defaultParams else expParams ++ defaultParams
       concatMap (\(_, _, _, t) -> collectPrintedTypeVars bound' t) printedBinders ++ collectPrintedTypeVars bound' cod
@@ -476,7 +483,7 @@ collectPrintedTypeVars bound ty =
       collectPrintedTypeVars bound t
     _ :< WT.Embed t ->
       collectPrintedTypeVars bound t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectPrintedTypeVars bound t
     _ :< WT.PrimType _ ->
       []
@@ -498,7 +505,7 @@ collectPrintedHoles ty =
       []
     _ :< WT.TyApp t args ->
       collectPrintedHoles t ++ concatMap collectPrintedHoles args
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       let binderHoles = concatMap (\(_, _, _, t) -> collectPrintedHoles t)
       if isForAllShaped piKind
         then binderHoles (impParams ++ defaultParams) ++ collectPrintedHoles cod
@@ -513,7 +520,7 @@ collectPrintedHoles ty =
       collectPrintedHoles t
     _ :< WT.Embed t ->
       collectPrintedHoles t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectPrintedHoles t
     _ :< WT.PrimType _ ->
       []
@@ -558,10 +565,10 @@ toTextType' h ty =
               toTextType' h t
         _ ->
           showApp (toTextType' h t) (map (toTextType' h) args)
-    _ :< WT.Pi piKind impParams expParams defaultParams cod ->
+    _ :< WT.Pi piKind piAttrs impParams expParams defaultParams cod ->
       if isForAllShaped piKind
         then showImpParamsForAll' h impParams defaultParams <> toTextType' h cod
-        else showImpParams impParams <> inParen (showDomParamList' h expParams) <> showDefaultBinders' h defaultParams <> showArrow piKind <> toTextType' h cod
+        else showAttrs (AS.reifyAttrs piAttrs) <> showImpParams impParams <> inParen (showDomParamList' h expParams) <> showDefaultBinders' h defaultParams <> showArrow piKind <> toTextType' h cod
     _ :< WT.Data (AttrD.Attr {..}) name es -> do
       if isConstLike
         then showDD h name
@@ -572,8 +579,8 @@ toTextType' h ty =
       "&" <> toTextType' h t
     _ :< WT.Embed t ->
       "$" <> toTextType' h t
-    _ :< WT.Code t ->
-      "'" <> toTextType' h t
+    _ :< WT.Code attrs t ->
+      showAttrs (AS.reifyAttrs attrs) <> "'" <> toTextType' h t
     _ :< WT.PrimType pt ->
       PT.toText pt
     _ :< WT.Void ->
@@ -694,7 +701,7 @@ showVarWithKind distinct k x =
 
 varKindPrefix :: VK.VarKind -> T.Text
 varKindPrefix k =
-  T.concat (map (\attr -> VK.reifyAttr attr <> " ") (VK.attrList k))
+  showAttrs (VK.reifyAttrs (VK.typeAttrs k))
     <> (if VK.isSource k then "+" else "")
     <> (if VK.isMarkedCopy k then "!" else "")
 

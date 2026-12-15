@@ -16,7 +16,9 @@ module Language.Term.Subst
     refresh,
     refreshTypeBinders,
     refreshTermBinders,
-    subst',
+    substDefinition,
+    substAndRefreshDefinition,
+    substDefaultValues,
   )
 where
 
@@ -36,6 +38,7 @@ import Language.Common.LamKind qualified as LK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.VarKind qualified as VK
+import Language.Term.Definition qualified as TD
 import Language.Term.Term qualified as TM
 import Language.Term.Trace qualified as TermTrace
 import Language.Term.TraceSites qualified as TraceSites
@@ -224,16 +227,32 @@ refresh :: Handle -> TM.Term -> IO TM.Term
 refresh h =
   subst (h {shouldRefreshBinders = True}) (typeOnly IntMap.empty)
 
-subst' ::
-  Handle ->
-  Subst ->
-  [BinderF TM.Type] ->
-  TM.Term ->
-  IO ([BinderF TM.Type], TM.Term)
-subst' h sub binders e = do
-  (binders', env) <- substTermBinders h (initialEnv sub) binders
-  e' <- substTerm h env e
-  return (values binders binders', valueOr e e')
+substDefinition :: Handle -> Subst -> TD.Definition -> IO TD.Definition
+substDefinition h sub definition = do
+  let TD.Definition {..} = definition
+  (impParams', env1) <- substTypeBinders h (initialEnv sub) impParams
+  (expParams', env2) <- substTermBinders h env1 expParams
+  (defaultParams', env3) <- substLetSeq h env2 defaultParams
+  codType' <- substTy h env3 codType
+  body' <- substTerm h env3 body
+  return
+    TD.Definition
+      { TD.impParams = values impParams impParams',
+        TD.expParams = values expParams expParams',
+        TD.defaultParams = valueOr defaultParams defaultParams',
+        TD.codType = valueOr codType codType',
+        TD.body = valueOr body body'
+      }
+
+substDefaultValues :: Handle -> Subst -> [(BinderF TM.Type, TM.Term)] -> IO [(BinderF TM.Type, TM.Term)]
+substDefaultValues h sub =
+  mapM $ \(binder, value) -> do
+    value' <- subst h sub value
+    return (binder, value')
+
+substAndRefreshDefinition :: Handle -> Subst -> TD.Definition -> IO TD.Definition
+substAndRefreshDefinition h =
+  substDefinition (h {shouldRefreshBinders = True})
 
 refreshTypeBinders :: Handle -> TypeSubst -> [BinderF TM.Type] -> IO ([BinderF TM.Type], TypeSubst)
 refreshTypeBinders h sub binders = do
@@ -350,29 +369,29 @@ substTerm h env term =
               return Kept
     _ :< TM.VarGlobal {} ->
       return Kept
-    m :< TM.PiIntro (AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
+    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
       newLamID <- Gensym.newCount (gensymHandle h)
       (impParams', env1) <- substTypeBinders h env impParams
       (expParams', env2) <- substTermBinders h env1 expParams
-      (defaultParams', env3) <- substLetSeq h env2 defaultParams
-      let change = changes impParams' <> changes expParams' <> changeOf defaultParams'
+      let change = changes impParams' <> changes expParams'
       let impParams'' = values impParams impParams'
       let expParams'' = values expParams expParams'
-      let defaultParams'' = valueOr defaultParams defaultParams'
-      let lam attr body = m :< TM.PiIntro attr impParams'' expParams'' defaultParams'' body
+      let lam attr defaultParams' body = m :< TM.PiIntro attr impParams'' expParams'' (valueOr defaultParams defaultParams') body
       case lamKind of
         LK.Fix kind isDestinationPassing xt -> do
-          (xt', env4) <- substTermBinder h env3 xt
+          (xt', env3) <- substTermBinder h env2 xt
+          (defaultParams', env4) <- substLetSeq h env3 defaultParams
           e' <- substTerm h env4 e
-          let change' = release env $ change <> changeOf xt' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), identity = newLamID}
-          return $ build change' $ lam attr (valueOr e e')
+          let change' = release env $ change <> changeOf xt' <> changeOf defaultParams' <> changeOf e'
+          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), typeAttrs, identity = newLamID}
+          return $ build change' $ lam attr defaultParams' (valueOr e e')
         LK.Normal name isDestinationPassing codType -> do
+          (defaultParams', env3) <- substLetSeq h env2 defaultParams
           codType' <- substTy h env3 codType
           e' <- substTerm h env3 e
-          let change' = release env $ change <> changeOf codType' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), identity = newLamID}
-          return $ build change' $ lam attr (valueOr e e')
+          let change' = release env $ change <> changeOf defaultParams' <> changeOf codType' <> changeOf e'
+          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), typeAttrs, identity = newLamID}
+          return $ build change' $ lam attr defaultParams' (valueOr e e')
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b
       e' <- substTerm h env e
@@ -482,13 +501,13 @@ substTy h env ty =
       args' <- mapM (substTy h env) args
       let change = changeOf t' <> changes args'
       return $ build change $ m :< TM.TyApp (valueOr t t') (values args args')
-    m :< TM.Pi piKind impParams expParams defaultParams t -> do
+    m :< TM.Pi piKind piAttrs impParams expParams defaultParams t -> do
       (impParams', env1) <- substTypeBinders h env impParams
       (expParams', _) <- substTermBinders h env1 expParams
       (defaultParams', _) <- substTermBinders h env1 defaultParams
       t' <- substTy h env1 t
       let change = release env $ changes impParams' <> changes expParams' <> changes defaultParams' <> changeOf t'
-      return $ build change $ m :< TM.Pi piKind (values impParams impParams') (values expParams expParams') (values defaultParams defaultParams') (valueOr t t')
+      return $ build change $ m :< TM.Pi piKind piAttrs (values impParams impParams') (values expParams expParams') (values defaultParams defaultParams') (valueOr t t')
     m :< TM.Data attr name es -> do
       es' <- mapM (substTy h env) es
       let change = changes es'
@@ -505,10 +524,10 @@ substTy h env ty =
       t' <- substTy h env t
       let change = changeOf t'
       return $ build change $ m :< TM.Embed (valueOr t t')
-    m :< TM.Code t -> do
+    m :< TM.Code attrs t -> do
       t' <- substTy h env t
       let change = changeOf t'
-      return $ build change $ m :< TM.Code (valueOr t t')
+      return $ build change $ m :< TM.Code attrs (valueOr t t')
     _ :< TM.PrimType {} ->
       return Kept
     _ :< TM.Void ->

@@ -1,12 +1,14 @@
 module Kernel.Elaborate.Handle
   ( Handle (..),
     ObligationSite (..),
+    ClosureKind (..),
     TypeObligation (..),
     new,
     fillType,
     ensureUnfoldingBudget,
     inline,
     inlineDefinition,
+    raiseBlockedValue,
     inlineBinder,
     inlineEnv,
   )
@@ -16,6 +18,7 @@ import App.App (App)
 import App.Run (raiseError)
 import Control.Monad (when)
 import Control.Monad.IO.Class (MonadIO (liftIO))
+import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.Maybe (fromMaybe)
@@ -30,6 +33,7 @@ import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def qualified as Definition
 import Kernel.Common.Handle.Global.Env qualified as Env
 import Kernel.Common.Handle.Global.GlobalRemark qualified as GlobalRemark
+import Kernel.Common.Handle.Global.Module qualified as GlobalModule
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.ParamKey qualified as ParamKey
@@ -44,6 +48,7 @@ import Kernel.Common.Handle.Local.Locator qualified as Locator
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Handle.Local.WeakDecl qualified as WeakDecl
 import Kernel.Common.Module (Module (moduleReductionLimit))
+import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Elaborate.Inline qualified as Inline
@@ -54,14 +59,18 @@ import Kernel.Elaborate.Internal.Handle.Hole qualified as Hole
 import Kernel.Elaborate.Internal.Handle.LocalLogs qualified as LocalLogs
 import Kernel.Elaborate.Internal.Handle.WeakType qualified as WeakType
 import Kernel.Elaborate.Internal.WeakTerm.Fill qualified as Fill
+import Kernel.Elaborate.Trace.Render (FrameInfo, renderSourceTrace, resolveTrace)
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
+import Language.Common.Ident (Ident)
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.Term.Stmt qualified as Stmt
 import Language.Term.Subst qualified as TmSubst
 import Language.Term.Term qualified as TM
+import Language.Term.TraceSites qualified as TraceSites
 import Language.WeakTerm.Subst qualified as Subst
 import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Hint (Hint)
@@ -104,6 +113,7 @@ data Handle = Handle
     typeObligations :: IORef [TypeObligation],
     embeddingDefs :: IORef (S.Set DD.DefiniteDescription),
     currentDefinition :: Maybe DD.DefiniteDescription,
+    statementLabel :: T.Text,
     traceConfig :: Trace.Config
   }
 
@@ -114,11 +124,16 @@ data ObligationSite
   | DestinationPassingResult
   | Instantiation
   | LiftTarget
-  | PromoteTarget
   | InlineField
+  | Capture ClosureKind Ident
+  | SwitchKey
+
+data ClosureKind
+  = FunctionClosure
+  | CodeClosure
 
 data TypeObligation
-  = TypeObligation VK.TypeAttr ObligationSite Hint WT.WeakType
+  = TypeObligation AS.AttrSpec ObligationSite Hint WT.WeakType
 
 new :: Gensym.Handle -> Global.Handle -> Trace.Config -> Local.Handle -> Source -> UTCTime -> IO Handle
 new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..}) currentSource cacheTimeStamp = do
@@ -139,6 +154,7 @@ new gensymHandle globalHandle@(Global.Handle {..}) traceConfig (Local.Handle {..
   typeObligations <- newIORef []
   embeddingDefs <- newIORef S.empty
   let currentDefinition = Nothing
+  let statementLabel = ""
   let currentGlobalLocator = Locator.getCurrentGlobalLocator locatorHandle
   return $ Handle {..}
 
@@ -179,8 +195,26 @@ inlineEnv h = do
         InlineEnv.instanceOwner = currentGlobalLocator h,
         InlineEnv.mainModule = mainModule,
         InlineEnv.modulePathMap = modulePathMap h,
-        InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h)
+        InlineEnv.traceHandle = Global.termTraceHandle (globalHandle h),
+        InlineEnv.renderTrace = renderTrace h
       }
+
+renderTrace :: Handle -> [FrameInfo] -> Hint -> T.Text -> IO T.Text
+renderTrace h frameInfos leafHint annotation = do
+  let moduleDir = T.pack $ Env.getMainModuleDir (envHandle h)
+  moduleCacheMap <- GlobalModule.getModuleCacheMap $ Global.moduleHandle (globalHandle h)
+  let mainModule = Module.extractModule $ Env.getMainModule (envHandle h)
+  renderSourceTrace moduleDir (modulePathMap h) (mainModule : Map.elems moduleCacheMap) (statementLabel h) frameInfos leafHint annotation
+
+raiseBlockedValue :: Handle -> Hint -> TraceSites.Blocker -> App a
+raiseBlockedValue h m blocker = do
+  (frameInfos, site) <- liftIO $ resolveTrace (Global.termTraceHandle (globalHandle h)) (TraceSites.blockerTraceID blocker)
+  traceBlock <- liftIO $ renderTrace h frameInfos (fromMaybe m site) (TraceSites.describeTraceBlocker blocker)
+  raiseError m $
+    "Expected a compile-time value, but got "
+      <> TraceSites.describeBlocker blocker
+      <> ":\n\n"
+      <> traceBlock
 
 inlineDefinition :: Handle -> Hint -> Bool -> [BinderF TM.Type] -> TM.Term -> App TM.Term
 inlineDefinition h m traceEnabled params e = do

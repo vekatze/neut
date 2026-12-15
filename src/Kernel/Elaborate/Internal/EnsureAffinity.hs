@@ -164,18 +164,19 @@ analyze h term = do
       analyzeVar h m x
     _ :< TM.VarGlobal {} -> do
       return []
-    m :< TM.PiIntro (AttrL.Attr {lamKind}) impParams expParams defaultParams e -> do
+    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
       let ds = map snd defaultParams
       case lamKind of
         LK.Fix _ isDestinationPassing (mx, _k, x, codType) -> do
           (cs1, h') <- analyzeBinder h (impParams ++ expParams)
-          (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
+          let piKind = PK.makeFunctionKind False isDestinationPassing
+          let piType = m :< TM.Pi piKind typeAttrs impParams expParams (map fst defaultParams) codType
+          liftIO $ insertRelevantVar x h'
+          let hSelf = extendHandle (mx, VK.normal, x, piType) h'
+          (cs2, h'') <- analyzeBinder hSelf (map fst defaultParams)
           cs3 <- concat <$> mapM (analyze h'') ds
           cs4 <- analyzeType h'' codType
-          let piKind = PK.makeFunctionKind False isDestinationPassing
-          let piType = m :< TM.Pi piKind impParams expParams (map fst defaultParams) codType
-          liftIO $ insertRelevantVar x h''
-          cs5 <- analyze (extendHandle (mx, VK.normal, x, piType) h'') e
+          cs5 <- analyze h'' e
           css <- forM (freeTermVarsWithHints term) $ uncurry (analyzeVar h)
           return $ cs1 ++ cs2 ++ cs3 ++ cs4 ++ cs5 ++ concat css
         LK.Normal _ _ codType -> do
@@ -339,7 +340,7 @@ analyzeType h ty =
       cs0 <- analyzeType h t
       css <- mapM (analyzeType h) args
       return $ cs0 ++ concat css
-    _ :< TM.Pi _ impParams expParams defaultParams t -> do
+    _ :< TM.Pi _ _ impParams expParams defaultParams t -> do
       (cs1, h') <- analyzeTypeBinder h impParams
       css <- mapM (analyzeType h') $ map getBinderType (expParams ++ defaultParams) ++ [t]
       return $ cs1 ++ concat css
@@ -352,7 +353,7 @@ analyzeType h ty =
       analyzeType h t
     _ :< TM.Embed t -> do
       analyzeType h t
-    _ :< TM.Code t -> do
+    _ :< TM.Code _ t -> do
       analyzeType h t
     _ :< TM.PrimType {} ->
       return []
@@ -522,8 +523,6 @@ simplifyAffine h dataNameSet (t, orig@(m :< _)) = do
       return []
     _ :< WT.Embed {} ->
       return []
-    _ :< WT.Code tCode ->
-      simplifyAffine h dataNameSet (tCode, orig)
     _ :< WT.PrimType {} -> do
       return []
     _ -> do

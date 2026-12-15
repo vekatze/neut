@@ -1,5 +1,6 @@
 module Kernel.Parse.Internal.Discern.Rule (defineRule) where
 
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind qualified as SK
@@ -33,6 +34,7 @@ makeDef m name e t loc = do
                   name = (name, []),
                   isConstLike = False,
                   isDestinationPassing = False,
+                  typeAttrs = AS.empty,
                   impParams = RT.emptyImpParams,
                   defaultParams = RT.emptyDefaultParams,
                   expParams = RT.emptyParams,

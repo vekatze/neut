@@ -43,10 +43,12 @@ where
 
 import Control.Comonad.Cofree
 import Data.Bifunctor
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Language.Common.Annotation qualified as Annot
 import Language.Common.Attr.Data qualified as AttrD
 import Language.Common.Attr.DataIntro qualified as AttrDI
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.CallSite
 import Language.Common.CodeVariant (CodeVariant)
 import Language.Common.DefiniteDescription qualified as DD
@@ -60,6 +62,7 @@ import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Noema qualified as N
 import Language.Common.Rune qualified as R
 import Language.Common.VarKind (VarKind)
+import Language.Common.VarKind qualified as VK
 import Language.RawTerm.LetKind (LetKind)
 import Language.RawTerm.Name
 import Language.RawTerm.NecessityVariant (NecessityVariant)
@@ -84,12 +87,12 @@ data RawTypeF a
   | TypeHole HoleID
   | TyVar Name
   | TyApp a C (SE.Series a)
-  | Pi (SE.Series (RawBinder a), C) (Params a) (SE.Series (RawBinder a), C) RawPiKind C a Loc
+  | Pi (S.Set VK.TypeAttr, C) (SE.Series (RawBinder a), C) (Params a) (SE.Series (RawBinder a), C) RawPiKind C a Loc
   | Data AttrD.Attr DD.DefiniteDescription [a]
   | Box a
   | BoxNoema a
   | Embed a
-  | Code a
+  | Code (S.Set VK.TypeAttr) a
   | Rune
   | Pointer
   | Void
@@ -124,7 +127,7 @@ data RawTermF a
   = Var Name
   | VarGlobal DD.DefiniteDescription GN.GlobalName
   | PiIntro C FuncInfo
-  | PiIntroFunction C FuncInfo
+  | PiIntroFunction C DefInfo
   | PiElim a C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (MarkedArg a)) C (Maybe (SE.Series (Hint, Key, C, C, a)))
   | PiElimImplicit Name C (SE.Series RawType)
   | PiElimByKey Name C (Maybe (SE.Series RawType)) IsDestinationCall C (SE.Series (KeyValueArg a)) (Maybe (Hint, C, C, a)) -- auxiliary syntax for key-call
@@ -138,7 +141,7 @@ data RawTermF a
   | BoxIntroLift C C (a, C)
   | EmbedIntro C C (a, C)
   | BoxElim NecessityVariant Bool C (PatBinder RawType) C (SE.Series (Hint, VarKind, RawIdent)) C a C Loc C a Loc
-  | CodeIntro CodeVariant C C (a, C)
+  | CodeIntro CodeVariant AS.AttrSpec C C (a, C)
   | CodeElim C C (a, C)
   | TauIntro C (EL RawType)
   | TauElim C (Hint, VarKind, RawIdent, C) C a C Loc C a Loc
@@ -208,6 +211,7 @@ data RawGeistF v a = RawGeist
     name :: (a, C),
     isConstLike :: IsConstLike,
     isDestinationPassing :: IsDestinationPassing,
+    typeAttrs :: AS.AttrSpec,
     impParams :: (SE.Series (RawBinder RawType), C),
     expParams :: Params RawType,
     defaultParams :: (SE.Series (RawBinder RawType, v), C),
@@ -262,7 +266,7 @@ type DefInfo =
   RawDef RawIdent
 
 type FuncInfo =
-  RawDef (Maybe T.Text)
+  RawDef ()
 
 data GeistKeys = GeistKeys
   { geistImpKeys :: [Key],
@@ -300,9 +304,10 @@ lam loc m varList codType e =
           { geist =
               RawGeist
                 { hint = m,
-                  name = (Nothing, []),
+                  name = ((), []),
                   isConstLike = False,
                   isDestinationPassing = False,
+                  typeAttrs = AS.empty,
                   impParams = (SE.emptySeries (Just SE.Angle) SE.Comma, []),
                   defaultParams = (SE.emptySeries (Just SE.Bracket) SE.Comma, []),
                   expParams = (SE.assoc $ SE.fromList SE.Paren SE.Comma varList, []),

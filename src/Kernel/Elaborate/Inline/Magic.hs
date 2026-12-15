@@ -120,7 +120,7 @@ evaluateInspectType h m moduleID typeExpr = do
       returnTypeValueIntValue m moduleID TypeValue.Opaque
     _ :< TM.Box t ->
       returnTypeValueIntValue m moduleID $ TypeValue.BoxT t
-    _ :< TM.Code _ ->
+    _ :< TM.Code {} ->
       returnTypeValueIntValue m moduleID TypeValue.Opaque
     _ :< TM.PrimType (PT.Int size) ->
       returnTypeValueIntValue m moduleID (TypeValue.fromIntSize size)

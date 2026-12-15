@@ -142,8 +142,8 @@ trope local {
   }
 }
 
-define expect(label: &string, actual: &string, expected: &string) -> unit {
-  assert(label, eq-string(actual, expected))
+define expect(label: &string, found: &string, expected: &string) -> unit {
+  assert(label, eq-string(found, expected))
 }
 
 define plain-call() -> unit {
@@ -232,12 +232,7 @@ define invoke-does-not-persist() -> unit {
   expect("[persist] after macro call", describe(True), default-describe-string)
 }
 
-define code-outside-invoke() -> '&string {
-  invoke secondary;
-  quote {describe(True)}
-}
-
-define code-inside-invoke() -> '&string {
+define-meta code-inside-invoke() -> '&string {
   quote {
     invoke secondary;
     describe(True)
@@ -260,10 +255,31 @@ define-meta place-code-from-caller(c: '&string) -> '&string {
 }
 
 define invoke-at-placement() -> unit {
-  expect("[placement] invoke outside quote", magic cast('&string, &string, code-outside-invoke()), default-describe-string);
-  expect("[placement] invoke inside quote", magic cast('&string, &string, code-inside-invoke()), secondary-describe-bool-string);
+  expect("[placement] invoke inside quote", code-inside-invoke::(), secondary-describe-bool-string);
   expect("[placement] code built before invoke", place-code-built-before::(True), secondary-describe-bool-string);
   expect("[placement] code from caller", place-code-from-caller::(describe(True)), secondary-describe-bool-string)
+}
+
+define invoke-after-function() -> unit {
+  let written = {
+    let f = (x: bool) => {describe(x)};
+    {
+      invoke secondary;
+      f(True)
+    }
+  };
+  let spliced =
+    unquote {
+      quote {
+        let f = (x: bool) => {describe(x)};
+        {
+          invoke secondary;
+          f(True)
+        }
+      }
+    };
+  expect("[placement] a function written before invoke", written, default-describe-string);
+  expect("[placement] a function written before invoke in spliced code", spliced, default-describe-string)
 }
 
 template constructor-name<_: (a: type) -> type>() -> &string {
@@ -289,6 +305,7 @@ define main() -> unit {
   define-meta-invoke-plain();
   define-meta-invoke-under-secondary();
   invoke-at-placement();
+  invoke-after-function();
   no-invoke-leak-across-inline();
   expect("[]: announce bool", announce(True), default-announce-string);
   expect("[]: describe bool", describe(True), default-describe-string);

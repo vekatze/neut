@@ -29,7 +29,7 @@ import Logger.Hint
 checkStmt :: Global.Handle -> Module.Module -> Stmt.Stmt -> App ()
 checkStmt globalHandle currentModule stmt =
   case stmt of
-    Stmt.StmtDefineTerm _ _ _ _ name impParams expParams defaultParams codType _ -> do
+    Stmt.StmtDefineTerm _ _ _ _ _ name impParams expParams defaultParams codType _ -> do
       let binderList = impParams ++ expParams ++ map fst defaultParams
       checkSignatureTypeList globalHandle currentModule name $ collectBinderTypes binderList ++ [codType]
     Stmt.StmtDefineType _ stmtKind _ name impParams expParams defaultParams codType body -> do
@@ -126,7 +126,7 @@ collectTypeDDs typ =
       [(m, name)]
     _ :< TM.TyApp t args ->
       concatMap collectTypeDDs (t : args)
-    _ :< TM.Pi _ impParams expParams defaultParams codType ->
+    _ :< TM.Pi _ _ impParams expParams defaultParams codType ->
       concatMap collectTypeDDs $
         collectBinderTypes (impParams ++ expParams ++ defaultParams) ++ [codType]
     m :< TM.Data _ name args ->
@@ -137,7 +137,7 @@ collectTypeDDs typ =
       collectTypeDDs t
     _ :< TM.Embed t ->
       collectTypeDDs t
-    _ :< TM.Code t ->
+    _ :< TM.Code _ t ->
       collectTypeDDs t
     _ :< TM.PrimType {} ->
       []

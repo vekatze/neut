@@ -27,6 +27,7 @@ import Kernel.Elaborate.Stuck qualified as Stuck
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Arity qualified as Arity
 import Language.Common.Attr.VarGlobal qualified as AttrVG
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.HoleID qualified as HID
@@ -81,8 +82,8 @@ constraintToRemark :: Handle -> THS.TypeHoleSubst -> C.Constraint -> App L.Log
 constraintToRemark h sub c = do
   case c of
     C.Eq expected found -> do
-      expected' <- fillAsMuchAsPossible h sub expected
-      found' <- fillAsMuchAsPossible h sub found
+      expected' <- fillAsMuchAsPossible h sub expected >>= fillAttrHoles h
+      found' <- fillAsMuchAsPossible h sub found >>= fillAttrHoles h
       message <- liftIO $ makeEqErrorMessage h expected' found'
       return $ L.newLog (WT.getTypeHint found) L.Error message
 
@@ -91,6 +92,19 @@ fillAsMuchAsPossible h sub e = do
   if THS.fillableType e sub
     then fillType h sub e >>= fillAsMuchAsPossible h sub
     else return e
+
+fillAttrHoles :: Handle -> WT.WeakType -> App WT.WeakType
+fillAttrHoles h (m :< t) = do
+  t' <- traverse (fillAttrHoles h) t
+  case t' of
+    WT.Pi piKind piAttrs impParams expParams defaultParams cod -> do
+      piAttrs' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) piAttrs
+      return $ m :< WT.Pi piKind piAttrs' impParams expParams defaultParams cod
+    WT.Code attrs inner -> do
+      attrs' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs
+      return $ m :< WT.Code attrs' inner
+    _ ->
+      return $ m :< t'
 
 makeEqErrorMessage :: Handle -> WT.WeakType -> WT.WeakType -> IO T.Text
 makeEqErrorMessage h expected found = do
@@ -129,7 +143,7 @@ collectGlobalDDs ty =
       [dd]
     _ :< WT.TyApp t args ->
       collectGlobalDDs t ++ concatMap collectGlobalDDs args
-    _ :< WT.Pi _ impParams expParams defaultParams cod ->
+    _ :< WT.Pi _ _ impParams expParams defaultParams cod ->
       concatMap (\(_, _, _, t) -> collectGlobalDDs t) (impParams ++ expParams ++ defaultParams)
         ++ collectGlobalDDs cod
     _ :< WT.Data _ dd args ->
@@ -140,7 +154,7 @@ collectGlobalDDs ty =
       collectGlobalDDs t
     _ :< WT.Embed t ->
       collectGlobalDDs t
-    _ :< WT.Code t ->
+    _ :< WT.Code _ t ->
       collectGlobalDDs t
     _ :< WT.Resource dd _ ->
       [dd]
@@ -168,8 +182,9 @@ simplify h susList constraintList =
       if WT.eqType expected found
         then simplify h susList cs
         else do
+          let suspend = simplify h (C.SuspendedConstraint (S.union (holesType expected) (holesType found), headConstraint) : susList) cs
           case (expected, found) of
-            (_ :< WT.Pi piKind1 impParams1 expParams1 defaultParams1 cod1, _ :< WT.Pi piKind2 impParams2 expParams2 defaultParams2 cod2)
+            (_ :< WT.Pi piKind1 attrs1 impParams1 expParams1 defaultParams1 cod1, _ :< WT.Pi piKind2 attrs2 impParams2 expParams2 defaultParams2 cod2)
               | piKind1 == piKind2,
                 -- `source` is part of the type, and unification on it is exact.
                 map isSourceBinder expParams1 == map isSourceBinder expParams2,
@@ -177,10 +192,14 @@ simplify h susList constraintList =
                 length impParams1 == length impParams2,
                 sameDefaultParams defaultParams1 defaultParams2,
                 length expParams1 == length expParams2 -> do
-                  let types1 = map getBinderType (expParams1 ++ defaultParams1) ++ [cod1]
-                  let types2 = map getBinderType (expParams2 ++ defaultParams2) ++ [cod2]
-                  cs' <- liftIO $ simplifyBinder h orig (impParams1, types1) (impParams2, types2)
-                  simplify h susList $ cs' ++ cs
+                  attrsAgree <- unifyAttrs h attrs1 attrs2
+                  if attrsAgree
+                    then do
+                      let types1 = map getBinderType (expParams1 ++ defaultParams1) ++ [cod1]
+                      let types2 = map getBinderType (expParams2 ++ defaultParams2) ++ [cod2]
+                      cs' <- liftIO $ simplifyBinder h orig (impParams1, types1) (impParams2, types2)
+                      simplify h susList $ cs' ++ cs
+                    else suspend
             (_ :< WT.Data _ name1 es1, _ :< WT.Data _ name2 es2)
               | name1 == name2,
                 length es1 == length es2 -> do
@@ -192,8 +211,11 @@ simplify h susList constraintList =
               simplify h susList $ (C.Eq t1 t2, orig) : cs
             (_ :< WT.Embed t1, _ :< WT.Embed t2) ->
               simplify h susList $ (C.Eq t1 t2, orig) : cs
-            (_ :< WT.Code t1, _ :< WT.Code t2) ->
-              simplify h susList $ (C.Eq t1 t2, orig) : cs
+            (_ :< WT.Code attrs1 t1, _ :< WT.Code attrs2 t2) -> do
+              attrsAgree <- unifyAttrs h attrs1 attrs2
+              if attrsAgree
+                then simplify h susList $ (C.Eq t1 t2, orig) : cs
+                else suspend
             (t1, t2) -> do
               sub <- liftIO $ Hole.getTypeSubst (holeHandle h)
               let fvs1 = freeVarsType t1
@@ -216,7 +238,6 @@ simplify h susList constraintList =
                   t2' <- fillType h s2 t2
                   simplify h susList $ (C.Eq t1 t2', orig) : cs
                 (Nothing, Nothing) -> do
-                  let holes = S.union holes1 holes2
                   defMap <- liftIO $ WeakTypeDef.get (weakTypeDefHandle h)
                   case (Stuck.asStuckType t1, Stuck.asStuckType t2) of
                     (Just (Stuck.Hole hole1 ies1, _ :< Stuck.Base), _)
@@ -263,7 +284,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
+                              suspend
                       | Just lam1 <- Map.lookup g1 defMap,
                         Just lam2 <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -273,7 +294,7 @@ simplify h susList constraintList =
                             (Just t1', Just t2') -> do
                               simplify h' susList $ (C.Eq t1' t2', orig) : cs
                             _ ->
-                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
+                              suspend
                     (Just (Stuck.VarGlobal g1, ctx1), _)
                       | Just lam <- Map.lookup g1 defMap -> do
                           let h' = increment h
@@ -282,7 +303,7 @@ simplify h susList constraintList =
                             Just t1' -> do
                               simplify h' susList $ (C.Eq t1' t2, orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
+                              suspend
                     (_, Just (Stuck.VarGlobal g2, ctx2))
                       | Just lam <- Map.lookup g2 defMap -> do
                           let h' = increment h
@@ -291,9 +312,26 @@ simplify h susList constraintList =
                             Just t2' -> do
                               simplify h' susList $ (C.Eq t1 t2', orig) : cs
                             Nothing -> do
-                              simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
+                              suspend
                     _ -> do
-                      simplify h (C.SuspendedConstraint (holes, headConstraint) : susList) cs
+                      suspend
+
+unifyAttrs :: Handle -> AS.AttrSpec -> AS.AttrSpec -> App Bool
+unifyAttrs h attrs1 attrs2 = do
+  attrs1' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs1
+  attrs2' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) attrs2
+  case (attrs1', attrs2') of
+    (AS.Inferred hole1, AS.Inferred hole2)
+      | hole1 == hole2 ->
+          return True
+    (AS.Inferred hole1, _) -> do
+      liftIO $ Hole.insertAttrSubst (holeHandle h) hole1 attrs2'
+      return True
+    (_, AS.Inferred hole2) -> do
+      liftIO $ Hole.insertAttrSubst (holeHandle h) hole2 attrs1'
+      return True
+    (AS.Declared s1, AS.Declared s2) ->
+      return $ s1 == s2
 
 {-# INLINE resolveHole #-}
 resolveHole ::
@@ -380,7 +418,7 @@ binderTypeAttrs (_, k, _, _) =
 sameDefaultParams :: [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> Bool
 sameDefaultParams defaultParams1 defaultParams2 =
   length defaultParams1 == length defaultParams2
-    && and (zipWith (\(_, k1, x1, _) (_, k2, x2, _) -> k1 == k2 && Ident.toText x1 == Ident.toText x2) defaultParams1 defaultParams2)
+    && and (zipWith (\(_, k1, x1, _) (_, k2, x2, _) -> VK.withoutCopy k1 == VK.withoutCopy k2 && Ident.toText x1 == Ident.toText x2) defaultParams1 defaultParams2)
 
 increment :: Handle -> Handle
 increment h = do

@@ -64,10 +64,10 @@ import Kernel.Elaborate.Internal.TypeUtil (inlineType)
 import Kernel.Elaborate.Internal.TypeUtil qualified as TypeUtil
 import Kernel.Elaborate.Internal.Unify qualified as Unify
 import Kernel.Elaborate.PublicSignature qualified as PublicSignature
-import Kernel.Elaborate.Trace qualified as ElaborateTrace
 import Kernel.Elaborate.TypeHoleSubst qualified as THS
 import Language.Common.Annotation qualified as AN
 import Language.Common.Attr.Lam qualified as AttrL
+import Language.Common.AttrSpec qualified as AS
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.BaseName qualified as BN
 import Language.Common.BasePrimType qualified as BPT
@@ -91,7 +91,6 @@ import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsConstLike (IsConstLike)
 import Language.Common.IsDestinationPassing (IsDestinationPassing)
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
@@ -171,7 +170,7 @@ analyzeStmtList h stmtList = do
 getDefinedNames :: WeakStmt -> [DD.DefiniteDescription]
 getDefinedNames stmt =
   case stmt of
-    WeakStmtDefineTerm _ _ _ _ name _ _ _ _ _ ->
+    WeakStmtDefineTerm _ _ _ _ _ name _ _ _ _ _ ->
       [name]
     WeakStmtDefineType _ _ _ name _ _ _ _ _ ->
       [name]
@@ -206,25 +205,24 @@ reportTrace :: Handle -> Report.TracePhase -> T.Text -> WeakStmt -> IO ()
 reportTrace h phase stage stmt = do
   modulePathMap <- ModulePath.get $ Global.modulePathHandle (globalHandle h)
   case stmt of
-    WeakStmtDefineTerm _ isDestinationPassing stmtKind _ name _ expParams _ cod body
+    WeakStmtDefineTerm _ isDestinationPassing typeAttrs stmtKind _ name _ expParams _ cod body
       | Trace.matches (traceConfig h) modulePathMap phase name ->
           Logger.trace (Global.loggerHandle $ globalHandle h) $
-            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing name expParams cod body
+            "[" <> stage <> "]\n" <> toTextDefinition stmtKind isDestinationPassing typeAttrs name expParams cod body
     _ ->
       return ()
 
 toTextDefinition ::
   SK.StmtKindTerm WT.WeakType ->
   IsDestinationPassing ->
+  S.Set VK.TypeAttr ->
   DD.DefiniteDescription ->
   [BinderF WT.WeakType] ->
   WT.WeakType ->
   WT.WeakTerm ->
   T.Text
-toTextDefinition stmtKind isDestinationPassing name expParams cod body =
-  SK.toText stmtKind
-    <> " "
-    <> DD.localLocator name
+toTextDefinition stmtKind isDestinationPassing typeAttrs name expParams cod body =
+  T.unwords ([SK.toText stmtKind] ++ VK.reifyAttrs typeAttrs ++ [DD.localLocator name])
     <> "("
     <> T.intercalate ", " (map toTextBinder expParams)
     <> ") "
@@ -255,6 +253,7 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
   liftIO $ mapM_ (reportTrace h Report.TermPhase "term" . weakenStmt) stmtList'
   mapM_ (detectCyclicTypes h) stmtList'
   generatedStmtList <- liftIO $ reverse <$> readIORef (pendingInstanceDefs h)
+  register h $ mconcat $ map (makeRegistration (Just IntSet.empty)) generatedStmtList
   mapM_ (ensureEmbeddableInstance h) generatedStmtList
   let stmtList'' = stmtList' ++ generatedStmtList
   typeObligationList <- liftIO $ reverse <$> readIORef (typeObligations h)
@@ -281,15 +280,30 @@ synthesizeStmtList h t logs topLevelReferences stmtList = do
 
 elaborateStmt :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt h stmt = do
-  (stmtList, remarks) <- elaborateStmt' h stmt
-  mapM_ (ensureEmbeddableStmt h) stmtList
+  let h' = h {statementLabel = getStatementLabel stmt}
+  (stmtList, remarks) <- elaborateStmt' h' stmt
+  mapM_ (ensureEmbeddableStmt h') stmtList
   liftIO $ writeIORef (instanceTable h) mempty
   return (stmtList, remarks)
+
+getStatementLabel :: WeakStmt -> T.Text
+getStatementLabel stmt =
+  case stmt of
+    WeakStmtDefineTerm _ _ _ stmtKind _ x _ _ _ _ _ ->
+      SK.toText stmtKind <> " " <> DD.bodyPathText x
+    WeakStmtDefineType _ SK.Alias _ x _ _ _ _ _ ->
+      "alias " <> DD.bodyPathText x
+    WeakStmtDefineType _ SK.Data {} _ x _ _ _ _ _ ->
+      "data " <> DD.bodyPathText x
+    WeakStmtDefineResource _ _ dd _ _ _ _ _ ->
+      "resource " <> DD.bodyPathText dd
+    _ ->
+      ""
 
 elaborateStmt' :: Handle -> WeakStmt -> App ([Stmt], [L.Log])
 elaborateStmt' h stmt = do
   case stmt of
-    WeakStmtDefineTerm isConstLike isDestinationPassing stmtKind m x impParams expParams defaultParams codType e -> do
+    WeakStmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind m x impParams expParams defaultParams codType e -> do
       stmtKind' <- elaborateStmtKindTerm h stmtKind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
@@ -319,6 +333,7 @@ elaborateStmt' h stmt = do
               defaultParamsForSelf
               e'
               codType'
+              typeAttrs
               mDefKind
               IntSet.empty
         _ ->
@@ -337,16 +352,15 @@ elaborateStmt' h stmt = do
         return (binder', value')
       expParams'' <- mapM (inlineBinder h) expParams'
       codType'' <- inlineType h m codType'
-      (eFinal, traceSiteIDs) <-
-        liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e''
+      (eFinal, defaultParamsFinal, traceSiteIDs) <-
+        liftIO $ prepareDefinitionTrace (Global.termTraceHandle $ globalHandle h) mDefKind e'' defaultParams''
       when isConstLike $ do
         let mBody :< _ = e'
-        forM_ (TraceSites.findBlocker eFinal) $ \blocker ->
-          reportConstantEvaluationFailure h x mBody blocker
+        forM_ (TraceSites.findBlocker eFinal) $ raiseBlockedValue h mBody
       PublicSignature.checkStmt (globalHandle h) (Source.sourceModule $ currentSource h) $
-        StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
+        StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' (SavedHint m) x impParams' expParams' defaultParams' codType' e'
       let result =
-            StmtDefineTerm isConstLike isDestinationPassing stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' eFinal
+            StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' (SavedHint m) x impParams'' expParams'' defaultParamsFinal codType'' eFinal
       register h $ makeRegistration (Just traceSiteIDs) result
       return ([result], remarks)
     WeakStmtDefineType isConstLike stmtKind m x impParams expParams defaultParams codType body -> do
@@ -373,7 +387,7 @@ elaborateStmt' h stmt = do
             StmtDefineType isConstLike stmtKind' (SavedHint m) x impParams'' expParams'' defaultParams'' codType'' body''
       register h $ makeRegistration Nothing result
       return ([result], [])
-    WeakStmtDefineResource m isActual dd resourceID unitType discarder copier resourceSize -> do
+    WeakStmtDefineResource m attrs dd resourceID unitType discarder copier resourceSize -> do
       discarder' <- elaborate' h discarder
       copier' <- elaborate' h copier
       resourceSize' <- elaborate' h resourceSize
@@ -389,7 +403,7 @@ elaborateStmt' h stmt = do
         Nothing ->
           raiseError mSize "Could not reduce the size of this resource into an integer"
       unitType'' <- inlineType h m unitType'
-      let result = StmtDefineResource (SavedHint m) isActual dd resourceID unitType'' discarder'' copier'' resourceSize''
+      let result = StmtDefineResource (SavedHint m) attrs dd resourceID unitType'' discarder'' copier'' resourceSize''
       register h $ makeRegistration Nothing result
       return ([result], remarks)
     WeakStmtTrope m name tropeEntryList -> do
@@ -478,19 +492,17 @@ makeFunctionTerm ::
   TM.Term ->
   TM.Term
 makeFunctionTerm m impParams expParams defaultParams codType body = do
-  let dummyAttr = AttrL.Attr {lamKind = LK.Normal Nothing False codType, identity = 0}
+  let dummyAttr = AttrL.normal 0 codType
   m :< TM.PiIntro dummyAttr impParams expParams defaultParams body
 
 ensureEmbeddableStmt :: Handle -> Stmt -> App ()
 ensureEmbeddableStmt h stmt =
   case stmt of
-    StmtDefineTerm _ _ stmtKind _ x _ _ defaultParams _ e ->
-      unless (SK.isDeferredStmtKind stmtKind) $ do
-        let headLabel = SK.toText stmtKind <> " " <> DD.bodyPathText x
-        mapM_ (ensureEmbeddable h headLabel) (e : map snd defaultParams)
-    StmtDefineResource _ _ x _ _ discarder copier resourceSize -> do
-      let headLabel = "resource " <> DD.bodyPathText x
-      mapM_ (ensureEmbeddable h headLabel) [discarder, copier, resourceSize]
+    StmtDefineTerm _ _ _ stmtKind _ _ _ _ defaultParams _ e ->
+      unless (SK.isDeferredStmtKind stmtKind) $
+        mapM_ (ensureEmbeddable h) (e : map snd defaultParams)
+    StmtDefineResource _ _ _ _ _ discarder copier resourceSize ->
+      mapM_ (ensureEmbeddable h) [discarder, copier, resourceSize]
     StmtDefineType {} ->
       return ()
     StmtTrope {} ->
@@ -507,36 +519,26 @@ ensureEmbeddableStmt h stmt =
 ensureEmbeddableInstance :: Handle -> Stmt -> App ()
 ensureEmbeddableInstance h stmt =
   case stmt of
-    StmtDefineTerm _ _ _ _ x _ _ _ _ e ->
-      ensureEmbeddable h ("instance " <> DD.bodyPathText x) e
+    StmtDefineTerm _ _ _ _ _ x _ _ defaultParams _ e ->
+      mapM_ (ensureEmbeddable (h {statementLabel = "instance " <> DD.bodyPathText x})) (e : map snd defaultParams)
     _ ->
       return ()
-
-reportConstantEvaluationFailure :: Handle -> DD.DefiniteDescription -> Hint -> TraceSites.Blocker -> App a
-reportConstantEvaluationFailure h constantName bodyHint blocker = do
-  let headLabel = "constant " <> DD.bodyPathText constantName
-  traceBlock <- liftIO $ ElaborateTrace.renderFailureTrace h headLabel bodyHint blocker
-  raiseError bodyHint $
-    "Expected a compile-time value, but got "
-      <> TraceSites.describeBlocker blocker
-      <> ":\n\n"
-      <> traceBlock
 
 logPosition :: SavedHint -> (FilePath, Loc)
 logPosition (SavedHint m) =
   (hintFilePath m, hintLocation m)
 
 checkTypeObligation :: Handle -> TypeObligation -> App [L.Log]
-checkTypeObligation h obligation =
-  case obligation of
-    TypeObligation attr site m t -> do
-      t' <- elaborateType h t >>= inlineType h m
-      result <- checkTypeAttr h attr m t'
-      case result of
-        Right () ->
-          return []
-        Left message ->
-          return [L.newLog m LL.Error $ obligationErrorMessage attr site message]
+checkTypeObligation h (TypeObligation spec site m t) = do
+  attrs <- elaborateAttrSpec h m spec
+  t' <- elaborateType h t >>= inlineType h m
+  fmap concat $ forM (S.toAscList attrs) $ \attr -> do
+    result <- checkTypeAttr h attr m t'
+    case result of
+      Right () ->
+        return []
+      Left message ->
+        return [L.newLog m LL.Error $ obligationErrorMessage attrs attr site message]
 
 checkTypeAttr :: Handle -> VK.TypeAttr -> Hint -> TM.Type -> App (Either T.Text ())
 checkTypeAttr h attr m t =
@@ -544,10 +546,12 @@ checkTypeAttr h attr m t =
     VK.Sized ->
       fmap (const ()) <$> resolveMixedOrError h S.empty m t
     VK.Actual ->
-      checkActualityType h S.empty m t
+      checkStructuralAttr h attr S.empty m t
+    VK.Sync ->
+      checkStructuralAttr h attr S.empty m t
 
-obligationErrorMessage :: VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
-obligationErrorMessage attr site message =
+obligationErrorMessage :: S.Set VK.TypeAttr -> VK.TypeAttr -> ObligationSite -> T.Text -> T.Text
+obligationErrorMessage attrs attr site message =
   case site of
     SourcePassingParam ->
       "A source-passing parameter cannot have " <> message <> "."
@@ -557,14 +561,24 @@ obligationErrorMessage attr site message =
       "A parameter declared `" <> VK.reifyAttr attr <> "` cannot be instantiated with " <> message <> "."
     LiftTarget ->
       "`lift` cannot be used on " <> message <> "."
-    PromoteTarget ->
-      "`promote` cannot be used on " <> message <> "."
     InlineField ->
       "An inline field cannot have " <> message <> "."
+    Capture closureKind x ->
+      describeClosureKind closureKind <> " with `" <> T.unwords (VK.reifyAttrs attrs) <> "` cannot capture `" <> Ident.toText x <> "` of " <> message <> "."
+    SwitchKey ->
+      describeClosureKind CodeClosure <> " with `" <> T.unwords (VK.reifyAttrs attrs) <> "` cannot use a key of " <> message <> "."
+
+describeClosureKind :: ClosureKind -> T.Text
+describeClosureKind closureKind =
+  case closureKind of
+    FunctionClosure ->
+      "A function"
+    CodeClosure ->
+      "Code"
 
 declareTypeAttrs :: Handle -> VK.VarKind -> Ident -> App ()
 declareTypeAttrs h k x = do
-  let attrs = S.unions $ map VK.attrClosure $ VK.attrList k
+  let attrs = VK.typeAttrs k
   unless (S.null attrs) $
     liftIO $
       modifyIORef' (attributedTypeVars h) $
@@ -579,15 +593,15 @@ undeclaredTypeVarMessage :: VK.TypeAttr -> Ident -> T.Text
 undeclaredTypeVarMessage attr x =
   "the type variable `" <> Ident.toText x <> "`, which is not declared `" <> VK.reifyAttr attr <> "`"
 
-checkActualityType :: Handle -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text ())
-checkActualityType h dataNameSet m t = do
+checkStructuralAttr :: Handle -> VK.TypeAttr -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text ())
+checkStructuralAttr h attr dataNameSet m t = do
   t' <- inlineType h m t
   case t' of
     _ :< TM.Tau ->
       return $ Right ()
     _ :< TM.Data _ dataName dataArgs -> do
       let dataNameSet' = S.insert dataName dataNameSet
-      resultFromArgs <- checkActualityTypeList h dataNameSet' m dataArgs
+      resultFromArgs <- checkStructuralAttrList h attr dataNameSet' m dataArgs
       case resultFromArgs of
         Left message ->
           return $ Left message
@@ -599,11 +613,18 @@ checkActualityType h dataNameSet m t = do
               forM_ (concatMap DI.consImpParams consInfoList) $ \(_, k, x, _) ->
                 declareTypeAttrs h k x
               let consParamTypes = map (\(_, _, _, consParamType) -> consParamType) $ concatMap DI.consParams consInfoList
-              checkActualityTypeList h dataNameSet' m consParamTypes
+              checkStructuralAttrList h attr dataNameSet' m consParamTypes
     _ :< TM.Box tInner ->
-      checkActualityType h dataNameSet m tInner
-    _ :< TM.Code tInner ->
-      checkActualityType h dataNameSet m tInner
+      checkStructuralAttr h attr dataNameSet m tInner
+    _ :< TM.BoxNoema tInner
+      | VK.isPreservedByNoema attr ->
+          checkStructuralAttr h attr dataNameSet m tInner
+    _ :< TM.Pi _ attrs _ _ _ _
+      | S.member attr attrs ->
+          return $ Right ()
+    _ :< TM.Code attrs _
+      | S.member attr attrs ->
+          return $ Right ()
     _ :< TM.Embed _ ->
       return $ Right ()
     _ :< TM.PrimType {} ->
@@ -611,30 +632,30 @@ checkActualityType h dataNameSet m t = do
     _ :< TM.Void ->
       return $ Right ()
     _ :< TM.Resource dd _ -> do
-      isActual <- liftIO $ Resource.isActual (Global.resourceHandle (globalHandle h)) dd
-      if isActual
+      hasAttr <- liftIO $ Resource.hasAttr (Global.resourceHandle (globalHandle h)) attr dd
+      if hasAttr
         then return $ Right ()
-        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `resource-actual`"
+        else return $ Left $ "the resource `" <> showDD h dd <> "`, which is not declared `" <> VK.reifyAttr attr <> "`"
     _ :< TM.TyVar x -> do
-      isActual <- hasTypeAttr h VK.Actual x
-      if isActual
+      hasAttr <- hasTypeAttr h attr x
+      if hasAttr
         then return $ Right ()
-        else return $ Left $ undeclaredTypeVarMessage VK.Actual x
+        else return $ Left $ undeclaredTypeVarMessage attr x
     _ ->
-      return $ Left $ "the type `" <> toTextType (weakenType t') <> "`, whose values might be noetic"
+      return $ Left $ "the type `" <> toTextType (weakenType t') <> "`, which is not `" <> VK.reifyAttr attr <> "`"
 
-checkActualityTypeList :: Handle -> S.Set DD.DefiniteDescription -> Hint -> [TM.Type] -> App (Either T.Text ())
-checkActualityTypeList h dataNameSet m ts =
+checkStructuralAttrList :: Handle -> VK.TypeAttr -> S.Set DD.DefiniteDescription -> Hint -> [TM.Type] -> App (Either T.Text ())
+checkStructuralAttrList h attr dataNameSet m ts =
   case ts of
     [] ->
       return $ Right ()
     t : rest -> do
-      result <- checkActualityType h dataNameSet m t
+      result <- checkStructuralAttr h attr dataNameSet m t
       case result of
         Left message ->
           return $ Left message
         Right () ->
-          checkActualityTypeList h dataNameSet m rest
+          checkStructuralAttrList h attr dataNameSet m rest
 
 makeRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeRegistration knownTraceSiteIDs stmt =
@@ -643,27 +664,27 @@ makeRegistration knownTraceSiteIDs stmt =
 makeTermRegistration :: Maybe IntSet.IntSet -> Stmt -> Registration
 makeTermRegistration knownTraceSiteIDs stmt =
   case stmt of
-    StmtDefineTerm isConstLike isDestinationPassing stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
+    StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind (SavedHint m) f impParams expParams defaultParams t e -> do
       let traceSiteIDs = fromMaybe (TraceSites.traceIDSet e) knownTraceSiteIDs
-      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.fromStmtKind stmtKind isConstLike isDestinationPassing) typeAttrs impParams expParams (map fst defaultParams) t
       let defKind = stmtKindToDefKind stmtKind defaultParams
       mempty
         { typeEntries = [(f, weakenType piType)],
-          definitionEntries = Definition.makeEntry f impParams expParams defaultParams e t defKind traceSiteIDs
+          definitionEntries = Definition.makeEntry f impParams expParams defaultParams e t typeAttrs defKind traceSiteIDs
         }
     StmtDefineType isConstLike stmtKind (SavedHint m) f impParams expParams defaultParams t body -> do
       let allParams = impParams ++ expParams ++ map fst defaultParams
-      let piType = m :< TM.Pi (PK.Normal isConstLike) impParams expParams (map fst defaultParams) t
+      let piType = m :< TM.Pi (PK.Normal isConstLike) S.empty impParams expParams (map fst defaultParams) t
       mempty
         { typeEntries = [(f, weakenType piType)],
           dataInfoEntries = makeDataInfoEntries f stmtKind,
           typeDefEntries = [(f, TypeDef.TypeDefInfo allParams body)]
         }
-    StmtDefineResource (SavedHint m) isActual dd resourceID _ _ _ resourceSize ->
+    StmtDefineResource (SavedHint m) attrs dd resourceID _ _ _ resourceSize ->
       mempty
-        { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) [] [] [] (m :< TM.Tau)))],
+        { typeEntries = [(dd, weakenType (m :< TM.Pi (PK.Normal True) S.empty [] [] [] (m :< TM.Tau)))],
           typeDefEntries = [(dd, TypeDef.TypeDefInfo [] (m :< TM.Resource dd resourceID))],
-          resourceEntries = [(dd, Resource.ResourceInfo layout isActual) | layout <- toList $ Resource.layoutOf resourceSize]
+          resourceEntries = [(dd, Resource.ResourceInfo layout attrs) | layout <- toList $ Resource.layoutOf resourceSize]
         }
     StmtTrope _ name tropeEntryList ->
       mempty {tropeEntries = [(name, tropeEntryList)]}
@@ -776,11 +797,16 @@ resolveFieldLayout h (m, k, _, t) =
 
 inlineFieldError :: T.Text -> T.Text
 inlineFieldError =
-  obligationErrorMessage VK.Sized InlineField
+  obligationErrorMessage (S.singleton VK.Sized) VK.Sized InlineField
 
 data InlineSize
   = StaticBytes Int Int
   | RuntimeSize
+
+getClosureSize :: Handle -> InlineSize
+getClosureSize h = do
+  let closureLayout = DI.closureLayout (dataSizeOf h)
+  StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
 
 resolveMixedOrError :: Handle -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text InlineSize)
 resolveMixedOrError h visited m ty =
@@ -812,9 +838,8 @@ resolveMixedOrError h visited m ty =
           return $ Left $ "the resource `" <> showDD h dataName <> "`, whose size is not fixed"
         Nothing ->
           return $ Left $ "the resource `" <> showDD h dataName <> "`, whose size is not known"
-    _ :< TM.Pi {} -> do
-      let closureLayout = DI.closureLayout (dataSizeOf h)
-      return $ Right $ StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
+    _ :< TM.Pi {} ->
+      return $ Right $ getClosureSize h
     _ :< TM.Tau ->
       cannotMixFieldType "the type universe"
     _ :< TM.TyVar x -> do
@@ -832,8 +857,8 @@ resolveMixedOrError h visited m ty =
       cannotMixFieldType "a noema type"
     _ :< TM.Embed {} ->
       cannotMixFieldType "an embedded value type"
-    _ :< TM.Code tInner ->
-      resolveMixedOrError h visited m tInner
+    _ :< TM.Code {} ->
+      return $ Right $ getClosureSize h
     _ :< TM.PrimType {} ->
       cannotMixFieldType "a primitive type"
     _ :< TM.Void ->
@@ -876,8 +901,6 @@ detectCyclicType' h m seed visited t = do
   case t' of
     _ :< TM.Box t'' ->
       detectCyclicType' h m seed visited t''
-    _ :< TM.Code t'' ->
-      detectCyclicType' h m seed visited t''
     _ :< TM.Data _ name args -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
@@ -912,7 +935,7 @@ elaborate' h term = do
     m :< WT.VarGlobal name arity ->
       return $ m :< TM.VarGlobal name arity
     m :< WT.PiIntro kind impParams expParams defaultParams e -> do
-      kind' <- elaborateLamAttr h kind
+      kind' <- elaborateLamAttr h m kind
       impParams' <- mapM (elaborateWeakBinder h) impParams
       defaultParams' <- forM defaultParams $ \(binder, value) -> do
         binder' <- elaborateWeakBinder h binder
@@ -980,7 +1003,8 @@ elaborate' h term = do
       uncastSeq' <- mapM (elaborateLet h) uncastSeq
       e2' <- elaborate' h e2
       return $ m :< TM.BoxElim noTrace castSeq' mxt' e1' uncastSeq' e2'
-    m :< WT.CodeIntro codeVariant e -> do
+    m :< WT.CodeIntro codeVariant spec e -> do
+      _ <- elaborateAttrSpec h m spec
       e' <- elaborate' h e
       return $ m :< TM.CodeIntro codeVariant e'
     m :< WT.CodeElim e -> do
@@ -1147,12 +1171,13 @@ elaborateType h ty =
       t' <- elaborateType h t
       args' <- mapM (elaborateType h) args
       return $ m :< TM.TyApp t' args'
-    m :< WT.Pi piKind impParams expParams defaultParams t -> do
+    m :< WT.Pi piKind piAttrs impParams expParams defaultParams t -> do
       impParams' <- mapM (elaborateWeakBinder h) impParams
       expParams' <- mapM (elaborateWeakBinder h) expParams
       defaultParams' <- mapM (elaborateWeakBinder h) defaultParams
       t' <- elaborateType h t
-      return $ m :< TM.Pi piKind impParams' expParams' defaultParams' t'
+      piAttrs' <- elaborateAttrSpec h m piAttrs
+      return $ m :< TM.Pi piKind piAttrs' impParams' expParams' defaultParams' t'
     m :< WT.Data attr name es -> do
       es' <- mapM (elaborateType h) es
       return $ m :< TM.Data attr name es'
@@ -1165,9 +1190,10 @@ elaborateType h ty =
     m :< WT.Embed t -> do
       t' <- elaborateType h t
       return $ m :< TM.Embed t'
-    m :< WT.Code t -> do
+    m :< WT.Code spec t -> do
+      attrs <- elaborateAttrSpec h m spec
       t' <- elaborateType h t
-      return $ m :< TM.Code t'
+      return $ m :< TM.Code attrs t'
     m :< WT.PrimType pt ->
       return $ m :< TM.PrimType pt
     m :< WT.Void ->
@@ -1315,7 +1341,7 @@ getExposedSignature :: Handle -> Hint -> DD.DefiniteDescription -> App F.Functio
 getExposedSignature h m dd = do
   t <- Type.lookupOrCritical (typeHandle h) m dd
   case t of
-    _ :< WT.Pi piKind impParams expParams defaultParams cod -> do
+    _ :< WT.Pi piKind _ impParams expParams defaultParams cod -> do
       unless (null impParams) $
         raiseError m "An exposed function cannot have implicit parameters"
       unless (null defaultParams) $
@@ -1444,15 +1470,20 @@ elaborateLet h (xt, e) = do
   e' <- elaborate' h e
   return (xt', e')
 
-elaborateLamAttr :: Handle -> AttrL.Attr WT.WeakType -> App (AttrL.Attr TM.Type)
-elaborateLamAttr h (AttrL.Attr {lamKind, identity}) =
-  case lamKind of
-    LK.Normal name isDestinationPassing codType -> do
-      codType' <- elaborateType h codType
-      return $ AttrL.Attr {lamKind = LK.Normal name isDestinationPassing codType', identity}
-    LK.Fix kind isDestinationPassing xt -> do
-      xt' <- elaborateWeakBinder h xt
-      return $ AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing xt', identity}
+elaborateLamAttr :: Handle -> Hint -> AttrL.AttrF AS.AttrSpec WT.WeakType -> App (AttrL.Attr TM.Type)
+elaborateLamAttr h m (AttrL.Attr {lamKind, typeAttrs, identity}) = do
+  lamKind' <- traverse (elaborateType h) lamKind
+  typeAttrs' <- elaborateAttrSpec h m typeAttrs
+  return $ AttrL.Attr {lamKind = lamKind', typeAttrs = typeAttrs', identity}
+
+elaborateAttrSpec :: Handle -> Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
+elaborateAttrSpec h m spec = do
+  spec' <- liftIO $ Hole.resolveAttrSpec (holeHandle h) spec
+  case spec' of
+    AS.Declared attrs ->
+      return attrs
+    AS.Inferred _ ->
+      raiseError m "Could not infer the attributes here"
 
 type ClauseContext =
   [(Ident, (Maybe DD.DefiniteDescription, IsConstLike, [Ident]))]
@@ -1706,17 +1737,9 @@ getSwitchSpec h m cursorType = do
 
 getSwitchSpecForCaseList :: Handle -> Hint -> TM.Type -> [DT.Case t a] -> App SwitchSpec
 getSwitchSpecForCaseList h m cursorType caseList =
-  if any isLiteralCase caseList
+  if any DT.isLiteralCase caseList
     then return LiteralSwitch
     else getSwitchSpec h m cursorType
-
-isLiteralCase :: DT.Case t a -> Bool
-isLiteralCase decisionCase =
-  case decisionCase of
-    DT.LiteralCase {} ->
-      True
-    _ ->
-      False
 
 fillHole ::
   Handle ->
@@ -1764,13 +1787,26 @@ stmtKindToDefKind stmtKind defaultParams =
         then Nothing
         else Just Definition.Define
 
-prepareDefinitionTrace :: TermTrace.Handle -> Maybe Definition.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
-prepareDefinitionTrace traceHandle mDefKind term = do
+prepareDefinitionTrace ::
+  TermTrace.Handle ->
+  Maybe Definition.DefKind ->
+  TM.Term ->
+  [(BinderF TM.Type, TM.Term)] ->
+  IO (TM.Term, [(BinderF TM.Type, TM.Term)], IntSet.IntSet)
+prepareDefinitionTrace traceHandle mDefKind body defaultParams = do
+  (body', bodySiteIDs) <- prepareTermTrace traceHandle mDefKind body
+  defaultResults <- forM defaultParams $ \(binder, value) -> do
+    (value', siteIDs) <- prepareTermTrace traceHandle mDefKind value
+    return ((binder, value'), siteIDs)
+  return (body', map fst defaultResults, IntSet.unions $ bodySiteIDs : map snd defaultResults)
+
+prepareTermTrace :: TermTrace.Handle -> Maybe Definition.DefKind -> TM.Term -> IO (TM.Term, IntSet.IntSet)
+prepareTermTrace traceHandle mDefKind term = do
   case mDefKind of
     Just Definition.Inline ->
       return (term, TraceSites.traceIDSet term)
     Just Definition.Template ->
-      return (term, IntSet.empty)
+      TraceSites.annotate traceHandle term
     Just Definition.DefineMeta ->
       TraceSites.annotate traceHandle term
     Just Definition.DataIntro ->

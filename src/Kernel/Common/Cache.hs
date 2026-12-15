@@ -91,7 +91,7 @@ extend traceHandle cache = do
 compressStmt :: Stmt.Stmt -> State IntSet.IntSet (Stmt.StrippedStmt, IntSet.IntSet)
 compressStmt stmt = do
   case stmt of
-    Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.compressStmtKindTerm stmtKind
       let impParams' = map TM.compressBinder impParams
       defaultParams' <- mapM compressDefaultParam defaultParams
@@ -103,7 +103,7 @@ compressStmt stmt = do
               else TM.compressCollect e
       let (e', bodySiteIDs) = runState bodyCompression IntSet.empty
       modify' $ IntSet.union bodySiteIDs
-      return (Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
+      return (Stmt.StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' m functionName impParams' expParams' defaultParams' codType' e', bodySiteIDs)
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.compressStmtKindType stmtKind
       let impParams' = map TM.compressBinder impParams
@@ -112,12 +112,12 @@ compressStmt stmt = do
       let codType' = TM.compressType codType
       let body' = TM.compressType body
       return (Stmt.StmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body', IntSet.empty)
-    Stmt.StmtDefineResource m isActual name resourceID unitType discarder copier resourceSize -> do
+    Stmt.StmtDefineResource m attrs name resourceID unitType discarder copier resourceSize -> do
       let unitType' = TM.compressType unitType
       discarder' <- TM.compressCollect discarder
       copier' <- TM.compressCollect copier
       resourceSize' <- TM.compressCollect resourceSize
-      return (Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize', IntSet.empty)
+      return (Stmt.StmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize', IntSet.empty)
     Stmt.StmtTrope m name tropeEntryList -> do
       tropeEntryList' <- mapM compressTropeEntry tropeEntryList
       return (Stmt.StmtTrope m name tropeEntryList', IntSet.empty)
@@ -140,14 +140,14 @@ compressDefaultParam (binder, value) = do
 extendStmt :: TermTrace.Remapping -> Stmt.StrippedStmt -> Stmt.Stmt
 extendStmt remapping stmt =
   case stmt of
-    Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind m functionName impParams expParams defaultParams codType e -> do
+    Stmt.StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind m functionName impParams expParams defaultParams codType e -> do
       let stmtKind' = TM.extendStmtKindTerm stmtKind
       let impParams' = map TM.extendBinder impParams
       let defaultParams' = map (bimap TM.extendBinder (TM.extend remapping)) defaultParams
       let expParams' = map TM.extendBinder expParams
       let codType' = TM.extendType codType
       let e' = TM.extend remapping e
-      Stmt.StmtDefineTerm isConstLike isDestinationPassing stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
+      Stmt.StmtDefineTerm isConstLike isDestinationPassing typeAttrs stmtKind' m functionName impParams' expParams' defaultParams' codType' e'
     Stmt.StmtDefineType isConstLike stmtKind m functionName impParams expParams defaultParams codType body -> do
       let stmtKind' = TM.extendStmtKindType stmtKind
       let impParams' = map TM.extendBinder impParams
@@ -156,12 +156,12 @@ extendStmt remapping stmt =
       let codType' = TM.extendType codType
       let body' = TM.extendType body
       Stmt.StmtDefineType isConstLike stmtKind' m functionName impParams' expParams' defaultParams' codType' body'
-    Stmt.StmtDefineResource m isActual name resourceID unitType discarder copier resourceSize -> do
+    Stmt.StmtDefineResource m attrs name resourceID unitType discarder copier resourceSize -> do
       let unitType' = TM.extendType unitType
       let discarder' = TM.extend remapping discarder
       let copier' = TM.extend remapping copier
       let resourceSize' = TM.extend remapping resourceSize
-      Stmt.StmtDefineResource m isActual name resourceID unitType' discarder' copier' resourceSize'
+      Stmt.StmtDefineResource m attrs name resourceID unitType' discarder' copier' resourceSize'
     Stmt.StmtTrope m name tropeEntryList -> do
       Stmt.StmtTrope m name $ map (extendTropeEntry remapping) tropeEntryList
     Stmt.StmtRule kind m name -> do

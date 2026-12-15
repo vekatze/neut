@@ -5,7 +5,14 @@ where
 
 import Control.Comonad.Cofree
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
-import Language.Common.ExactFloat (integerToExactFloat, roundExactFloat, roundToFloatSize)
+import Data.List (find)
+import Language.Common.ExactFloat
+  ( ExactFloat (NotANumber),
+    Sign (Plus),
+    integerToExactFloat,
+    roundExactFloat,
+    roundToFloatSize,
+  )
 import Language.Common.PrimNumSize qualified as PNS
 import Language.Common.PrimNumSize.ToInt (intSizeToInt)
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
@@ -182,10 +189,15 @@ divisionOf ::
   Integer ->
   Maybe Integer
 divisionOf interpret size f val1 val2 = do
+  let dividend = interpret val1
   let divisor = interpret val2
   if divisor == 0
     then Nothing
-    else Just $ Wrap.unsignedOf size (f (interpret val1) divisor)
+    else do
+      let quotient = dividend `quot` divisor
+      if interpret quotient /= quotient
+        then Nothing
+        else Just $ Wrap.unsignedOf size (f dividend divisor)
 
 shiftOf ::
   (Integer -> Integer) ->
@@ -208,21 +220,45 @@ applyFloatBinaryOp size op val1 val2 = do
   return $ roundToFloatSize size result
 
 applyFloatBinaryOp' :: BinOp.BinaryOp -> Double -> Double -> Maybe Double
-applyFloatBinaryOp' op val1 val2 =
+applyFloatBinaryOp' op val1 val2 = do
+  operation <- getFloatBinaryOperation op
+  case find isNaN [val1, val2] of
+    Just nanOperand ->
+      return nanOperand
+    Nothing -> do
+      let result = operation val1 val2
+      if isNaN result
+        then return preferredNaN
+        else return result
+
+getFloatBinaryOperation :: BinOp.BinaryOp -> Maybe (Double -> Double -> Double)
+getFloatBinaryOperation op =
   case op of
     BinOp.FAdd ->
-      Just (val1 + val2)
+      Just (+)
     BinOp.FSub ->
-      Just (val1 - val2)
+      Just (-)
     BinOp.FMul ->
-      Just (val1 * val2)
+      Just (*)
     BinOp.FDiv ->
-      Just (val1 / val2)
-    BinOp.FRem
-      | isFiniteDouble val1 && isFiniteDouble val2 && val2 /= 0 ->
-          Just $ restoreNegativeZero val1 (fmod val1 val2)
+      Just (/)
+    BinOp.FRem ->
+      Just getFloatRemainder
     _ ->
       Nothing
+
+preferredNaN :: Double
+preferredNaN =
+  roundExactFloat PNS.FloatSize64 (NotANumber Plus)
+
+getFloatRemainder :: Double -> Double -> Double
+getFloatRemainder val1 val2
+  | isInfinite val1 || val2 == 0 =
+      preferredNaN
+  | isInfinite val2 =
+      val1
+  | otherwise =
+      restoreNegativeZero val1 (fmod val1 val2)
 
 fmod :: Double -> Double -> Double
 fmod val1 val2 = do

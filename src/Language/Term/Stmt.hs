@@ -13,17 +13,18 @@ where
 import Binary.Derive (deriveBinary)
 import Control.Comonad.Cofree
 import Data.Maybe
+import Data.Set qualified as S
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Foreign qualified as F
-import Language.Common.IsActual (IsActual)
 import Language.Common.IsConstLike
 import Language.Common.IsDestinationPassing
 import Language.Common.RuleKind (RuleKind)
 import Language.Common.StmtKind (isEmittedStmtKind)
 import Language.Common.StmtKind qualified as SK
+import Language.Common.VarKind qualified as VK
 import Language.Term.Term qualified as TM
 import Logger.Hint
 
@@ -47,6 +48,7 @@ data StmtF t a
   = StmtDefineTerm
       IsConstLike
       IsDestinationPassing
+      (S.Set VK.TypeAttr)
       (SK.StmtKindTerm t)
       SavedHint
       DD.DefiniteDescription
@@ -67,7 +69,7 @@ data StmtF t a
       t
   | StmtDefineResource
       SavedHint
-      IsActual
+      (S.Set VK.TypeAttr)
       DD.DefiniteDescription
       Int
       t -- unitType
@@ -91,7 +93,7 @@ getStmtName =
 getStmtName' :: Stmt -> Maybe (Hint, DD.DefiniteDescription)
 getStmtName' stmt =
   case stmt of
-    StmtDefineTerm _ _ _ (SavedHint m) name _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ _ ->
       return (m, name)
@@ -111,7 +113,7 @@ getStmtName' stmt =
 isEmittedStmt :: Stmt -> Bool
 isEmittedStmt stmt =
   case stmt of
-    StmtDefineTerm _ _ stmtKind _ _ _ _ _ _ _ ->
+    StmtDefineTerm _ _ _ stmtKind _ _ _ _ _ _ _ ->
       isEmittedStmtKind stmtKind
     _ ->
       True

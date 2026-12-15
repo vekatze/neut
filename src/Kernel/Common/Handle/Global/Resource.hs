@@ -5,7 +5,7 @@ module Kernel.Common.Handle.Global.Resource
     new,
     insertMany,
     lookup,
-    isActual,
+    hasAttr,
     layoutOf,
   )
 where
@@ -13,10 +13,11 @@ where
 import Control.Comonad.Cofree
 import Data.HashMap.Strict qualified as Map
 import Data.IORef
+import Data.Set qualified as S
 import Kernel.Common.HashMapRef (insertEntries)
 import Language.Common.DefiniteDescription qualified as DD
-import Language.Common.IsActual (IsActual)
 import Language.Common.PrimNumSize.Wrap qualified as Wrap
+import Language.Common.VarKind qualified as VK
 import Language.Term.PrimValue qualified as PV
 import Language.Term.Term qualified as TM
 import Prelude hiding (lookup)
@@ -39,7 +40,7 @@ layoutOf term =
 
 data ResourceInfo = ResourceInfo
   { layout :: ResourceLayout,
-    isActualResource :: IsActual
+    attrs :: S.Set VK.TypeAttr
   }
 
 newtype Handle = Handle
@@ -55,10 +56,10 @@ insertMany :: Handle -> [(DD.DefiniteDescription, ResourceInfo)] -> IO ()
 insertMany h =
   insertEntries (resourceMapRef h)
 
-isActual :: Handle -> DD.DefiniteDescription -> IO Bool
-isActual h dd = do
+hasAttr :: Handle -> VK.TypeAttr -> DD.DefiniteDescription -> IO Bool
+hasAttr h attr dd = do
   resourceMap <- readIORef (resourceMapRef h)
-  return $ maybe False isActualResource $ Map.lookup dd resourceMap
+  return $ maybe False (S.member attr . attrs) $ Map.lookup dd resourceMap
 
 lookup :: Handle -> DD.DefiniteDescription -> IO (Maybe ResourceLayout)
 lookup h dd = do

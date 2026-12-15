@@ -1,22 +1,23 @@
-module Kernel.Elaborate.Trace (renderFailureTrace) where
+module Kernel.Elaborate.Trace.Render
+  ( FrameInfo (..),
+    resolveTrace,
+    calleeFrameInfo,
+    renderSourceTrace,
+  )
+where
 
 import Control.Exception (IOException, SomeException, try)
-import Data.HashMap.Strict qualified as Map
 import Data.List (find, intercalate, isPrefixOf, nub)
 import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Kernel.Common.CreateGlobalHandle qualified as Global
-import Kernel.Common.Handle.Global.Env qualified as Env
-import Kernel.Common.Handle.Global.Module qualified as GlobalModule
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
 import Kernel.Common.Module qualified as Module
 import Kernel.Common.Source qualified as Source
-import Kernel.Elaborate.Handle qualified as ElaborateHandle
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Term.Trace qualified as TermTrace
-import Language.Term.TraceSites qualified as TraceSites
+import Language.Term.TraceID (TraceID)
 import Logger.Hint
 import Path (Abs, File, Path, parseAbsFile, toFilePath)
 import System.FilePath (addTrailingPathSeparator)
@@ -37,24 +38,6 @@ data RenderStep = RenderStep
     renderStepAnnotation :: Maybe T.Text
   }
 
-renderFailureTrace :: ElaborateHandle.Handle -> T.Text -> Hint -> TraceSites.Blocker -> IO T.Text
-renderFailureTrace h headLabel bodyHint blocker = do
-  blockerPath <- TermTrace.resolve (getTermTraceHandle h) (TraceSites.blockerTraceID blocker)
-  frameInfos <- collectFrameInfos h $ TermTrace.frames blockerPath
-  let blockerHint = maybe bodyHint savedToHint $ TermTrace.sourceSite blockerPath
-  let blockerLabel = TraceSites.describeTraceBlocker blocker
-  let steps = buildSteps headLabel frameInfos blockerHint blockerLabel
-  let moduleDir = T.pack $ Env.getMainModuleDir (ElaborateHandle.envHandle h)
-  modulePathMap <- ModulePath.get $ Global.modulePathHandle (ElaborateHandle.globalHandle h)
-  moduleCacheMap <- GlobalModule.getModuleCacheMap $ Global.moduleHandle (ElaborateHandle.globalHandle h)
-  let mainModule = Module.extractModule $ Env.getMainModule $ ElaborateHandle.envHandle h
-  let modules = mainModule : Map.elems moduleCacheMap
-  renderSourceTrace moduleDir modulePathMap modules steps
-
-getTermTraceHandle :: ElaborateHandle.Handle -> TermTrace.Handle
-getTermTraceHandle h =
-  Global.termTraceHandle $ ElaborateHandle.globalHandle h
-
 buildSteps :: T.Text -> [FrameInfo] -> Hint -> T.Text -> [RenderStep]
 buildSteps headLabel frameInfos blockerHint blockerLabel =
   case frameInfos of
@@ -66,29 +49,32 @@ buildSteps headLabel frameInfos blockerHint blockerLabel =
       let annotations = replicate (length frameInfos) Nothing ++ [Just blockerLabel]
       zipWith3 RenderStep hints titles annotations
 
-collectFrameInfos :: ElaborateHandle.Handle -> [TermTrace.Frame] -> IO [FrameInfo]
+resolveTrace :: TermTrace.Handle -> TraceID -> IO ([FrameInfo], Maybe Hint)
+resolveTrace h traceID = do
+  path <- TermTrace.resolve h traceID
+  frameInfos <- collectFrameInfos h $ TermTrace.frames path
+  return (frameInfos, savedToHint <$> TermTrace.sourceSite path)
+
+collectFrameInfos :: TermTrace.Handle -> [TermTrace.Frame] -> IO [FrameInfo]
 collectFrameInfos h frames = do
   expanded <- concat <$> mapM (expandConstantFrame h) (reverse frames)
   catMaybes <$> mapM (frameInfo h) (uniqueFrames expanded)
 
-frameInfo :: ElaborateHandle.Handle -> TermTrace.Frame -> IO (Maybe FrameInfo)
+frameInfo :: TermTrace.Handle -> TermTrace.Frame -> IO (Maybe FrameInfo)
 frameInfo h frame = do
-  callPath <- TermTrace.resolve (getTermTraceHandle h) (TermTrace.callSite frame)
+  callPath <- TermTrace.resolve h (TermTrace.callSite frame)
   return $ do
     hint <- savedToHint <$> TermTrace.sourceSite callPath
-    return $
-      FrameInfo
-        { frameInfoHint = hint,
-          frameInfoTitle = frameTitleOf frame
-        }
+    return $ calleeFrameInfo hint (TermTrace.frameKind frame) (TermTrace.callee frame)
 
-frameTitleOf :: TermTrace.Frame -> Title
-frameTitleOf frame =
-  case TermTrace.frameKind frame of
-    TermTrace.DefaultValueFrame ->
-      DefaultValueTitle
-    frameKind ->
-      FrameTitle (frameKindText frameKind) (DD.bodyPathText (TermTrace.callee frame))
+calleeFrameInfo :: Hint -> TermTrace.FrameKind -> DD.DefiniteDescription -> FrameInfo
+calleeFrameInfo hint frameKind callee =
+  FrameInfo hint $
+    case frameKind of
+      TermTrace.DefaultValueFrame ->
+        DefaultValueTitle
+      _ ->
+        FrameTitle (frameKindText frameKind) (DD.bodyPathText callee)
 
 frameKindText :: TermTrace.FrameKind -> T.Text
 frameKindText frameKind =
@@ -110,9 +96,9 @@ savedToHint :: SavedHint -> Hint
 savedToHint (SavedHint sourceHint) =
   sourceHint
 
-expandConstantFrame :: ElaborateHandle.Handle -> TermTrace.Frame -> IO [TermTrace.Frame]
+expandConstantFrame :: TermTrace.Handle -> TermTrace.Frame -> IO [TermTrace.Frame]
 expandConstantFrame h frame = do
-  callPath <- TermTrace.resolve (getTermTraceHandle h) (TermTrace.callSite frame)
+  callPath <- TermTrace.resolve h (TermTrace.callSite frame)
   ancestors <- concat <$> mapM (expandConstantFrame h) (reverse $ TermTrace.frames callPath)
   return $ ancestors ++ [frame]
 
@@ -124,8 +110,17 @@ uniqueFrames frames = do
     frame : rest ->
       frame : uniqueFrames (filter (/= frame) rest)
 
-renderSourceTrace :: T.Text -> ModulePath.ModulePathMap -> [Module.Module] -> [RenderStep] -> IO T.Text
-renderSourceTrace moduleDir modulePathMap modules steps = do
+renderSourceTrace ::
+  T.Text ->
+  ModulePath.ModulePathMap ->
+  [Module.Module] ->
+  T.Text ->
+  [FrameInfo] ->
+  Hint ->
+  T.Text ->
+  IO T.Text
+renderSourceTrace moduleDir modulePathMap modules headLabel frameInfos leafHint annotation = do
+  let steps = buildSteps headLabel frameInfos leafHint annotation
   let paths = nub $ map (hintFilePath . renderStepHint) steps
   fileMap <- OrdMap.fromList <$> mapM (\path -> (,) path <$> readFileLines path) paths
   let lineWidth = maximum $ 1 : map (length . show . fst . hintLocation . renderStepHint) steps

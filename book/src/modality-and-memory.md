@@ -191,33 +191,26 @@ define box-bool(b: bool) -> ^bool {
 Not all types can be cast using `lift`. Specifically, it can't be used on any type that contains:
 
 - a type of the form `&a`
-- a type of the form `(a1, ..., an) -> b`
-- a type variable that isn't declared `actual`
+- one of the following types that isn't declared `actual`:
+  - a type variable
+  - a function type
+  - a code type
+  - a resource type
 - an ADT that can contain any of the above
 
-A type that satisfies this condition is called actual.
-
-If you can get `^t` by lifting `e: t`, you can get the same type using `box` instead. In this sense, `lift` is a shortcut for creating boxes.
-
-### Lifting a Type Variable
-
-A type variable is actual only when its binder declares it so:
+Here, a type variable can be declared `actual` as follows:
 
 ```neut
-// error
-define box-value<a>(x: a) -> ^a {
-  lift {x}
-}
-
-// this is fine
 define box-value<actual a>(x: a) -> ^a {
   lift {x}
 }
 ```
 
-`actual a` means that `a` can only be instantiated with an actual type. Each call that instantiates such a variable is checked against the type it supplies, so `box-value(True)` is accepted, whereas passing a value of type `&string` is rejected.
+Function types, code types, and resource types can also be declared `actual`. See [`lift`](./terms.md#lift) for the details.
 
-This mirrors the `sized` declaration in [Static Memory Management](./static-memory-management.md#what-can-travel-through-a-mark): a declaration on a type variable restricts what callers can supply, and in exchange lets the body rely on it.
+A type that can be lifted is called actual.
+
+If you can get `^t` by lifting `e: t`, you can get the same type using `box` instead. In this sense, `lift` is a shortcut for creating boxes.
 
 ## Desugaring the Two Operations
 
@@ -362,7 +355,7 @@ This compiles, since `let ... on ...` is desugared using `lift`, and `actual a` 
 
 The two solutions differ in who carries the obligation, and in how much they allow:
 
-- `actual a` constrains the implicit argument, so the callback stays an ordinary function. In exchange, `a` can never be a function type, since function types aren't actual either.
+- `actual a` constrains the implicit argument, so the callback stays an ordinary function. In exchange, `a` can be a function type only when it is declared `actual`.
 - `^` leaves `a` unconstrained and instead asks the callback to hand back a value that is already valid on the outer layer. The callback boxes the value itself, so `a` can be a function type here.
 
 `actual` is the simpler choice when the results are plain data. `^` is the one to reach for when the callback should decide how its result crosses the layer.

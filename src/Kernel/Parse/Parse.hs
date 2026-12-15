@@ -133,9 +133,9 @@ postprocess' h nsPath stmt = do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       let consInfo' = fmap (liftRawCons h nsPath) consInfo
       defineData m name' params (SE.extract consInfo') loc
-    RawStmtDefineResource _ m isActual (name, _) (_, discarder) (_, copier) (_, resourceSize) _ -> do
+    RawStmtDefineResource _ m attrs (name, _) (_, discarder) (_, copier) (_, resourceSize) _ -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
-      [PostRawStmtDefineResource m isActual name' discarder copier resourceSize]
+      [PostRawStmtDefineResource m attrs name' discarder copier resourceSize]
     RawStmtTrope _ m (name, _) tropeEntryList -> do
       let name' = Locator.attachCurrentLocatorWithin h nsPath name
       [PostRawStmtTrope m name' tropeEntryList]
@@ -269,7 +269,7 @@ rawParamKeyEntries stmt = do
 cachedParamKeyEntries :: Stmt -> [ParamKey.Entry]
 cachedParamKeyEntries stmt = do
   case stmt of
-    StmtDefineTerm isConstLike _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
+    StmtDefineTerm isConstLike _ _ stmtKind (SavedHint m) name impParams expParams defaultParams _ _ -> do
       case stmtKind of
         SK.DataIntro expKeys -> do
           [ ParamKey.Entry
