@@ -92,17 +92,22 @@ reduceWeakTypeWithin h holeSubst budget t = do
               reduceWeakTypeWithin h holeSubst (budget - 1) body'
           | otherwise ->
               raiseError m "Arity mismatch"
-    m :< WT.TyApp (_ :< WT.TyVarGlobal _ name) args -> do
-      mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
-      case mDef of
-        Just def
-          | length args == length (WeakTypeDef.typeDefParams def) -> do
-              ensureUnfoldingBudget h m budget
-              let sub = WeakSubst.makeTypeSubst (map getBinderIdent (WeakTypeDef.typeDefParams def)) args
-              body' <- liftIO $ WeakSubst.substType (substHandle h) sub (WeakTypeDef.typeDefBody def)
-              reduceWeakTypeWithin h holeSubst (budget - 1) body'
+    m :< WT.TyApp headType args -> do
+      headType' <- reduceWeakTypeWithin h holeSubst budget headType
+      case headType' of
+        _ :< WT.TyVarGlobal _ name -> do
+          mDef <- liftIO $ WeakTypeDef.lookup (weakTypeDefHandle h) name
+          case mDef of
+            Just def
+              | length args == length (WeakTypeDef.typeDefParams def) -> do
+                  ensureUnfoldingBudget h m budget
+                  let sub = WeakSubst.makeTypeSubst (map getBinderIdent (WeakTypeDef.typeDefParams def)) args
+                  body' <- liftIO $ WeakSubst.substType (substHandle h) sub (WeakTypeDef.typeDefBody def)
+                  reduceWeakTypeWithin h holeSubst (budget - 1) body'
+            _ ->
+              return $ m :< WT.TyApp headType' args
         _ ->
-          return t
+          return $ m :< WT.TyApp headType' args
     m :< WT.BoxNoema tInner -> do
       tInner' <- reduceWeakTypeWithin h holeSubst budget tInner
       return $ m :< WT.BoxNoema tInner'

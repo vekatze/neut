@@ -1,3 +1,7 @@
+import {
+  core::int.io {print-int-line},
+}
+
 data my-null {}
 
 data data-Z-cons-Z {
@@ -74,6 +78,15 @@ data ignore(_: (type) -> type) {
 | Ignore(int)
 }
 
+define head-of-twice(x: twice(list)) -> int {
+  match x {
+  | Twice(Cons(Cons(k, _), _)) =>
+    k
+  | Twice(_) =>
+    0
+  }
+}
+
 define discard-applied-to-list<h: ((type) -> type) -> type>(x: h(list)) -> unit {
   let _ = x;
   Unit
@@ -104,5 +117,5 @@ define buz(c: &config) -> &string {
 define main() -> unit {
   discard-applied-to-list<twice>(Twice(Cons(Cons(1, Nil), Nil)));
   discard-applied-to-list<ignore>(Ignore(1));
-  Unit
+  print-int-line(head-of-twice(Twice(Cons(Cons(7, Nil), Nil))));
 }
