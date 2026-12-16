@@ -465,9 +465,11 @@ defineWithSourceEntries ::
   IO C.CompStmt
 defineWithSourceEntries h f opacity destParam sourceFlags params linearBinders suffixParams wrapEntryBody body = do
   (entryParams, claimBindings) <- newEntryLayout h sourceFlags params
+  let borrowedBinders = map (\binder -> binder {Linearize.binderOwnership = Linearize.Borrowed}) linearBinders
+  claimBindings' <- mapM (traverse (Linearize.linearizeUser (linearizeHandle h) borrowedBinders)) claimBindings
   body' <- Linearize.linearizeUser (linearizeHandle h) linearBinders body
   let entryParamList = maybeToList destParam ++ entryParams ++ suffixParams
-  return $ C.Def f opacity entryParamList (wrapEntryBody (Utility.bindLet claimBindings body'))
+  return $ C.Def f opacity entryParamList (wrapEntryBody (Utility.bindLet claimBindings' body'))
 
 newEntryLayout ::
   Handle ->
