@@ -531,7 +531,7 @@ logPosition (SavedHint m) =
 checkTypeObligation :: Handle -> TypeObligation -> App [L.Log]
 checkTypeObligation h (TypeObligation spec site m t) = do
   attrs <- elaborateAttrSpec h m spec
-  t' <- elaborateType h t >>= inlineType h m
+  t' <- elaborateType h t
   fmap concat $ forM (S.toAscList attrs) $ \attr -> do
     result <- checkTypeAttr h attr m t'
     case result of
@@ -809,8 +809,9 @@ getClosureSize h = do
   StaticBytes (CL.cellByteSize closureLayout) (DI.closureAlignment (dataSizeOf h))
 
 resolveMixedOrError :: Handle -> S.Set DD.DefiniteDescription -> Hint -> TM.Type -> App (Either T.Text InlineSize)
-resolveMixedOrError h visited m ty =
-  case ty of
+resolveMixedOrError h visited m ty = do
+  ty' <- inlineType h m ty
+  case ty' of
     _ :< TM.Data _ dataName dataArgs -> do
       optDataOrNone <- liftIO $ OptimizableData.lookup (optDataHandle h) dataName
       case optDataOrNone of

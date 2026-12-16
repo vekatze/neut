@@ -89,3 +89,5 @@ read-words-after-dps-in-branch
 term-level-inline-dps-in-constant
 42
 3
+use-applied-unary
+42
