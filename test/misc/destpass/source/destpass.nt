@@ -480,6 +480,29 @@ constant counted-in-constant: int {
   a
 }
 
+data int-or-flag(a) {
+| Counted(int)
+| Flagged(int)
+}
+
+data applied-unary(f: (type) -> type) {
+| Applied-Unary(f(bool))
+}
+
+define make-applied-unary(n: int) ->> applied-unary(int-or-flag) {
+  Applied-Unary(Flagged(n))
+}
+
+define use-applied-unary(n: int) -> int {
+  let Applied-Unary(x) = make-applied-unary@(n);
+  match x {
+  | Counted(k) =>
+    k
+  | Flagged(k) =>
+    add-int(k, 1)
+  }
+}
+
 define main() -> unit {
   let !xs123 = Cons(1, Cons(2, Cons(3, Nil)));
   let !xs1234 = Cons(1, Cons(2, Cons(3, Cons(4, Nil))));
@@ -562,5 +585,7 @@ define main() -> unit {
   print-int-line(use-read-words-after-dps-in-branch(1000));
   print("term-level-inline-dps-in-constant\n");
   print-int-line(expanded-in-constant);
-  print-int-line(counted-in-constant)
+  print-int-line(counted-in-constant);
+  print("use-applied-unary\n");
+  print-int-line(use-applied-unary(41))
 }
