@@ -108,6 +108,27 @@ define test-higher-kinded() -> unit {
   assert("an explicit type constructor", eq-int(core::list::length(ws), 2));
 }
 
+define _delay<f: (type) -> type>(x: f(int)) -> () -> f(int) {
+  () => {x}
+}
+
+define _length-of-result(k: &() -> list(int)) -> int {
+  pin xs = k();
+  core::list::length(xs)
+}
+
+define _length-of-two-results(!k: () -> list(int)) -> int {
+  pin xs = k();
+  pin ys = k();
+  add-int(core::list::length(xs), core::list::length(ys))
+}
+
+define test-captured-type-constructor() -> unit {
+  pin k = _delay<list>(List::[1, 2, 3]);
+  assert("a noetic call of a closure that captures a type constructor", eq-int(_length-of-result(k), 3));
+  assert("a copy of a closure that captures a type constructor", eq-int(_length-of-two-results(_delay<list>(List::[1, 2])), 4));
+}
+
 define _lengths(x: &string, y: &string) -> pair(int, int) {
   let !f =
     (v: &string) => {
@@ -146,6 +167,7 @@ define test-exact-evaluated-once() -> unit {
 
 define main() -> unit {
   test-higher-kinded();
+  test-captured-type-constructor();
   test-local-function-applied-twice();
   test-exact-copied-param();
   test-exact-evaluated-once();

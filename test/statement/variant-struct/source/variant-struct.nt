@@ -92,6 +92,23 @@ define discard-applied-to-list<h: ((type) -> type) -> type>(x: h(list)) -> unit 
   Unit
 }
 
+data applied(f: (type) -> type) {
+| Applied(_: f(int), count: int)
+}
+
+define sum-of-applied(x: applied(list)) -> int {
+  match x {
+  | Applied(Cons(k, _), count) =>
+    add-int(k, count)
+  | Applied(Nil, count) =>
+    count
+  }
+}
+
+define sum-of-copied-applied(!x: applied(list)) -> int {
+  add-int(sum-of-applied(x), sum-of-applied(x))
+}
+
 nominal {
   data bar,
 }
@@ -118,4 +135,5 @@ define main() -> unit {
   discard-applied-to-list<twice>(Twice(Cons(Cons(1, Nil), Nil)));
   discard-applied-to-list<ignore>(Ignore(1));
   print-int-line(head-of-twice(Twice(Cons(Cons(7, Nil), Nil))));
+  print-int-line(sum-of-copied-applied(Applied(Cons(10, Nil), 2)));
 }

@@ -405,7 +405,7 @@ clarifyStmt h stmt =
             codType' <- clarifyType h context' codType
             liftIO $ toDestinationPassing h codType' e'
           else return (Nothing, e')
-      liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' xts'' [fst envParam, fst switchParam] id e''
+      liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' (map Linearize.owned xts'') [fst envParam, fst switchParam] id e''
     StmtDefineType _ stmtKind (SavedHint _) f impParams expParams defaultParams _ body -> do
       let context = newContext f
       defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
@@ -458,7 +458,7 @@ defineWithSourceEntries ::
   Maybe Ident ->
   [Bool] ->
   [(Ident, C.Comp)] ->
-  [(Ident, C.Comp)] ->
+  [Linearize.Binder] ->
   [Ident] ->
   (C.Comp -> C.Comp) ->
   C.Comp ->
@@ -604,15 +604,8 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
       isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) labelName
       unless isAlreadyRegistered $ do
         body <- clarifyTerm h labelContext value
-        keptParams <- liftIO $ forM params $ \(y, t) ->
-          if S.member y (freeVars value)
-            then do
-              keptName <- Gensym.newIdentFromText (gensymHandle h) (Ident.toText y <> "-kept")
-              copy <- Utility.toCopyApp (utilityHandle h) (C.VarLocal keptName) t
-              let paramCopy = ParamCopy {copyName = y, copyComp = copy}
-              return ClosureParam {paramName = keptName, paramType = t, paramIsSource = False, paramMode = Kept (Just paramCopy)}
-            else return ClosureParam {paramName = y, paramType = t, paramIsSource = False, paramMode = Kept Nothing}
-        liftIO $ registerClosure h labelName O.Opaque Nothing keptParams envLayout fvs body
+        let borrowedParams = map (\param -> ClosureParam {paramBinder = Linearize.borrowed param, paramIsSource = False}) params
+        liftIO $ registerClosure h labelName O.Opaque Nothing borrowedParams envLayout fvs body
       let arity = Arity.fromInt (length params + 2)
       let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context
@@ -644,7 +637,7 @@ clarifyStmtDefineTypeBody ::
   App C.Comp
 clarifyStmtDefineTypeBody h context xts t = do
   clarifyType h context t
-    >>= liftIO . Linearize.linearize (linearizeHandle h) xts
+    >>= liftIO . Linearize.linearize (linearizeHandle h) (map Linearize.owned xts)
 
 clarifyStmtDefineBody' ::
   Handle ->
@@ -653,7 +646,7 @@ clarifyStmtDefineBody' ::
   C.Comp ->
   App C.CompStmt
 clarifyStmtDefineBody' h name xts' dataType = do
-  dataType' <- liftIO $ Linearize.linearize (linearizeHandle h) xts' dataType
+  dataType' <- liftIO $ Linearize.linearize (linearizeHandle h) (map Linearize.owned xts') dataType
   return $ C.Def name O.Transparent (map fst xts') dataType'
 
 clarifyTerm :: Handle -> Context -> TM.Term -> App C.Comp
@@ -834,7 +827,7 @@ embody h context xets cont =
       (valueVarName, value, valueVar) <- clarifyPlus h context e
       copyApp <- liftIO $ toCopyAppWith (utilityHandle h) True valueVar t'
       cont' <- embody h (extendContext [mxt] context) rest cont
-      cont'' <- liftIO $ Linearize.linearizeUser (linearizeHandle h) [(x, t')] cont'
+      cont'' <- liftIO $ Linearize.linearizeUser (linearizeHandle h) [Linearize.owned (x, t')] cont'
       return $ Utility.bindLet [(valueVarName, value), (x, copyApp)] cont''
 
 data TermBinding = TermBinding
@@ -1170,10 +1163,10 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
       let chain = TM.chainOfDecisionTree (typeEnv context) m tree
       let leaf = TM.fromLetSeq letSeq cont
       cont' <- clarifyTerm h context leaf
+      (cont'', dataChain) <- tidyCursorList h context isNoetic typeArgsMap inlineFieldMap consumedCursorList cont'
       if isNoetic
-        then return (cont', chain)
+        then return (cont'', chain)
         else do
-          (cont'', dataChain) <- tidyCursorList h context typeArgsMap inlineFieldMap consumedCursorList cont'
           let usedInlineFields = mapMaybe (\x -> (x,) <$> IntMap.lookup (Ident.toInt x) inlineFieldMap) $ S.toList $ freeVars leaf
           cont''' <- liftIO $ foldM (\e (x, chunks) -> Sigma.materializeInlineField (sigmaHandle h) x chunks e) cont'' usedInlineFields
           return (cont''', dataChain ++ chain)
@@ -1183,8 +1176,8 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
       (fallbackClause', fallbackChain) <- clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap fallbackClause
       tmp <- mapM (clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType) clauseList
       let (enumCaseList, clauseList', clauseChainList) = unzip3 tmp
-      let chain =
-            filter (\(_, _, x, _) -> x /= cursor) $ nubFreeVariables $ fallbackChain ++ concat clauseChainList
+      let branchChain = nubFreeVariables $ fallbackChain ++ concat clauseChainList
+      let chain = castTypeArgsToNoema typeArgsMap $ filter (\(_, _, x, _) -> x /= cursor) branchChain
       let aligner = alignFreeVariable h context chain
       fallbackClause'' <- aligner fallbackClause'
       clauseList'' <- mapM aligner clauseList'
@@ -1280,8 +1273,24 @@ specializeUnaryDataType h m dataName dataArgs = do
   dataInfo <- Data.lookupOrCritical (dataHandle h) m dataName
   DataInfo.specializeUnary (substHandle h) m dataName dataInfo dataArgs
 
-tidyCursorList :: Handle -> Context -> TypeArgsMap -> InlineFieldMap -> [Ident] -> C.Comp -> App (C.Comp, [BinderF TM.Type])
-tidyCursorList h context typeArgsMap inlineFieldMap consumedCursorList cont =
+castTypeArgsToNoema :: TypeArgsMap -> [BinderF TM.Type] -> [BinderF TM.Type]
+castTypeArgsToNoema typeArgsMap chain = do
+  let typeArgVars = S.fromList $ concatMap (map fst . fst) $ IntMap.elems typeArgsMap
+  flip map chain $ \binder@(m, k, x, t) ->
+    if S.member x typeArgVars
+      then (m, k, x, m :< TM.BoxNoema t)
+      else binder
+
+tidyCursorList ::
+  Handle ->
+  Context ->
+  N.IsNoetic ->
+  TypeArgsMap ->
+  InlineFieldMap ->
+  [Ident] ->
+  C.Comp ->
+  App (C.Comp, [BinderF TM.Type])
+tidyCursorList h context isNoetic typeArgsMap inlineFieldMap consumedCursorList cont =
   case consumedCursorList of
     [] ->
       return (cont, [])
@@ -1292,12 +1301,13 @@ tidyCursorList h context typeArgsMap inlineFieldMap consumedCursorList cont =
         Just (typeArgs, cursorSize) -> do
           let (typeArgVars, typeArgTypes) = unzip typeArgs
           typeArgTypes' <- mapM (clarifyType h context) typeArgTypes
-          (cont', chain) <- tidyCursorList h context typeArgsMap inlineFieldMap rest cont
+          (cont', chain) <- tidyCursorList h context isNoetic typeArgsMap inlineFieldMap rest cont
           let freeCursor =
-                if IntMap.member (Ident.toInt cursor) inlineFieldMap
+                if isNoetic || IntMap.member (Ident.toInt cursor) inlineFieldMap
                   then cont'
                   else C.Free (C.VarLocal cursor) (Just cursorSize) cont'
-          tmp <- liftIO $ Linearize.linearizeUser (linearizeHandle h) (zip typeArgVars typeArgTypes') freeCursor
+          let toBinder = if isNoetic then Linearize.borrowed else Linearize.owned
+          tmp <- liftIO $ Linearize.linearizeUser (linearizeHandle h) (map toBinder $ zip typeArgVars typeArgTypes') freeCursor
           let newChain = zipWith (\x t@(m :< _) -> (m, VK.normal, x, t)) typeArgVars typeArgTypes
           return (tmp, newChain ++ chain)
 
@@ -1386,7 +1396,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
 alignFreeVariable :: Handle -> Context -> [BinderF TM.Type] -> C.Comp -> App C.Comp
 alignFreeVariable h context fvs e = do
   fvs' <- dropFst <$> clarifyBinder h context fvs
-  liftIO $ Linearize.linearizeUser (linearizeHandle h) fvs' e
+  liftIO $ Linearize.linearizeUser (linearizeHandle h) (map Linearize.owned fvs') e
 
 clarifyMagic :: Handle -> Context -> M.Magic BLT.BaseLowType TM.Type TM.Term -> App C.Comp
 clarifyMagic h context der = do
@@ -1588,7 +1598,7 @@ registerLiftedFunction h name binders destCodType makeBody = do
           liftIO $ toDestinationPassing h codType' body'
         Nothing ->
           return (Nothing, body')
-    stmt <- liftIO $ defineWithSourceEntries h name O.Opaque destParam (getSourceFlags binders) params params suffixParams id body''
+    stmt <- liftIO $ defineWithSourceEntries h name O.Opaque destParam (getSourceFlags binders) params (map Linearize.owned params) suffixParams id body''
     liftIO $ AuxEnv.insert (auxEnvHandle h) name stmt
 
 argumentConventionOfBinder :: BinderF TM.Type -> CC.Argument TM.Type
@@ -1673,7 +1683,7 @@ returnClosure h context lamID mName opacity destCodType fvs xts sourceFlags defa
   unless isAlreadyRegistered $ do
     let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
     destCodType' <- mapM (clarifyType h codTypeContext) destCodType
-    let params = zipWith (\isSource (x, t) -> ClosureParam {paramName = x, paramType = t, paramIsSource = isSource, paramMode = Consumed}) sourceFlags xts''
+    let params = zipWith (\isSource param -> ClosureParam {paramBinder = Linearize.owned param, paramIsSource = isSource}) sourceFlags xts''
     liftIO $ registerClosure h name opacity destCodType' params envLayout fvs'' e
   return $
     C.UpIntro $
@@ -1690,43 +1700,10 @@ closureEnvLayout h fvs = do
     StorageWidth.storageWidthOf (dataHandle h) (optDataHandle h) (substHandle h) m t
   return $ CL.naturalCell (dataSize h) $ map CL.StoredDirect widths
 
-data ParamCopy = ParamCopy
-  { copyName :: Ident,
-    copyComp :: C.Comp
-  }
-
-data ParamMode
-  = Consumed
-  | Kept (Maybe ParamCopy)
-
 data ClosureParam = ClosureParam
-  { paramName :: Ident,
-    paramType :: C.Comp,
-    paramIsSource :: Bool,
-    paramMode :: ParamMode
+  { paramBinder :: Linearize.Binder,
+    paramIsSource :: Bool
   }
-
-getConsumedBinders :: [ClosureParam] -> [(Ident, C.Comp)]
-getConsumedBinders params =
-  flip mapMaybe params $ \param ->
-    case paramMode param of
-      Consumed ->
-        Just (paramName param, paramType param)
-      Kept Nothing ->
-        Nothing
-      Kept (Just copy) ->
-        Just (copyName copy, paramType param)
-
-getCopyBindings :: [ClosureParam] -> [(Ident, C.Comp)]
-getCopyBindings params =
-  flip mapMaybe params $ \param ->
-    case paramMode param of
-      Consumed ->
-        Nothing
-      Kept Nothing ->
-        Nothing
-      Kept (Just copy) ->
-        Just (copyName copy, copyComp copy)
 
 registerClosure ::
   Handle ->
@@ -1760,11 +1737,11 @@ registerClosure h name opacity destCodType params envLayout fvs e = do
         zipWith (\(x, _) slotVar -> (x, C.Primitive (C.Magic (LM.Load BLT.slot slotVar)))) envEntries slotVarList
   let unpackEnv = Utility.bindLet (allocList ++ [(hole, enumElim)] ++ loadList)
   let suffixParams = [envVarName, switchVarName]
-  let xts = map (\param -> (paramName param, paramType param)) params
+  let paramBinders = map paramBinder params
+  let xts = map (\binder -> (Linearize.binderName binder, Linearize.binderType binder)) paramBinders
   let sourceFlags = map paramIsSource params
-  let consumedBinders = getConsumedBinders params
-  let bindCopies = Utility.bindLet $ getCopyBindings params
-  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts (fvs ++ consumedBinders) suffixParams (unpackEnv . bindCopies) e'
+  let linearBinders = map Linearize.owned fvs ++ paramBinders
+  stmt <- defineWithSourceEntries h name opacity destParam sourceFlags xts linearBinders suffixParams unpackEnv e'
   AuxEnv.insert (auxEnvHandle h) name stmt
 
 callClosure ::
@@ -1931,12 +1908,9 @@ lambdaPrefixNoetic ::
   C.Value ->
   IO C.Comp
 lambdaPrefixNoetic h envLayout fvs slotVarList envVar = do
-  -- as == [APP-1, ..., APP-n]
-  as <- forM fvs $ \(x, t) -> Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
-  (varNameList, varList) <- mapAndUnzipM (const $ Gensym.createVar (gensymHandle h) "pair") fvs
-  storeBody <- storeValuesInSlots h varList slotVarList
-  body <- Linearize.linearize (linearizeHandle h) fvs $ Utility.bindLet (zip varNameList as) storeBody
-  return $ C.SigmaElim False 0 envLayout (map fst fvs) envVar body
+  body <- storeValuesInSlots h (map (C.VarLocal . fst) fvs) slotVarList
+  body' <- Linearize.linearize (linearizeHandle h) (map Linearize.borrowed fvs) body
+  return $ C.SigmaElim False 0 envLayout (map fst fvs) envVar body'
 
 storeValuesInSlots ::
   Handle ->

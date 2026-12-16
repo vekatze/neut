@@ -141,25 +141,24 @@ sigmaDiscard h layout xts argVar shouldRelease = do
   unitList <- forM xts $ \(x, t) -> do
     Utility.toDiscardApp (utilityHandle h) (C.VarLocal x) t
   body <- releaseThenDiscard h shouldRelease argVar layout unitList
-  body' <- Linearize.linearize (linearizeHandle h) xts body
+  body' <- Linearize.linearize (linearizeHandle h) (map Linearize.owned xts) body
   return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
 
 -- sigmaCopy [(x1, t1), ..., (xn, tn)] arg dest   ~>
 --   bind target = (dest == null) ? malloc(n words) : dest;
 --   let-without-free (x1, ..., xn) = arg;
---   <linearize x1, ..., xn>;
---   bind _ = store (t1 @ (1, x1, null)) into target[0];    -- owned-copy each field, store into slot
+--   bind _ = <linearize x1, ..., xn as borrowed variables> (store x1 into target[0]);
 --   ...
---   bind _ = store (tn @ (1, xn, null)) into target[n-1];
---   return target     -- owned: the freshly-allocated target; placed: the given dest (ignored by caller)
+--   bind _ = <linearize x1, ..., xn as borrowed variables> (store xn into target[n-1]);
+--   return target
 sigmaCopy :: Handle -> CL.CellLayout -> [(Ident, C.Comp)] -> C.Value -> C.Value -> IO C.Comp
 sigmaCopy h layout xts argVar dest = do
   copyWithDestination h layout dest $ \target -> do
-    copyEntries <- copyFieldsInto h target layout 0 (directEntries layout xts)
-    holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "_") copyEntries
-    let bodyBase = Utility.bindLet (zip holes copyEntries) $ C.UpIntro C.null
-    body' <- Linearize.linearize (linearizeHandle h) xts bodyBase
-    return $ C.SigmaElim False 0 layout (map fst xts) argVar body'
+    stores <- storeEntriesInto h target layout (map fst xts)
+    stores' <- mapM (Linearize.linearize (linearizeHandle h) (map Linearize.borrowed xts)) stores
+    holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "_") stores'
+    let body = Utility.bindLet (zip holes stores') $ C.UpIntro C.null
+    return $ C.SigmaElim False 0 layout (map fst xts) argVar body
 
 releaseThenDiscard :: Handle -> C.Value -> C.Value -> CL.CellLayout -> [C.Comp] -> IO C.Comp
 releaseThenDiscard h shouldRelease v layout discards = do
@@ -212,9 +211,29 @@ fieldAddress base layout slotIndex = do
   let (offset, _) = CL.cellSlots layout !! slotIndex
   C.Primitive $ C.ShiftPointer base (toInteger offset)
 
-directEntries :: CL.CellLayout -> [(Ident, C.Comp)] -> [(Ident, FieldLayout)]
-directEntries layout entries =
-  zipWith (\(x, t) (_, width) -> (x, FieldLayout t (CL.StoredDirect width))) entries (CL.cellSlots layout)
+storeEntriesInto :: Handle -> C.Value -> CL.CellLayout -> [Ident] -> IO [C.Comp]
+storeEntriesInto h dest layout xs =
+  forM (zip3 [0 ..] xs (CL.cellSlots layout)) $ \(slotIndex, x, (_, width)) ->
+    storeDirectValueIntoField h dest layout slotIndex width (C.VarLocal x)
+
+storeDirectValueIntoField ::
+  Handle ->
+  C.Value ->
+  CL.CellLayout ->
+  Int ->
+  CL.FieldWidth ->
+  C.Value ->
+  IO C.Comp
+storeDirectValueIntoField h dest layout slotIndex width value = do
+  destSlotName <- Gensym.newIdentFromText (gensymHandle h) "dest-slot"
+  storeName <- Gensym.newIdentFromText (gensymHandle h) "_"
+  let destSlot = fieldAddress dest layout slotIndex
+  let lowType = CL.widthBaseLowType width
+  let store = C.Primitive $ C.Magic $ LM.Store lowType () value (C.VarLocal destSlotName)
+  return $
+    C.UpElim True destSlotName destSlot $
+      C.UpElim True storeName store $
+        C.UpIntro C.null
 
 copyDirectValueIntoField ::
   Handle ->
@@ -226,18 +245,10 @@ copyDirectValueIntoField ::
   C.Comp ->
   IO C.Comp
 copyDirectValueIntoField h dest layout slotIndex width x t = do
-  destSlotName <- Gensym.newIdentFromText (gensymHandle h) "dest-slot"
   copiedName <- Gensym.newIdentFromText (gensymHandle h) "copied"
-  storeName <- Gensym.newIdentFromText (gensymHandle h) "_"
   copy <- Utility.toCopyApp (utilityHandle h) (C.VarLocal x) t
-  let destSlot = fieldAddress dest layout slotIndex
-  let lowType = CL.widthBaseLowType width
-  let store = C.Primitive $ C.Magic $ LM.Store lowType () (C.VarLocal copiedName) (C.VarLocal destSlotName)
-  return $
-    C.UpElim True destSlotName destSlot $
-      C.UpElim True copiedName copy $
-        C.UpElim True storeName store $
-          C.UpIntro C.null
+  store <- storeDirectValueIntoField h dest layout slotIndex width (C.VarLocal copiedName)
+  return $ C.UpElim True copiedName copy store
 
 closureEnvMux ::
   Handle ->
@@ -372,16 +383,15 @@ sigmaBinderDiscard h shape info shouldRelease v = do
   let bodyBase = Utility.bindLet (zip holes as) afterRelease
   let fieldStart = length headerEntries + length typeArgEntries
   bodyWithFields <- bindFieldsInPlace h v (cellLayout info) fieldStart (map (fmap fieldShape) fields) bodyBase
-  body' <- Linearize.linearize (linearizeHandle h) readEntries bodyWithFields
+  body' <- Linearize.linearize (linearizeHandle h) (map Linearize.owned readEntries) bodyWithFields
   return $ C.SigmaElim False 0 (cellLayout info) (map fst readEntries) v body'
 
 -- copier of one data constructor into dest (layout: [disc | a1..ak | field1..fieldm]).
 -- sigmaBinderCopy info dest v   ~>
 --   let-without-free (disc, a1..ak, <field slots>) = v;
---   <linearize ...>;
---   bind _ = store (disc @ (1, _, null)) into dest[slot];   -- owned-copy the header, store into slot
---   bind _ = store (a_i @ (1, _, null)) into dest[slot];    -- owned-copy the type args, store into slot
---   bind _ = <copy field_j into dest>;
+--   bind _ = <linearize disc, a1..ak as borrowed variables> (store disc into dest[slot]);
+--   bind _ = <linearize disc, a1..ak as borrowed variables> (store a_i into dest[slot]);
+--   bind _ = <linearize disc, a1..ak as borrowed variables> (<copy field_j into dest>);
 --   return ()
 sigmaBinderCopy :: Handle -> DI.CellShape -> DataConstructorInfo -> C.Value -> C.Value -> IO C.Comp
 sigmaBinderCopy h shape info dest v = do
@@ -390,13 +400,14 @@ sigmaBinderCopy h shape info dest v = do
   let typeArgEntries = typeParams info
   let fields = consParams info
   let readEntries = headerEntries ++ typeArgEntries
-  readCopies <- copyFieldsInto h dest (cellLayout info) 0 (directEntries (cellLayout info) readEntries)
+  readStores <- storeEntriesInto h dest (cellLayout info) (map fst readEntries)
   fieldCopies <- copyFieldsInto h dest (cellLayout info) (n + length typeArgEntries) fields
-  holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "_") (readCopies ++ fieldCopies)
-  let bodyBase = Utility.bindLet (zip holes (readCopies ++ fieldCopies)) $ C.UpIntro C.null
-  bodyWithFields <- bindFieldsInPlace h v (cellLayout info) (n + length typeArgEntries) (map (fmap fieldShape) fields) bodyBase
-  body' <- Linearize.linearize (linearizeHandle h) readEntries bodyWithFields
-  return $ C.SigmaElim False 0 (cellLayout info) (map fst headerEntries ++ map fst (typeParams info)) v body'
+  let writes = readStores ++ fieldCopies
+  writes' <- mapM (Linearize.linearize (linearizeHandle h) (map Linearize.borrowed readEntries)) writes
+  holes <- mapM (const $ Gensym.newIdentFromText (gensymHandle h) "_") writes'
+  let bodyBase = Utility.bindLet (zip holes writes') $ C.UpIntro C.null
+  body <- bindFieldsInPlace h v (cellLayout info) (n + length typeArgEntries) (map (fmap fieldShape) fields) bodyBase
+  return $ C.SigmaElim False 0 (cellLayout info) (map fst readEntries) v body
 
 makeHeaderEntries :: Handle -> DI.CellShape -> IO [(Ident, C.Comp)]
 makeHeaderEntries h shape =

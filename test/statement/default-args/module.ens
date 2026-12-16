@@ -2,6 +2,9 @@
   target {
     default-args {
       main "default-args.nt",
+      build-option [
+        "-fsanitize=address",
+      ],
     },
     default-args-wasm {
       main "default-args.nt",
