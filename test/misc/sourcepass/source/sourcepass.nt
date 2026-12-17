@@ -232,6 +232,15 @@ define match-shape-pair(x: shape-pair, t: tag) -> int {
   }
 }
 
+data applied(f: (type) -> type) {
+| Applied(_: f(int), count: int)
+}
+
+define count-of-applied<f: (type) -> type>(+x: applied(f)) -> int {
+  let Applied(_, count) = x;
+  count
+}
+
 define main() -> unit {
   print("use-area\n");
   print-int-line(use-area());
@@ -276,5 +285,7 @@ define main() -> unit {
   print("match-shape-pair\n");
   print-int-line(match-shape-pair(ShapePair(~Circle(1), ~Rect(2, 3)), Tag(0, 7)));
   print-int-line(match-shape-pair(ShapePair(~Circle(2), ~Rect(2, 3)), Tag(1, 7)));
-  print-int-line(match-shape-pair(ShapePair(~Circle(1), ~Rect(2, 3)), NoTag))
+  print-int-line(match-shape-pair(ShapePair(~Circle(1), ~Rect(2, 3)), NoTag));
+  print("count-of-applied\n");
+  print-int-line(count-of-applied<list>(~Applied(Cons(1, Nil), 2)))
 }

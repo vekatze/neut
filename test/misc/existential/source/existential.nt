@@ -38,6 +38,15 @@ data wrapped {
 | Wrapped<f: (type) -> type>(value: f(int), get: (f(int)) -> int)
 }
 
+data entry(f: (type) -> type) {
+| Entry(value: f(int), key: int)
+| Vacant
+}
+
+data wrapped-entry {
+| Wrapped-Entry<f: (type) -> type>(inner: entry(f))
+}
+
 define need-actual<actual a>(x: a) -> int {
   let _ = x;
   1
@@ -247,6 +256,25 @@ define repeat-wrapped(x: wrapped) -> int {
   }
 }
 
+define peek-wrapped(w: &wrapped) -> int {
+  case w {
+  | Wrapped<f>(value, get) =>
+    let x: f(int) = *value;
+    let g = *get;
+    g(x)
+  }
+}
+
+define key-of-entry(x: wrapped-entry) -> int {
+  match x {
+  | Wrapped-Entry(Entry(_, key)) =>
+    key
+  | other =>
+    let _ = other;
+    0
+  }
+}
+
 define main() -> unit {
   let s = shown-string(own("hello"));
   let a on s = peek(s);
@@ -327,4 +355,11 @@ define main() -> unit {
   print-int-line(shared-nested(True, Picked-Plain(7)));
   print-int-line(shared-nested(False, Picked-Plain(7)));
   print-int-line(repeat-wrapped(Wrapped(Boxed(21), unbox-int)));
+  let w = Wrapped(Boxed(22), unbox-int);
+  let c1 on w = peek-wrapped(w);
+  let c2 on w = peek-wrapped(w);
+  let _ = w;
+  print-int-line(add-int(c1, c2));
+  print-int-line(key-of-entry(Wrapped-Entry(Entry(Boxed(1), 23))));
+  print-int-line(key-of-entry(Wrapped-Entry<boxed>(Vacant)));
 }

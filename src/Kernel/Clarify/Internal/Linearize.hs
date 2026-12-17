@@ -3,6 +3,10 @@
 module Kernel.Clarify.Internal.Linearize
   ( Handle (..),
     new,
+    Ownership (..),
+    Binder (..),
+    owned,
+    borrowed,
     linearize,
     linearizeUser,
     LetBinding (..),
@@ -12,6 +16,7 @@ where
 
 import Data.IntMap.Strict qualified as IntMap
 import Data.IntSet qualified as IntSet
+import Data.List (unsnoc)
 import Gensym.Handle qualified as Gensym
 import Kernel.Clarify.Internal.Utility qualified as Utility
 import Language.Common.CreateSymbol qualified as Gensym
@@ -30,6 +35,24 @@ data ResourceOpMode
   = NormalResourceOp
   | ForceResourceOp
 
+data Ownership
+  = Owned
+  | Borrowed
+
+data Binder = Binder
+  { binderOwnership :: Ownership,
+    binderName :: Ident,
+    binderType :: C.Comp
+  }
+
+owned :: (Ident, C.Comp) -> Binder
+owned (binderName, binderType) =
+  Binder {binderOwnership = Owned, binderName, binderType}
+
+borrowed :: (Ident, C.Comp) -> Binder
+borrowed (binderName, binderType) =
+  Binder {binderOwnership = Borrowed, binderName, binderType}
+
 data Handle = Handle
   { gensymHandle :: Gensym.Handle,
     utilityHandle :: Utility.Handle
@@ -45,30 +68,30 @@ appendOccMaps =
 
 linearize ::
   Handle ->
-  [(Ident, C.Comp)] -> -- [(x1, t1), ..., (xn, tn)]  (closed chain)
+  [Binder] -> -- [x1 : t1, ..., xn : tn]  (closed chain)
   C.Comp -> -- a term that can contain non-linear occurrences of xi
-  IO C.Comp -- a term in which all the variables in the closed chain occur linearly
-linearize h binder e = do
-  linearizeWith h NormalResourceOp binder e
+  IO C.Comp -- a term that consumes every owned xi exactly once and never consumes a borrowed xi
+linearize h binders e = do
+  linearizeWith h NormalResourceOp binders e
 
 linearizeUser ::
   Handle ->
-  [(Ident, C.Comp)] ->
+  [Binder] ->
   C.Comp ->
   IO C.Comp
-linearizeUser h binder e = do
-  linearizeWith h ForceResourceOp binder e
+linearizeUser h binders e = do
+  linearizeWith h ForceResourceOp binders e
 
 linearizeWith ::
   Handle ->
   ResourceOpMode ->
-  [(Ident, C.Comp)] ->
+  [Binder] ->
   C.Comp ->
   IO C.Comp
-linearizeWith h resourceOpMode binder e = do
-  let activeAll = IntSet.fromList $ map (toInt . fst) binder
+linearizeWith h resourceOpMode binders e = do
+  let activeAll = IntSet.fromList $ map (toInt . binderName) binders
   (occMap, e') <- distinguishComp h activeAll e
-  wrapBinders h resourceOpMode activeAll (reverse binder) e' occMap
+  wrapBinders h resourceOpMode activeAll (reverse binders) e' occMap
 
 data LetBinding = LetBinding
   { letIsReducible :: C.IsReducible,
@@ -90,37 +113,58 @@ linearizeLetChainWith h activeSet chain body =
       (valueOccMap, value') <- distinguishComp h activeSet letValue
       (restOccMap, rest') <- linearizeLetChainWith h (IntSet.insert (toInt letBinder) activeSet) rest body
       (wrappedOccMap, wrapped) <-
-        wrapBinder h ForceResourceOp activeSet (letBinder, letBinderType) rest' restOccMap
+        wrapBinder h ForceResourceOp activeSet (owned (letBinder, letBinderType)) rest' restOccMap
       return (appendOccMaps valueOccMap wrappedOccMap, C.UpElim letIsReducible letBinder value' wrapped)
 
-wrapBinders :: Handle -> ResourceOpMode -> ActiveSet -> [(Ident, C.Comp)] -> C.Comp -> OccMap -> IO C.Comp
-wrapBinders h resourceOpMode activeSet binderEntries body bodyOccMap =
-  case binderEntries of
+wrapBinders :: Handle -> ResourceOpMode -> ActiveSet -> [Binder] -> C.Comp -> OccMap -> IO C.Comp
+wrapBinders h resourceOpMode activeSet binders body bodyOccMap =
+  case binders of
     [] ->
       return body
-    binderEntry@(binderName, _) : rest -> do
-      let activeSet' = IntSet.delete (toInt binderName) activeSet
-      (occMap', term') <- wrapBinder h resourceOpMode activeSet' binderEntry body bodyOccMap
+    binder : rest -> do
+      let activeSet' = IntSet.delete (toInt (binderName binder)) activeSet
+      (occMap', term') <- wrapBinder h resourceOpMode activeSet' binder body bodyOccMap
       wrapBinders h resourceOpMode activeSet' rest term' occMap'
 
-wrapBinder :: Handle -> ResourceOpMode -> ActiveSet -> (Ident, C.Comp) -> C.Comp -> OccMap -> IO (OccMap, C.Comp)
-wrapBinder h resourceOpMode activeSet (binderName, binderType) body bodyOccMap = do
+wrapBinder :: Handle -> ResourceOpMode -> ActiveSet -> Binder -> C.Comp -> OccMap -> IO (OccMap, C.Comp)
+wrapBinder h resourceOpMode activeSet (Binder {binderOwnership, binderName, binderType}) body bodyOccMap = do
   let restOccMap = IntMap.delete (toInt binderName) bodyOccMap
-  let binderVar = C.VarLocal binderName
-  case IntMap.findWithDefault [] (toInt binderName) bodyOccMap of
-    [] -> do
+  let occurrences = IntMap.findWithDefault [] (toInt binderName) bodyOccMap
+  (headerOccMap, wrapped) <-
+    case binderOwnership of
+      Owned ->
+        consumeOwned h resourceOpMode activeSet binderName binderType occurrences body
+      Borrowed ->
+        insertCopies h resourceOpMode activeSet (C.VarLocal binderName) binderType occurrences body
+  return (appendOccMaps headerOccMap restOccMap, wrapped)
+
+consumeOwned ::
+  Handle ->
+  ResourceOpMode ->
+  ActiveSet ->
+  Ident ->
+  C.Comp ->
+  [Occurrence] ->
+  C.Comp ->
+  IO (OccMap, C.Comp)
+consumeOwned h resourceOpMode activeSet x t occurrences body =
+  case unsnoc occurrences of
+    Nothing -> do
       hole <- Gensym.newIdentFromText (gensymHandle h) "unit"
-      (headerOccMap, t') <- distinguishComp h activeSet binderType
+      (headerOccMap, t') <- distinguishComp h activeSet t
       let forceInline = resourceOpModeToForceInline resourceOpMode
       discardUnusedVar <-
-        Utility.toDiscardAppWith (utilityHandle h) forceInline binderVar t'
-      return (appendOccMaps headerOccMap restOccMap, C.UpElim True hole discardUnusedVar body)
-    [z] -> do
-      return (restOccMap, C.UpElim True z (C.UpIntro binderVar) body)
-    z : zs -> do
-      localName <- Gensym.newIdentFromText (gensymHandle h) $ toText binderName <> "-local"
-      (headerOccMap, headerTerm) <- insertHeader h resourceOpMode activeSet localName z zs binderType body
-      return (appendOccMaps headerOccMap restOccMap, C.UpElim False localName (C.UpIntro binderVar) headerTerm)
+        Utility.toDiscardAppWith (utilityHandle h) forceInline (C.VarLocal x) t'
+      return (headerOccMap, C.UpElim True hole discardUnusedVar body)
+    Just ([], z) ->
+      return (IntMap.empty, C.UpElim True z (C.UpIntro (C.VarLocal x)) body)
+    Just (copied, moved) -> do
+      localName <- Gensym.newIdentFromText (gensymHandle h) $ toText x <> "-local"
+      let localVar = C.VarLocal localName
+      (headerOccMap, header) <-
+        insertCopies h resourceOpMode activeSet localVar t copied $
+          C.UpElim True moved (C.UpIntro localVar) body
+      return (headerOccMap, C.UpElim False localName (C.UpIntro (C.VarLocal x)) header)
 
 resourceOpModeToForceInline :: ResourceOpMode -> C.ForceInline
 resourceOpModeToForceInline resourceOpMode =
@@ -130,27 +174,26 @@ resourceOpModeToForceInline resourceOpMode =
     ForceResourceOp ->
       True
 
-insertHeader ::
+insertCopies ::
   Handle ->
   ResourceOpMode ->
   ActiveSet ->
-  Ident ->
-  Occurrence ->
+  C.Value ->
+  C.Comp ->
   [Occurrence] ->
   C.Comp ->
-  C.Comp ->
   IO (OccMap, C.Comp)
-insertHeader h resourceOpMode activeSet localName z1 zs t e =
-  case zs of
+insertCopies h resourceOpMode activeSet source t occurrences body =
+  case occurrences of
     [] ->
-      return (IntMap.empty, C.UpElim True z1 (C.UpIntro (C.VarLocal localName)) e)
-    z2 : rest -> do
-      (restOccMap, e') <- insertHeader h resourceOpMode activeSet localName z2 rest t e
+      return (IntMap.empty, body)
+    z : rest -> do
+      (restOccMap, body') <- insertCopies h resourceOpMode activeSet source t rest body
       (copyOccMap, t') <- distinguishComp h activeSet t
       let forceInline = resourceOpModeToForceInline resourceOpMode
-      copyLocalVar <-
-        Utility.toCopyAppWith (utilityHandle h) forceInline (C.VarLocal localName) t'
-      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z1 copyLocalVar e')
+      copySource <-
+        Utility.toCopyAppWith (utilityHandle h) forceInline source t'
+      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z copySource body')
 
 distinguishComp :: Handle -> ActiveSet -> C.Comp -> IO (OccMap, C.Comp)
 distinguishComp h activeSet term

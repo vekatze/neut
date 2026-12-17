@@ -503,6 +503,15 @@ define head-of-second(f: <a>(!x: a)[y: a] -> pair(a, a)) -> int {
   }
 }
 
+define pick-twice-applied<f: (type) -> type>(!x: f(int))[y: f(int) := x] -> pair(f(int), f(int)) {
+  Pair(x, y)
+}
+
+define head-plus-head(f: <g: (type) -> type>(!x: g(int))[y: g(int)] -> pair(g(int), g(int))) -> int {
+  let Pair(xs, ys) = f<list>(Cons(4, Nil));
+  add-int(head-plus(xs)[n := 0], head-plus(ys)[n := 0])
+}
+
 define nested-first(!xs: list(int))[n: int := first-plus(xs)] -> int {
   add-int(head-plus(xs), n)
 }
@@ -519,6 +528,7 @@ define call-omitted-defaults() -> unit {
   expect-int("computing the default value leaves the linear argument available to the function\n", apply-to-list(head-plus, Cons(10, Nil)), 11);
   expect-int("the default expression uses a list created at the call site\n", apply-to-new-list(first-plus), 4);
   expect-int("a generic function uses its first argument as the default value\n", head-of-second(pick-twice), 1);
+  expect-int("the type of the copied argument applies a type parameter\n", head-plus-head(pick-twice-applied), 8);
   expect-int("the default expression needs a copy of `xs` after inlining\n", apply-to-new-list(nested-first), 6);
   expect-int("a function passed from another file keeps its default value\n", apply-to-five(add-key), 5);
   expect-int("`!` on a default parameter doesn't affect the function type\n", apply-to-single(sum-with-default), 19);
