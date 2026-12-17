@@ -534,6 +534,30 @@ define call-omitted-defaults() -> unit {
   expect-int("`!` on a default parameter doesn't affect the function type\n", apply-to-single(sum-with-default), 19);
 }
 
+data labeled {
+| Label(string)
+| Numbered(int, labeled)
+}
+
+define measure(v: labeled) -> int {
+  match v {
+  | Label(s) =>
+    let n on s = core::string::length(s);
+    let _ = s;
+    n
+  | Numbered(k, rest) =>
+    add-int(k, measure(rest))
+  }
+}
+
+define call-default-captured() -> unit {
+  let add-measure: (int)[k: int] -> int = {
+    let v = Label(core::string::append("a", "b"));
+    (z: int)[k: int := 1] => {add-int(add-int(z, k), measure(v))}
+  };
+  expect-int("evaluating a default argument preserves captured variables", add-measure(3), 6);
+}
+
 define main() -> unit {
   call-default-top();
   call-default-list();
@@ -555,6 +579,7 @@ define main() -> unit {
   call-omitted-defaults();
   call-local-self-defaults(10);
   call-self-defaults();
+  call-default-captured();
 }
 
 define zen() -> unit {

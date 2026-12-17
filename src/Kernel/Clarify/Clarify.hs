@@ -494,9 +494,9 @@ claimSource h sizeComp sourceName = do
   (cellName, cellVar) <- Gensym.createVar (gensymHandle h) "cell"
   ignored <- Gensym.newIdentFromText (gensymHandle h) "_"
   return $
-    C.UpElim True sizeName sizeComp $
-      C.UpElim True cellName (C.Primitive $ C.Alloc sizeVar) $
-        C.UpElim True ignored (C.Primitive $ C.Memcpy cellVar (C.VarLocal sourceName) sizeVar) $
+    C.UpElim sizeName sizeComp $
+      C.UpElim cellName (C.Primitive $ C.Alloc sizeVar) $
+        C.UpElim ignored (C.Primitive $ C.Memcpy cellVar (C.VarLocal sourceName) sizeVar) $
           C.UpIntro cellVar
 
 makeEnvParam :: Handle -> IO (Ident, C.Comp)
@@ -513,7 +513,7 @@ getSizeComp :: Handle -> C.Comp -> IO C.Comp
 getSizeComp h codType = do
   (typeName, typeVar) <- Gensym.createVar (gensymHandle h) "type"
   let sizeQuery = C.PiElimDownElim True typeVar [Selector.selectorValue Selector.sizeSelector, C.null, C.null]
-  return $ C.UpElim True typeName codType sizeQuery
+  return $ C.UpElim typeName codType sizeQuery
 
 toDestinationPassing :: Handle -> C.Comp -> C.Comp -> IO (Maybe Ident, C.Comp)
 toDestinationPassing h codType e = do
@@ -716,7 +716,7 @@ clarifyTerm h context term =
       let mxts = map (\x -> (m, VK.normal, x, m :< TM.Tau)) xs
       es' <- mapM (clarifyTerm h context) es
       (tree', _) <- clarifyDecisionTree h (extendContext mxts context) isNoetic IntMap.empty IntMap.empty tree
-      return $ Utility.bindLetWithReducibility False (zip xs es') tree'
+      liftIO $ Utility.bindShared (utilityHandle h) (zip xs es') tree'
     _ :< TM.BoxIntro _ letSeq e -> do
       embody h context letSeq e
     _ :< TM.BoxIntroLift _ e -> do
@@ -833,8 +833,7 @@ embody h context xets cont =
       return $ Utility.bindLet [(valueVarName, value), (x, copyApp)] cont''
 
 data TermBinding = TermBinding
-  { termBindingIsReducible :: C.IsReducible,
-    termBindingBinder :: BinderF TM.Type,
+  { termBindingBinder :: BinderF TM.Type,
     termBindingValue :: TM.Term
   }
 
@@ -849,13 +848,13 @@ peelLetChain :: TM.Term -> ([TermBinding], TM.Term)
 peelLetChain term =
   case term of
     _ :< TM.Let mxt e1 e2 ->
-      prependBindings [TermBinding True mxt e1] e2
+      prependBindings [TermBinding mxt e1] e2
     _ :< TM.TauElim _ (mx, _, x) e1 e2 ->
-      prependBindings [TermBinding True (mx, VK.normal, x, mx :< TM.Tau) e1] e2
+      prependBindings [TermBinding (mx, VK.normal, x, mx :< TM.Tau) e1] e2
     _ :< TM.BoxElim _ castSeq mxt e1 uncastSeq e2 -> do
-      let castBindings = map (uncurry (TermBinding False)) castSeq
-      let uncastBindings = map (uncurry (TermBinding True)) uncastSeq
-      prependBindings (castBindings ++ TermBinding True mxt e1 : uncastBindings) e2
+      let castBindings = map (uncurry TermBinding) castSeq
+      let uncastBindings = map (uncurry TermBinding) uncastSeq
+      prependBindings (castBindings ++ TermBinding mxt e1 : uncastBindings) e2
     _ ->
       ([], term)
 
@@ -869,14 +868,13 @@ clarifyLetChain h context bindings =
   case bindings of
     [] ->
       return []
-    TermBinding {termBindingIsReducible, termBindingBinder = mxt@(_, _, x, t), termBindingValue} : rest -> do
+    TermBinding {termBindingBinder = mxt@(_, _, x, t), termBindingValue} : rest -> do
       e' <- clarifyTerm h context termBindingValue
       t' <- clarifyType h context t
       rest' <- clarifyLetChain h (extendContext [mxt] context) rest
       let binding =
             Linearize.LetBinding
-              { Linearize.letIsReducible = termBindingIsReducible,
-                Linearize.letBinder = x,
+              { Linearize.letBinder = x,
                 Linearize.letBinderType = t',
                 Linearize.letValue = e'
               }
@@ -1073,7 +1071,7 @@ registerTypeStub h context ty = do
   (argName, argVar) <- liftIO $ Gensym.createVar (gensymHandle h) "arg"
   (extraName, extraVar) <- liftIO $ Gensym.createVar (gensymHandle h) "extra"
   (typeName, typeVar) <- liftIO $ Gensym.createVar (gensymHandle h) "type"
-  let body = C.UpElim True typeName typeValue (C.PiElimDownElim False typeVar [selectorVar, argVar, extraVar])
+  let body = C.UpElim typeName typeValue (C.PiElimDownElim False typeVar [selectorVar, argVar, extraVar])
   liftIO $ AuxEnv.insert (auxEnvHandle h) name (C.Def name O.Opaque [selectorName, argName, extraName] body)
   return $ C.VarGlobal name Arity.muxArity
 
@@ -1206,7 +1204,7 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
                 liftIO $ Utility.getEnumElim (utilityHandle h) idents discVar fallbackClause'' enumClauses
               let loadDiscriminant =
                     C.Primitive (C.Magic (LM.Load (DI.discriminantLoadType shape) (C.VarLocal cursor)))
-              return (C.UpElim True disc loadDiscriminant enumElim, newChain)
+              return (C.UpElim disc loadDiscriminant enumElim, newChain)
 
 getFirstClause :: C.Comp -> [C.Comp] -> C.Comp
 getFirstClause fallbackClause clauseList =
@@ -1361,7 +1359,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
               (body', chain) <- clarifyCont inlineFieldMap'
               return
                 ( EC.Int 0,
-                  C.UpElim True consBinder (C.UpIntro (C.VarLocal cursor)) body',
+                  C.UpElim consBinder (C.UpIntro (C.VarLocal cursor)) body',
                   chain
                 )
           | otherwise ->
@@ -1391,7 +1389,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
               Sigma.bindFieldsInPlace (sigmaHandle h) cursorVar layout (length prefixVars) fieldEntries body'
           return
             ( EC.Int (D.reify disc),
-              C.SigmaElim False 0 layout prefixVars cursorVar bindFields,
+              C.SigmaElim C.false 0 layout prefixVars cursorVar bindFields,
               chain
             )
 
@@ -1769,11 +1767,17 @@ callClosure h kind e impArgs expArgsWithPassings defaultArgsWithPassings = do
   let closureLayout = DI.closureLayout (dataSize h)
   let overridesAllDefaults = all (isJust . snd) defaultArgsWithPassings
   let argBindings = zip (impNames ++ expNames ++ defNames) (impComps ++ expComps ++ defComps)
+  (loadedEnvName, loadedEnvVar) <- Gensym.createVar (gensymHandle h) "env"
+  let bindings = (envVarName, C.UpIntro loadedEnvVar) : argBindings
+  let call = foldr ($) callComp expArgBindings
+  body <-
+    if overridesAllDefaults
+      then return $ Utility.bindLet bindings call
+      else Utility.bindShared (utilityHandle h) bindings call
+  let release = if CC.isNoetic kind then C.false else C.true
   return $
     Utility.bindLet [(closureVarName, e)] $
-      C.SigmaElim (not $ CC.isNoetic kind) 0 closureLayout [envTypeVarName, envVarName, lamVarName] closureVar $
-        Utility.bindLetWithReducibility overridesAllDefaults argBindings $
-          foldr ($) callComp expArgBindings
+      C.SigmaElim release 0 closureLayout [envTypeVarName, loadedEnvName, lamVarName] closureVar body
 
 passExpArg :: Handle -> (CC.Argument C.Comp, C.Value) -> IO (C.Value, C.Comp -> C.Comp)
 passExpArg h (argumentConvention, v) =
@@ -1784,8 +1788,8 @@ passExpArg h (argumentConvention, v) =
       (sourceName, sourceVar) <- Gensym.createVar (gensymHandle h) "source"
       (resultName, resultVar) <- Gensym.createVar (gensymHandle h) "result"
       let wrap callComp =
-            C.UpElim False sourceName (C.UpIntro v) $
-              C.UpElim True resultName callComp $
+            C.UpElim sourceName (C.Primitive $ C.Share v) $
+              C.UpElim resultName callComp $
                 C.Free sourceVar Nothing (C.UpIntro resultVar)
       return (sourceVar, wrap)
 
@@ -1804,9 +1808,7 @@ resolveDefaultTriple h envTypeVarName envVar prefixVals (i, mOverride) =
       (labelName, labelVar) <- Gensym.createVar (gensymHandle h) "label"
       let labelSelector = Selector.selectorValue (Selector.defaultLabelSelector i)
       let labelComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [labelSelector, C.null, C.null]
-      defaultComp <-
-        Utility.bindLet [(labelName, labelComp)]
-          <$> callDefaultLabel h envTypeVarName envVar prefixVals labelVar
+      let defaultComp = Utility.bindLet [(labelName, labelComp)] $ callDefaultLabel envVar prefixVals labelVar
       (defaultName, defaultVar) <- Gensym.createVar (gensymHandle h) "arg"
       return (defaultName, defaultComp, defaultVar)
 
@@ -1858,20 +1860,9 @@ intTerm :: (Integral a) => a -> C.Value
 intTerm i =
   C.Int slotIntSize (toInteger i)
 
-callDefaultLabel ::
-  Handle ->
-  Ident ->
-  C.Value ->
-  [C.Value] ->
-  C.Value ->
-  IO C.Comp
-callDefaultLabel h envTypeVarName envVar prefixVals labelVar = do
-  (envCopyName, envCopyVar) <- Gensym.createVar (gensymHandle h) "env"
-  let copySelector = Selector.selectorValue Selector.copySelector
-  let envCopyComp = C.PiElimDownElim False (C.VarLocal envTypeVarName) [copySelector, envVar, C.null]
-  return $
-    Utility.bindLet [(envCopyName, envCopyComp)] $
-      C.PiElimDownElim False labelVar (prefixVals ++ [envCopyVar, C.false])
+callDefaultLabel :: C.Value -> [C.Value] -> C.Value -> C.Comp
+callDefaultLabel envVar prefixVals labelVar =
+  C.PiElimDownElim False labelVar (prefixVals ++ [envVar, C.true])
 
 newClosureNames :: Handle -> IO ((Ident, C.Value), Ident, (Ident, C.Value), (Ident, C.Value))
 newClosureNames h = do
@@ -1900,7 +1891,7 @@ lambdaPrefixNormal ::
   IO C.Comp
 lambdaPrefixNormal h envLayout fvs slotVarList envVar = do
   body <- storeValuesInSlots h (map (C.VarLocal . fst) fvs) slotVarList
-  return $ C.SigmaElim True 0 envLayout (map fst fvs) envVar body
+  return $ C.SigmaElim C.true 0 envLayout (map fst fvs) envVar body
 
 lambdaPrefixNoetic ::
   Handle ->
@@ -1912,7 +1903,7 @@ lambdaPrefixNoetic ::
 lambdaPrefixNoetic h envLayout fvs slotVarList envVar = do
   body <- storeValuesInSlots h (map (C.VarLocal . fst) fvs) slotVarList
   body' <- Linearize.linearize (linearizeHandle h) (map Linearize.borrowed fvs) body
-  return $ C.SigmaElim False 0 envLayout (map fst fvs) envVar body'
+  return $ C.SigmaElim C.false 0 envLayout (map fst fvs) envVar body'
 
 storeValuesInSlots ::
   Handle ->

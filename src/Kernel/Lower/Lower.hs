@@ -330,21 +330,26 @@ lowerComp h term k =
             =<< lowerValues h (zip argVars ds)
             =<< cast h castFuncVar func LT.Pointer
             =<< return (LC.Let resultVar (LC.Call isPure castFunc argValues) rest)
-    C.SigmaElim shouldDeallocate slotIndex layout xs v e -> do
-      (sigmaVar, sigma) <- liftIO $ newValueLocal h "sigma"
-      (elemVars, elems) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "elem") xs
-      let slots = drop slotIndex $ CL.cellSlots layout
-      body <- lowerComp h e k
-      afterRead <- liftIO $ freeIfNecessary h shouldDeallocate sigma (CL.cellByteSize layout) body
-      lowerValueLetCast h sigmaVar v LT.Pointer
-        =<< return . fieldPointers (zip elemVars (map fst slots)) sigma
-        =<< loadElements h sigma (zip xs (zip elems (map (LT.fromBaseLowType . CL.widthBaseLowType . snd) slots)))
-        =<< return afterRead
+    C.SigmaElim release slotIndex layout xs v e -> do
+      case C.valueToEnumInt release of
+        Just l ->
+          lowerSigmaElim h (l /= 0) slotIndex layout xs v e k
+        Nothing -> do
+          (cellName, cellVar) <- liftIO $ createVar (gensymHandle h) "cell"
+          (hole, _) <- liftIO $ createVar (gensymHandle h) "_"
+          let done = C.UpIntro C.null
+          let free = C.Free cellVar (Just (CL.cellByteSize layout)) done
+          let releaseCell = C.EnumElim [] release free [(EC.Int 0, done)]
+          let term' =
+                C.UpElim cellName (C.Primitive $ C.Share v) $
+                  C.SigmaElim C.false slotIndex layout xs cellVar $
+                    C.UpElim hole releaseCell e
+          lowerComp h term' k
     C.UpIntro d -> do
       (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
       rest <- sendResult k LT.slotLowType resultValue
       lowerValue h resultVar d rest
-    C.UpElim _ x e1 e2 ->
+    C.UpElim x e1 e2 ->
       lowerComp h e1 $ bindCont $ \t1 v1 -> do
         rest <- lowerComp h e2 k
         return $ LC.Let x (moveOf t1 v1) rest
@@ -393,6 +398,18 @@ lowerComp h term k =
     C.Unreachable ->
       return LC.Unreachable
 
+lowerSigmaElim :: Handle -> Bool -> Int -> CL.CellLayout -> [Ident] -> C.Value -> C.Comp -> Cont -> App LC.Comp
+lowerSigmaElim h shouldRelease slotIndex layout xs v e k = do
+  (sigmaVar, sigma) <- liftIO $ newValueLocal h "sigma"
+  (elemVars, elems) <- mapAndUnzipM (const $ liftIO $ newValueLocal h "elem") xs
+  let slots = drop slotIndex $ CL.cellSlots layout
+  body <- lowerComp h e k
+  afterRead <- liftIO $ freeIfNecessary h shouldRelease sigma (CL.cellByteSize layout) body
+  lowerValueLetCast h sigmaVar v LT.Pointer
+    =<< return . fieldPointers (zip elemVars (map fst slots)) sigma
+    =<< loadElements h sigma (zip xs (zip elems (map (LT.fromBaseLowType . CL.widthBaseLowType . snd) slots)))
+    =<< return afterRead
+
 isSizeQuery :: C.ForceInline -> [C.Value] -> Bool
 isSizeQuery forceInline ds =
   case ds of
@@ -410,7 +427,7 @@ withSizeValue h sizeComp k =
     _ -> do
       (sizeName, sizeVar) <- createVar (gensymHandle h) "size"
       body <- k sizeVar
-      return $ C.UpElim True sizeName sizeComp body
+      return $ C.UpElim sizeName sizeComp body
 
 lowerDestinationCall :: Handle -> Bool -> C.Comp -> C.Value -> [C.Value] -> IO C.Comp
 lowerDestinationCall h isTail sizeComp f ds = do
@@ -423,9 +440,9 @@ lowerDestinationCall h isTail sizeComp f ds = do
         else do
           (ignored, _) <- createVar (gensymHandle h) "_"
           return $
-            C.UpElim True ignored call $
+            C.UpElim ignored call $
               C.UpIntro destVar
-    return $ C.UpElim True destName (C.Primitive $ C.Alloc size) body
+    return $ C.UpElim destName (C.Primitive $ C.Alloc size) body
 
 lowerDestinationReturn :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
 lowerDestinationReturn h dest sizeComp result = do
@@ -433,9 +450,12 @@ lowerDestinationReturn h dest sizeComp result = do
   (ignored, _) <- createVar (gensymHandle h) "_"
   body <- withSizeValue h sizeComp $ \size ->
     return $
-      C.UpElim True ignored (C.Primitive $ C.Memcpy dest valueVar size) $
+      C.UpElim ignored (C.Primitive $ C.Memcpy dest valueVar size) $
         C.Free valueVar Nothing (C.UpIntro dest)
-  return $ C.UpElim False valueName result body
+  (resultName, resultVar) <- createVar (gensymHandle h) "result"
+  return $
+    C.UpElim resultName result $
+      C.UpElim valueName (C.Primitive $ C.Share resultVar) body
 
 enumCaseToInteger :: EC.EnumCase -> Integer
 enumCaseToInteger enumCase =
@@ -448,6 +468,10 @@ lowerCompPrimitive h codeOp k =
   case codeOp of
     C.PrimOp op vs ->
       lowerCompPrimOp h op vs k
+    C.Share v -> do
+      (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
+      rest <- sendResult k LT.slotLowType resultValue
+      lowerValue h resultVar v rest
     C.ShiftPointer v offset -> do
       (resultVar, resultValue) <- liftIO $ newValueLocal h "result"
       (shiftedVar, shiftedValue) <- liftIO $ newValueLocal h "shifted"
