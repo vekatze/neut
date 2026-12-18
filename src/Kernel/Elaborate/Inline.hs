@@ -664,7 +664,7 @@ inlineNormal h term = do
       let (os, es, ts) = unzip3 oets
       es' <- mapM (inlineNormal h) es
       ts' <- mapM (inlineType' h) ts
-      reduceDataElim h m traceID isNoetic (zip3 os es' ts') decisionTree
+      reduceDataElim h m traceID isNoetic [] (zip3 os es' ts') decisionTree
     m :< TM.BoxIntro traceID letSeq e -> do
       (letSeq', hLet) <- inlineLetSeq h letSeq
       e' <- inline' hLet e
@@ -803,20 +803,30 @@ inlineNormal h term = do
         M.GetOriginColumn -> do
           asNormal <$> Magic.evaluateGetOriginColumn h m
 
+data FactoredDataIntro = FactoredDataIntro
+  { constructor :: [Normal] -> Normal,
+    arguments :: [Ident]
+  }
+
+type CursorContext =
+  [(Ident, FactoredDataIntro)]
+
 reduceDataElim ::
   Handle ->
   Hint ->
   TraceID ->
   Bool ->
+  CursorContext ->
   [(Ident, Normal, TM.Type)] ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-reduceDataElim h m traceID isNoetic oets' decisionTree = do
+reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
   let (os, es', ts') = unzip3 oets'
   let residualOets = zip3 os (map normalTerm es') ts'
   let residualTree = do
         (cursorBinders, hOs) <- enterBinders h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
-        decisionTree' <- inlineDecisionTree hOs decisionTree
+        hResidual <- resolveCursorContext m hOs cursorContext
+        decisionTree' <- inlineDecisionTree hResidual decisionTree
         let os' = map getBinderIdent cursorBinders
         registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es') ts') decisionTree'
   if isNoetic || isInsideBoundaryQuote h
@@ -824,30 +834,39 @@ reduceDataElim h m traceID isNoetic oets' decisionTree = do
     else do
       case decisionTree of
         DT.Leaf _ letSeq e -> do
-          expand (withNormalized (zip os es') h) (TM.fromLetSeq letSeq e)
+          hLeaf <- resolveCursorContext m (withNormalized (zip os es') h) cursorContext
+          expand hLeaf (TM.fromLetSeq letSeq e)
         DT.Unreachable ->
           registerResidual h $ m :< TM.DataElim traceID isNoetic residualOets DT.Unreachable
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
           case lookupSplit cursor oets' of
             Just (e, oets'')
-              | _ :< TM.DataIntro (AttrDI.Attr {..}) _ _ consImpTypes consArgs <- normalTerm e -> do
-                  let (consImpVars, newBaseCursorList, cont) = findClause discriminant fallbackTree caseList
-                  let hTyped = withTypeValues (zip consImpVars consImpTypes) h
-                  newCursorTypes <- mapM (inlineType' hTyped . snd) newBaseCursorList
-                  let newCursorList =
-                        zip3 (map fst newBaseCursorList) (map (asComponent e) consArgs) newCursorTypes
-                  continueDataElim (withNormalized [(cursor, e)] hTyped) m traceID isNoetic (oets'' ++ newCursorList) cont
+              | mIntro :< TM.DataIntro attr@(AttrDI.Attr {..}) consName dataArgs consImpTypes consArgs <- normalTerm e -> do
+                  case findClause discriminant caseList of
+                    Nothing ->
+                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
+                    Just (consImpVars, newBaseCursorList, cont) -> do
+                      let hTyped = withTypeValues (zip consImpVars consImpTypes) h
+                      newCursorTypes <- mapM (inlineType' hTyped . snd) newBaseCursorList
+                      let newCursors = map fst newBaseCursorList
+                      let newCursorList = zip3 newCursors (map (asComponent e) consArgs) newCursorTypes
+                      let constructor args = do
+                            let e' = mIntro :< TM.DataIntro attr consName dataArgs consImpTypes (map normalTerm args)
+                            Normal e' (all isNormalValue args)
+                      let dataIntro = FactoredDataIntro {constructor, arguments = newCursors}
+                      let cursorContext' = (cursor, dataIntro) : cursorContext
+                      continueDataElim hTyped m traceID isNoetic cursorContext' (oets'' ++ newCursorList) cont
             Just (e, oets'')
               | Just (size, literal) <- asLiteralTerm (normalTerm e) -> do
                   case findLiteralClause size literal caseList of
                     Just cont -> do
-                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' cont
+                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
                     Nothing
                       | L.Int value <- literal,
                         Just ([], cont) <- findConsCaseByDisc (D.MakeDiscriminant value) caseList -> do
-                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' cont
+                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
                       | all DT.isLiteralCase caseList ->
-                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic oets'' fallbackTree
+                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
                       | otherwise ->
                           residualTree
             _ ->
@@ -858,13 +877,33 @@ continueDataElim ::
   Hint ->
   TraceID ->
   Bool ->
+  CursorContext ->
   [(Ident, Normal, TM.Type)] ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-continueDataElim h m traceID isNoetic oets' decisionTree = do
+continueDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
   liftIO $ incrementStep h
   detectPossibleInfiniteLoop h
-  reduceDataElim h m traceID isNoetic oets' decisionTree
+  reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree
+
+--  handle:  {x := e1, y := e2}
+--  context: [ (z, (\a   -> Bar(a),    [y]))
+--           , (w, (\a b -> Foo(a, b), [z, x]))
+--           ]
+-- ~> { x := e1
+--    , y := e2
+--    , z := Bar(e2)
+--    , w := Foo(Bar(e2), e1)
+--    }
+resolveCursorContext :: Hint -> Handle -> CursorContext -> App Handle
+resolveCursorContext m h context =
+  case context of
+    [] ->
+      return h
+    (cursor, FactoredDataIntro {..}) : rest -> do
+      arguments' <- mapM (\x -> inlineNormal h (m :< TM.Var x)) arguments
+      let h' = withNormalized [(cursor, constructor arguments')] h
+      resolveCursorContext m h' rest
 
 asComponent :: Normal -> TM.Term -> Normal
 asComponent parent e =
@@ -1096,19 +1135,10 @@ inlineCase h decisionCase = do
 
 findClause ::
   D.Discriminant ->
-  DT.DecisionTree TM.Type TM.Term ->
   [DT.Case TM.Type TM.Term] ->
-  ([Ident], [(Ident, TM.Type)], DT.DecisionTree TM.Type TM.Term)
-findClause consDisc fallbackTree clauseList =
-  case clauseList of
-    [] ->
-      ([], [], fallbackTree)
-    clause : rest ->
-      case DT.findCase consDisc clause of
-        Just (consImpVars, consBinders, clauseTree) ->
-          (consImpVars, consBinders, clauseTree)
-        Nothing ->
-          findClause consDisc fallbackTree rest
+  Maybe ([Ident], [(Ident, TM.Type)], DT.DecisionTree TM.Type TM.Term)
+findClause consDisc clauseList =
+  listToMaybe $ mapMaybe (DT.findCase consDisc) clauseList
 
 findLiteralClause ::
   IntSize ->
