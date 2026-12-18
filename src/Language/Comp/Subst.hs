@@ -58,21 +58,22 @@ substComp h sub term =
       let v' = substValue sub v
       let ds' = map (substValue sub) ds
       return $ C.PiElimDownElim forceInline v' ds'
-    C.SigmaElim shouldDeallocate slotIndex layout xs v e -> do
+    C.SigmaElim release slotIndex layout xs v e -> do
+      let release' = substValue sub release
       let v' = substValue sub v
       xs' <- mapM (Gensym.newIdentFromIdent (gensymHandle h)) xs
       let sub' = IntMap.union (IntMap.fromList (zip (map Ident.toInt xs) (map C.VarLocal xs'))) sub
       e' <- substComp h sub' e
-      return $ C.SigmaElim shouldDeallocate slotIndex layout xs' v' e'
+      return $ C.SigmaElim release' slotIndex layout xs' v' e'
     C.UpIntro v -> do
       let v' = substValue sub v
       return $ C.UpIntro v'
-    C.UpElim isReducible x e1 e2 -> do
+    C.UpElim x e1 e2 -> do
       e1' <- substComp h sub e1
       x' <- Gensym.newIdentFromIdent (gensymHandle h) x
       let sub' = IntMap.insert (Ident.toInt x) (C.VarLocal x') sub
       e2' <- substComp h sub' e2
-      return $ C.UpElim isReducible x' e1' e2'
+      return $ C.UpElim x' e1' e2'
     C.EnumElim fvInfo v defaultBranch branchList -> do
       let (is, ds) = unzip fvInfo
       let ds' = map (substValue sub) ds
@@ -133,6 +134,8 @@ substPrimitive sub c =
     C.PrimOp op vs -> do
       let vs' = map (substValue sub) vs
       C.PrimOp op vs'
+    C.Share v ->
+      C.Share (substValue sub v)
     C.ShiftPointer v offset ->
       C.ShiftPointer (substValue sub v) offset
     C.Calloc num size ->

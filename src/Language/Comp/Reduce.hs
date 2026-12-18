@@ -56,21 +56,21 @@ reduce h term = do
               return $ C.PiElimDownElim forceInline v' ds'
         _ ->
           return $ C.PiElimDownElim forceInline v' ds'
-    C.SigmaElim shouldDeallocate slotIndex layout xs v e -> do
+    C.SigmaElim release slotIndex layout xs v e -> do
       let v' = Subst.substValue (subst h) v
-      reduceSigmaElim h shouldDeallocate slotIndex layout xs v' e
+      reduceSigmaElim h (Subst.substValue (subst h) release) slotIndex layout xs v' e
     C.UpIntro d -> do
       return $ C.UpIntro $ Subst.substValue (subst h) d
-    C.UpElim isReducible x e1 e2 -> do
+    C.UpElim x e1 e2 -> do
       e1' <- reduce h e1
-      reduceUpElim h isReducible x e1' e2
+      reduceUpElim h x e1' e2
     C.EnumElim fvInfo _ defaultBranch [] -> do
       let fvInfo' = substFvInfo h fvInfo
       reduce (unionSubst h $ IntMap.fromList fvInfo') defaultBranch
     C.EnumElim fvInfo v defaultBranch ces -> do
       let fvInfo' = substFvInfo h fvInfo
       let v' = Subst.substValue (subst h) v
-      case valueToEnumInt v' of
+      case C.valueToEnumInt v' of
         Just l
           | Just body <- lookup (EC.Int (fromInteger l)) ces -> do
               reduce (unionSubst h $ IntMap.fromList fvInfo') body
@@ -110,8 +110,8 @@ reduce h term = do
     C.Unreachable -> do
       return C.Unreachable
 
-reduceSigmaElim :: Handle -> Bool -> Int -> CL.CellLayout -> [Ident] -> C.Value -> C.Comp -> IO C.Comp
-reduceSigmaElim h shouldDeallocate slotIndex layout xs v e = do
+reduceSigmaElim :: Handle -> C.Value -> Int -> CL.CellLayout -> [Ident] -> C.Value -> C.Comp -> IO C.Comp
+reduceSigmaElim h release slotIndex layout xs v e = do
   case v of
     C.SigmaIntro introLayout ds
       | introLayout == layout,
@@ -124,7 +124,9 @@ reduceSigmaElim h shouldDeallocate slotIndex layout xs v e = do
       e' <- reduce h' e
       case e' of
         C.UpIntro (C.SigmaIntro introLayout ds)
-          | introLayout == layout,
+          | Just l <- C.valueToEnumInt release,
+            l /= 0,
+            introLayout == layout,
             slotIndex == 0,
             length xs == length (CL.cellSlots layout),
             Just ys <- mapM extractIdent ds,
@@ -137,19 +139,19 @@ reduceSigmaElim h shouldDeallocate slotIndex layout xs v e = do
             [] ->
               return e'
             _ ->
-              return $ C.SigmaElim shouldDeallocate slotIndex layout xs v e'
+              return $ C.SigmaElim release slotIndex layout xs v e'
 
 reduceDestinationReturn :: Handle -> C.Value -> C.Comp -> C.Comp -> IO C.Comp
 reduceDestinationReturn h dest sizeComp result = do
   case result of
     C.DestinationCall _ f args ->
       reduce h $ C.PiElimDownElim False f (dest : args)
-    C.UpElim flag x e1 e2 -> do
+    C.UpElim x e1 e2 -> do
       e2' <- reduceDestinationReturn h dest sizeComp e2
-      return $ C.UpElim flag x e1 e2'
-    C.SigmaElim shouldDeallocate slotIndex layout ys v e -> do
+      return $ C.UpElim x e1 e2'
+    C.SigmaElim release slotIndex layout ys v e -> do
       e' <- reduceDestinationReturn h dest sizeComp e
-      return $ C.SigmaElim shouldDeallocate slotIndex layout ys v e'
+      return $ C.SigmaElim release slotIndex layout ys v e'
     C.Free x size e -> do
       e' <- reduceDestinationReturn h dest sizeComp e
       return $ C.Free x size e'
@@ -162,19 +164,18 @@ reduceDestinationReturn h dest sizeComp result = do
     _ ->
       return $ C.DestinationReturn dest sizeComp result
 
-reduceUpElim :: Handle -> C.IsReducible -> Ident -> C.Comp -> C.Comp -> IO C.Comp
-reduceUpElim h isReducible x e1 e2 = do
+reduceUpElim :: Handle -> Ident -> C.Comp -> C.Comp -> IO C.Comp
+reduceUpElim h x e1 e2 = do
   case e1 of
-    C.UpIntro v
-      | isReducible -> do
-          let h' = unionSubst h $ IntMap.singleton (Ident.toInt x) v
-          reduce h' e2
-    C.UpElim isReducible' y ey1 ey2 -> do
-      e' <- reduceUpElim h isReducible x ey2 e2
-      return $ C.UpElim isReducible' y ey1 e'
-    C.SigmaElim shouldDeallocate slotIndex layout ys vy ey -> do
-      e' <- reduceUpElim h isReducible x ey e2
-      return $ C.SigmaElim shouldDeallocate slotIndex layout ys vy e'
+    C.UpIntro v -> do
+      let h' = unionSubst h $ IntMap.singleton (Ident.toInt x) v
+      reduce h' e2
+    C.UpElim y ey1 ey2 -> do
+      e' <- reduceUpElim h x ey2 e2
+      return $ C.UpElim y ey1 e'
+    C.SigmaElim release slotIndex layout ys vy ey -> do
+      e' <- reduceUpElim h x ey e2
+      return $ C.SigmaElim release slotIndex layout ys vy e'
     C.Unreachable ->
       return C.Unreachable
     _ -> do
@@ -184,11 +185,10 @@ reduceUpElim h isReducible x e1 e2 = do
         C.Unreachable ->
           return C.Unreachable
         C.UpIntro (C.VarLocal y)
-          | x == y,
-            isReducible ->
+          | x == y ->
               return e1
         _ ->
-          return $ C.UpElim isReducible x e1 e2'
+          return $ C.UpElim x e1 e2'
 
 deleteSubst :: Handle -> Ident -> Handle
 deleteSubst h ident = do
@@ -209,16 +209,6 @@ substFvInfo h fvInfo = do
   let (is, ds) = unzip fvInfo
   let ds' = map (Subst.substValue (subst h)) ds
   zip is ds'
-
-valueToEnumInt :: C.Value -> Maybe Integer
-valueToEnumInt value = do
-  case value of
-    C.Int _ l ->
-      Just l
-    C.SigmaIntro _ [] ->
-      Just 0
-    _ ->
-      Nothing
 
 instantiate :: Handle -> [Ident] -> [C.Value] -> C.Comp -> IO C.Comp
 instantiate h xs values body = do

@@ -6,7 +6,6 @@ module Language.Comp.Comp
     Primitive (..),
     CompStmt (..),
     SubstValue,
-    IsReducible,
     DefMap,
     toDefMap,
     fromCompStmt,
@@ -15,6 +14,7 @@ module Language.Comp.Comp
     true,
     isUnreachable,
     null,
+    valueToEnumInt,
   )
 where
 
@@ -69,17 +69,13 @@ instance Show Value where
       Language.Comp.Comp.Float _ f ->
         show f
 
-type IsReducible = Bool
-
 type ForceInline = Bool
-
-type ShouldDeallocate = Bool
 
 data Comp
   = PiElimDownElim ForceInline Value [Value] -- ((force v) v1 ... vn)
-  | SigmaElim ShouldDeallocate Int CL.CellLayout [Ident] Value Comp
+  | SigmaElim Value Int CL.CellLayout [Ident] Value Comp
   | UpIntro Value
-  | UpElim IsReducible Ident Comp Comp
+  | UpElim Ident Comp Comp
   | EnumElim [(Int, Value)] Value Comp [(EnumCase, Comp)]
   | DestinationReturn Value Comp Comp -- dest, size, result
   | DestinationCall Comp Value [Value] -- size, callee, args
@@ -105,9 +101,11 @@ renderCompBuilder level comp =
         <> btext "("
         <> bintercalate (map bshow vs)
         <> btext ")"
-    SigmaElim shouldDeallocate slotIndex layout xs v cont ->
+    SigmaElim release slotIndex layout xs v cont ->
       indent level
-        <> btext (if shouldDeallocate then "let" else "let-noetic")
+        <> btext "let[release := "
+        <> bshow release
+        <> btext "]"
         <> btext "<"
         <> bshow slotIndex
         <> btext ", "
@@ -120,10 +118,10 @@ renderCompBuilder level comp =
         <> renderCompBuilder (continuationLevel level) cont
     UpIntro v ->
       indent level <> btext "return " <> bshow v
-    UpElim isReducible x c1 c2 ->
+    UpElim x c1 c2 ->
       renderCompBinding
         level
-        (btext "let" <> btext (if isReducible then "" else "*") <> btext " " <> bshow x <> btext " =")
+        (btext "let " <> bshow x <> btext " =")
         c1
         c2
     EnumElim substitution v defaultBranch caseList ->
@@ -282,6 +280,7 @@ continuationLevel level =
 
 data Primitive
   = PrimOp PrimOp [Value]
+  | Share Value
   | ShiftPointer Value Integer -- (ptr, byte offset)
   | Calloc Value Value -- num, size-in-bytes
   | Alloc Value -- number of bytes to allocate
@@ -344,7 +343,7 @@ isUnreachable comp =
       isUnreachable cont
     UpIntro {} ->
       False
-    UpElim _ _ e1 e2 ->
+    UpElim _ e1 e2 ->
       isUnreachable e1 || isUnreachable e2
     EnumElim _ _ defaultBranch branchList ->
       isUnreachable defaultBranch && all (isUnreachable . snd) branchList
@@ -362,3 +361,13 @@ isUnreachable comp =
 null :: Value
 null =
   SigmaIntro CL.emptyCell []
+
+valueToEnumInt :: Value -> Maybe Integer
+valueToEnumInt value =
+  case value of
+    Language.Comp.Comp.Int _ l ->
+      Just l
+    SigmaIntro _ [] ->
+      Just 0
+    _ ->
+      Nothing

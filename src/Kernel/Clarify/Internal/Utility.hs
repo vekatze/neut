@@ -10,7 +10,7 @@ module Kernel.Clarify.Internal.Utility
     toCopyAppWith,
     toCopyIntoApp,
     bindLet,
-    bindLetWithReducibility,
+    bindShared,
     registerMux,
     makeMuxStmt,
     getEnumElim,
@@ -82,19 +82,25 @@ callMux :: Handle -> C.ForceInline -> Integer -> C.Value -> C.Value -> C.Comp ->
 callMux h forceInline selector arg extra t = do
   (muxVarName, muxVar) <- Gensym.createVar (gensymHandle h) "mux"
   let args = [Selector.selectorValue selector, arg, extra]
-  return $ C.UpElim True muxVarName t (C.PiElimDownElim forceInline muxVar args)
+  return $ C.UpElim muxVarName t (C.PiElimDownElim forceInline muxVar args)
 
 bindLet :: [(Ident, C.Comp)] -> C.Comp -> C.Comp
-bindLet =
-  bindLetWithReducibility True
-
-bindLetWithReducibility :: C.IsReducible -> [(Ident, C.Comp)] -> C.Comp -> C.Comp
-bindLetWithReducibility isReducible binder cont =
+bindLet binder cont =
   case binder of
     [] ->
       cont
     (x, e) : xes ->
-      C.UpElim isReducible x e $ bindLetWithReducibility isReducible xes cont
+      C.UpElim x e $ bindLet xes cont
+
+bindShared :: Handle -> [(Ident, C.Comp)] -> C.Comp -> IO C.Comp
+bindShared h binder cont =
+  case binder of
+    [] ->
+      return cont
+    (x, e) : xes -> do
+      (valueName, value) <- Gensym.createVar (gensymHandle h) "value"
+      cont' <- bindShared h xes cont
+      return $ C.UpElim valueName e $ C.UpElim x (C.Primitive $ C.Share value) cont'
 
 makeMux ::
   Handle ->

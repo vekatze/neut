@@ -94,8 +94,7 @@ linearizeWith h resourceOpMode binders e = do
   wrapBinders h resourceOpMode activeAll (reverse binders) e' occMap
 
 data LetBinding = LetBinding
-  { letIsReducible :: C.IsReducible,
-    letBinder :: Ident,
+  { letBinder :: Ident,
     letBinderType :: C.Comp,
     letValue :: C.Comp
   }
@@ -114,7 +113,7 @@ linearizeLetChainWith h activeSet chain body =
       (restOccMap, rest') <- linearizeLetChainWith h (IntSet.insert (toInt letBinder) activeSet) rest body
       (wrappedOccMap, wrapped) <-
         wrapBinder h ForceResourceOp activeSet (owned (letBinder, letBinderType)) rest' restOccMap
-      return (appendOccMaps valueOccMap wrappedOccMap, C.UpElim letIsReducible letBinder value' wrapped)
+      return (appendOccMaps valueOccMap wrappedOccMap, C.UpElim letBinder value' wrapped)
 
 wrapBinders :: Handle -> ResourceOpMode -> ActiveSet -> [Binder] -> C.Comp -> OccMap -> IO C.Comp
 wrapBinders h resourceOpMode activeSet binders body bodyOccMap =
@@ -155,16 +154,16 @@ consumeOwned h resourceOpMode activeSet x t occurrences body =
       let forceInline = resourceOpModeToForceInline resourceOpMode
       discardUnusedVar <-
         Utility.toDiscardAppWith (utilityHandle h) forceInline (C.VarLocal x) t'
-      return (headerOccMap, C.UpElim True hole discardUnusedVar body)
+      return (headerOccMap, C.UpElim hole discardUnusedVar body)
     Just ([], z) ->
-      return (IntMap.empty, C.UpElim True z (C.UpIntro (C.VarLocal x)) body)
+      return (IntMap.empty, C.UpElim z (C.UpIntro (C.VarLocal x)) body)
     Just (copied, moved) -> do
       localName <- Gensym.newIdentFromText (gensymHandle h) $ toText x <> "-local"
       let localVar = C.VarLocal localName
       (headerOccMap, header) <-
         insertCopies h resourceOpMode activeSet localVar t copied $
-          C.UpElim True moved (C.UpIntro localVar) body
-      return (headerOccMap, C.UpElim False localName (C.UpIntro (C.VarLocal x)) header)
+          C.UpElim moved (C.UpIntro localVar) body
+      return (headerOccMap, C.UpElim localName (C.Primitive $ C.Share $ C.VarLocal x) header)
 
 resourceOpModeToForceInline :: ResourceOpMode -> C.ForceInline
 resourceOpModeToForceInline resourceOpMode =
@@ -193,7 +192,7 @@ insertCopies h resourceOpMode activeSet source t occurrences body =
       let forceInline = resourceOpModeToForceInline resourceOpMode
       copySource <-
         Utility.toCopyAppWith (utilityHandle h) forceInline source t'
-      return (appendOccMaps copyOccMap restOccMap, C.UpElim True z copySource body')
+      return (appendOccMaps copyOccMap restOccMap, C.UpElim z copySource body')
 
 distinguishComp :: Handle -> ActiveSet -> C.Comp -> IO (OccMap, C.Comp)
 distinguishComp h activeSet term
@@ -241,25 +240,26 @@ distinguishCompAcc h activeSet term !occMap =
       (occMap1, d') <- distinguishValueAcc h activeSet d occMap
       (occMap2, ds') <- distinguishValuesAcc h activeSet ds occMap1
       return (occMap2, C.PiElimDownElim forceInline d' ds')
-    C.SigmaElim shouldDeallocate slotIndex layout xs d e -> do
-      (occMap1, d') <- distinguishValueAcc h activeSet d occMap
+    C.SigmaElim release slotIndex layout xs d e -> do
+      (occMap1, release') <- distinguishValueAcc h activeSet release occMap
+      (occMap2, d') <- distinguishValueAcc h activeSet d occMap1
       let activeSet' = removeBoundIdents activeSet xs
       if IntSet.null activeSet'
-        then return (occMap1, C.SigmaElim shouldDeallocate slotIndex layout xs d' e)
+        then return (occMap2, C.SigmaElim release' slotIndex layout xs d' e)
         else do
-          (occMap2, e') <- distinguishCompAcc h activeSet' e occMap1
-          return (occMap2, C.SigmaElim shouldDeallocate slotIndex layout xs d' e')
+          (occMap3, e') <- distinguishCompAcc h activeSet' e occMap2
+          return (occMap3, C.SigmaElim release' slotIndex layout xs d' e')
     C.UpIntro d -> do
       (occMap', d') <- distinguishValueAcc h activeSet d occMap
       return (occMap', C.UpIntro d')
-    C.UpElim isReducible x e1 e2 -> do
+    C.UpElim x e1 e2 -> do
       (occMap1, e1') <- distinguishCompAcc h activeSet e1 occMap
       let activeSet' = IntSet.delete (toInt x) activeSet
       if IntSet.null activeSet'
-        then return (occMap1, C.UpElim isReducible x e1' e2)
+        then return (occMap1, C.UpElim x e1' e2)
         else do
           (occMap2, e2') <- distinguishCompAcc h activeSet' e2 occMap1
-          return (occMap2, C.UpElim isReducible x e1' e2')
+          return (occMap2, C.UpElim x e1' e2')
     C.EnumElim fvInfo d defaultBranch branchList -> do
       (occMap1, fvInfo') <- distinguishFVInfoAcc h activeSet fvInfo occMap
       (occMap2, d') <- distinguishValueAcc h activeSet d occMap1
@@ -316,6 +316,9 @@ distinguishPrimitiveAcc h activeSet term !occMap =
     C.PrimOp op ds -> do
       (occMap', ds') <- distinguishValuesAcc h activeSet ds occMap
       return (occMap', C.PrimOp op ds')
+    C.Share v -> do
+      (occMap', v') <- distinguishValueAcc h activeSet v occMap
+      return (occMap', C.Share v')
     C.ShiftPointer v offset -> do
       (occMap', v') <- distinguishValueAcc h activeSet v occMap
       return (occMap', C.ShiftPointer v' offset)
