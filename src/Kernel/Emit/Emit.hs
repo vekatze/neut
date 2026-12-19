@@ -420,7 +420,7 @@ emitDefinition ::
   LC.Comp ->
   IO [Builder]
 emitDefinition h gensymHandle isInternal maybeName extraAttributes retType name args asm = do
-  let attributes = archFunctionAttributes (getArch h) ++ tailCallAttributes maybeName asm ++ extraAttributes
+  let attributes = archFunctionAttributes (getArch h) ++ extraAttributes
   let header = sig isInternal retType name args attributes <> " {"
   let allocSpec = allocatorSpec $ allocator h
   emitLowCompHandle <- EmitLowComp.new gensymHandle (globalHandle h) (emitLowType retType) allocSpec
@@ -442,52 +442,6 @@ sig isInternal retType name args functionAttributes = do
   let callConvAttributes = if isInternal then ["fastcc"] else []
   let returnType = if isInternal then emitInternalReturnType retType else emitLowType retType
   attachAttributes "define" $ callConvAttributes ++ [returnType <> " @" <> name <> args] ++ functionAttributes
-
-tailCallAttributes :: Maybe DD.DefiniteDescription -> LC.Comp -> [Builder]
-tailCallAttributes maybeName body =
-  case maybeName of
-    Just self
-      | hasMustTailCall body,
-        hasNonTailSelfCall self body ->
-          ["\"disable-tail-calls\"=\"true\""]
-    _ ->
-      []
-
-hasMustTailCall :: LC.Comp -> Bool
-hasMustTailCall =
-  anyComp $ \comp ->
-    case comp of
-      LC.TailCall mustTail _ _ ->
-        mustTail
-      _ ->
-        False
-
-hasNonTailSelfCall :: DD.DefiniteDescription -> LC.Comp -> Bool
-hasNonTailSelfCall self =
-  anyComp $ \comp ->
-    case comp of
-      LC.Let _ (LC.Call _ (LC.VarGlobal callee) _) _ ->
-        callee == self
-      LC.Perform (LC.Call _ (LC.VarGlobal callee) _) _ ->
-        callee == self
-      _ ->
-        False
-
-anyComp :: (LC.Comp -> Bool) -> LC.Comp -> Bool
-anyComp p comp =
-  p comp || any (anyComp p) (subComps comp)
-
-subComps :: LC.Comp -> [LC.Comp]
-subComps comp =
-  case comp of
-    LC.Let _ _ cont ->
-      [cont]
-    LC.Perform _ cont ->
-      [cont]
-    LC.Switch _ defaultBranch branchList _ cont ->
-      defaultBranch : map snd branchList ++ [cont]
-    _ ->
-      []
 
 archAttributeGroupName :: Builder
 archAttributeGroupName =
