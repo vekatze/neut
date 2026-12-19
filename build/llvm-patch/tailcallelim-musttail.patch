@@ -1,0 +1,49 @@
+diff --git a/llvm/lib/Transforms/Scalar/TailRecursionElimination.cpp b/llvm/lib/Transforms/Scalar/TailRecursionElimination.cpp
+index 89d41f3..b144d50 100644
+--- a/llvm/lib/Transforms/Scalar/TailRecursionElimination.cpp
++++ b/llvm/lib/Transforms/Scalar/TailRecursionElimination.cpp
+@@ -399,6 +399,13 @@ static bool canTransformAccumulatorRecursion(Instruction *I, CallInst *CI) {
+   return true;
+ }
+ 
++static bool hasMustTailCallToOtherFunction(Function &F) {
++  return llvm::any_of(instructions(F), [&F](Instruction &I) {
++    auto *CI = dyn_cast<CallInst>(&I);
++    return CI && CI->isMustTailCall() && CI->getCalledFunction() != &F;
++  });
++}
++
+ namespace {
+ class TailRecursionEliminator {
+   Function &F;
+@@ -409,6 +416,7 @@ class TailRecursionEliminator {
+   BlockFrequencyInfo *const BFI;
+   const uint64_t OrigEntryBBFreq;
+   const uint64_t OrigEntryCount;
++  const bool HasMustTailCallToOtherFunction;
+ 
+   // The below are shared state we want to have available when eliminating any
+   // calls in the function. There values should be populated by
+@@ -442,7 +450,8 @@ class TailRecursionEliminator {
+       : F(F), TTI(TTI), AA(AA), ORE(ORE), DTU(DTU), BFI(BFI),
+         OrigEntryBBFreq(
+             BFI ? BFI->getBlockFreq(&F.getEntryBlock()).getFrequency() : 0U),
+-        OrigEntryCount(F.getEntryCount() ? F.getEntryCount()->getCount() : 0) {
++        OrigEntryCount(F.getEntryCount() ? F.getEntryCount()->getCount() : 0),
++        HasMustTailCallToOtherFunction(hasMustTailCallToOtherFunction(F)) {
+     if (BFI) {
+       // The assert is meant as API documentation for the caller.
+       assert((OrigEntryCount != 0 && OrigEntryBBFreq != 0) &&
+@@ -678,6 +687,12 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
+     AccRecInstr = &*BBI;
+   }
+ 
++  bool RewritesReturns =
++      AccRecInstr ||
++      (!F.getReturnType()->isVoidTy() && Ret->getReturnValue() != CI);
++  if (HasMustTailCallToOtherFunction && RewritesReturns)
++    return false;
++
+   BasicBlock *BB = Ret->getParent();
+ 
+   using namespace ore;
