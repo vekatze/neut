@@ -746,6 +746,58 @@ define test-partially-known-match() -> unit {
   assert("known literal head, false", eq-int(known-literal-head(False), 30));
 }
 
+data name {
+| Name(string)
+}
+
+data entry {
+| Entry(name, int)
+}
+
+define name-length(v: name) -> int {
+  let Name(s) = v;
+  let n on s = core::string::byte-length(s);
+  let _ = s;
+  n
+}
+
+define known-head-kept(s: string, b: bool) -> int {
+  match Name(s), b {
+  | Name(_), True =>
+    1
+  | whole, _ =>
+    name-length(whole)
+  }
+}
+
+define known-argument-kept(s: string, b: bool) -> int {
+  match Entry(Name(s), 3), b {
+  | Entry(Name(_), _), True =>
+    1
+  | Entry(inner, _), _ =>
+    name-length(inner)
+  }
+}
+
+define known-nested-head-kept(s: string, b: bool) -> int {
+  match Entry(Name(s), 3), b {
+  | Entry(Name(_), 3), True =>
+    1
+  | whole, _ =>
+    let Entry(inner, k) = whole;
+    add-int(name-length(inner), k)
+  }
+}
+
+define test-known-head-kept() -> unit {
+  assert("known head kept, true", eq-int(known-head-kept(*"abc", True), 1));
+  assert("known head kept, false", eq-int(known-head-kept(*"abc", False), 3));
+  assert("known argument kept, true", eq-int(known-argument-kept(*"abc", True), 1));
+  assert("known argument kept, false", eq-int(known-argument-kept(*"abc", False), 3));
+  assert("known nested head kept, true", eq-int(known-nested-head-kept(*"abc", True), 1));
+  assert("known nested head kept, false", eq-int(known-nested-head-kept(*"abc", False), 6));
+}
+
 define main() -> unit {
   test-syntax();
   test-record-update();
@@ -754,5 +806,6 @@ define main() -> unit {
   test-record-update-source();
   test-resource();
   test-partially-known-match();
+  test-known-head-kept();
   test-match()
 }
