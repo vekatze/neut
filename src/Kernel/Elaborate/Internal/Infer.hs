@@ -644,6 +644,7 @@ expandPiElimExact h m e = do
       expParams' <- substTermBinders h subType expParams
       let expArgs'' = map (\(mx, _, x, _) -> mx :< WT.Var x) expParams'
       codType' <- liftIO $ Subst.substType (substHandle h) subType codType
+      t'' <- liftIO $ Subst.substType (substHandle h) (Subst.makeTypeSubst [] []) t'
       lamID <- liftIO $ Gensym.newCount (gensymHandle h)
       f <- liftIO $ Gensym.newAnonymousIdent (gensymHandle h)
       let isDestinationPassing =
@@ -657,7 +658,7 @@ expandPiElimExact h m e = do
       let spec = CCS.AsMarked isDestinationPassing sourceArgs
       let body = m :< WT.PiElim spec (m :< WT.Var f) (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
       let lamParams = map (\(mx, k, x, tx) -> (mx, VK.withoutCopy k, x, tx)) expParams'
-      return $ m :< WT.Let (m, VK.normal, f, t') e' (m :< WT.PiIntro attr [] lamParams [] body)
+      return $ m :< WT.Let (m, VK.normal, f, t'') e' (m :< WT.PiIntro attr [] lamParams [] body)
     _ -> do
       typeText <- liftIO $ showTypeInMessage h t'
       raiseError m $ "Expected a function type, but got: " <> typeText
