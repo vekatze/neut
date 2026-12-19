@@ -1,0 +1,33 @@
+diff --git a/llvm/lib/Transforms/IPO/DeadArgumentElimination.cpp b/llvm/lib/Transforms/IPO/DeadArgumentElimination.cpp
+index d32b829..b514c91 100644
+--- a/llvm/lib/Transforms/IPO/DeadArgumentElimination.cpp
++++ b/llvm/lib/Transforms/IPO/DeadArgumentElimination.cpp
+@@ -290,8 +290,8 @@ bool DeadArgumentEliminationPass::removeDeadArgumentsFromCallers(Function &F) {
+   SmallVector<unsigned, 8> UnusedArgs;
+   bool Changed = false;
+ 
+-  AttributeMask UBImplyingAttributes =
+-      AttributeFuncs::getUBImplyingAttributes();
++  AttributeMask DroppedAttributes = AttributeFuncs::getUBImplyingAttributes();
++  DroppedAttributes.addAttribute(Attribute::Returned);
+   for (Argument &Arg : F.args()) {
+     if (!Arg.hasSwiftErrorAttr() && Arg.use_empty() &&
+         !Arg.hasPassPointeeByValueCopyAttr()) {
+@@ -300,7 +300,7 @@ bool DeadArgumentEliminationPass::removeDeadArgumentsFromCallers(Function &F) {
+         Changed = true;
+       }
+       UnusedArgs.push_back(Arg.getArgNo());
+-      F.removeParamAttrs(Arg.getArgNo(), UBImplyingAttributes);
++      F.removeParamAttrs(Arg.getArgNo(), DroppedAttributes);
+     }
+   }
+ 
+@@ -317,7 +317,7 @@ bool DeadArgumentEliminationPass::removeDeadArgumentsFromCallers(Function &F) {
+     for (unsigned ArgNo : UnusedArgs) {
+       Value *Arg = CB->getArgOperand(ArgNo);
+       CB->setArgOperand(ArgNo, PoisonValue::get(Arg->getType()));
+-      CB->removeParamAttrs(ArgNo, UBImplyingAttributes);
++      CB->removeParamAttrs(ArgNo, DroppedAttributes);
+ 
+       ++NumArgumentsReplacedWithPoison;
+       Changed = true;
