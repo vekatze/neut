@@ -74,8 +74,24 @@ define keep(x: number) -> number {
   x
 }
 
+data wrapped(a: type) {
+| Wrapped(a)
+}
+
+alias doubly-wrapped-number {
+  wrapped(wrapped(number))
+}
+
+define unwrap-twice(x: doubly-wrapped-number) -> number {
+  match x {
+  | Wrapped(Wrapped(n)) =>
+    n
+  }
+}
+
 define main() -> unit {
   let _: int = keep(41);
+  let _: int = unwrap-twice(Wrapped(Wrapped(41)));
   let _ = foo;
   let _ = bar<int>;
   let _ = bar<bool>;
