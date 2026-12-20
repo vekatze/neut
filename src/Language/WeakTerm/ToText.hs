@@ -34,7 +34,6 @@ import Language.Common.HoleID qualified as HID
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
@@ -242,23 +241,9 @@ renderPiIntroHeader ::
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
   T.Text
 renderPiIntroHeader distinct attr impParams expParams defaultParams =
-  case AttrL.lamKind attr of
-    LK.Fix kind isDestinationPassing (_, k, x, codType) ->
-      LDK.toText kind
-        <> " "
-        <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
-        <> showVarWithKind distinct k x
-        <> showSourceImpParams distinct impParams
-        <> inParen (showFnDomParamList distinct expParams)
-        <> showDefaultParams defaultParams
-        <> (if isDestinationPassing then " ->> " else " -> ")
-        <> toTextType codType
-    LK.Normal _ isDestinationPassing _ ->
-      showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
-        <> showSourceImpParams distinct impParams
-        <> inParen (showFnDomParamList distinct expParams)
-        <> showDefaultParams defaultParams
-        <> (if isDestinationPassing then " =>>" else " =>")
+  showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+    <> renderParams distinct impParams expParams defaultParams
+    <> (if AttrL.isDestinationPassing attr then " =>>" else " =>")
 
 renderLetRecHeader ::
   Bool ->
@@ -274,11 +259,15 @@ renderLetRecHeader distinct kind attr (_, k, x, _) impParams expParams defaultPa
     <> " "
     <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
     <> showVarWithKind distinct k x
-    <> showSourceImpParams distinct impParams
+    <> renderParams distinct impParams expParams defaultParams
+    <> (if AttrL.isDestinationPassing attr then " ->> " else " -> ")
+    <> toTextType (AttrL.codType attr)
+
+renderParams :: Bool -> [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> [(BinderF WT.WeakType, WT.WeakTerm)] -> T.Text
+renderParams distinct impParams expParams defaultParams =
+  showSourceImpParams distinct impParams
     <> inParen (showFnDomParamList distinct expParams)
     <> showDefaultParams defaultParams
-    <> (if LK.getIsDestinationPassing (AttrL.lamKind attr) then " ->> " else " -> ")
-    <> toTextType (LK.getCodType (AttrL.lamKind attr))
 
 showAttrs :: [T.Text] -> T.Text
 showAttrs attrs =

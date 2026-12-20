@@ -34,7 +34,6 @@ import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
-import Language.Common.LamKind qualified as LK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
 import Language.Common.VarKind qualified as VK
@@ -323,6 +322,26 @@ substBindersWith bindIdent h env binders =
       (rest', env'') <- substBindersWith bindIdent h env' rest
       return (binder' : rest', env'')
 
+substLambda ::
+  Handle ->
+  Env ->
+  AttrL.Attr TM.Type ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  TM.Term ->
+  IO (Change, AttrL.Attr TM.Type, [BinderF TM.Type], [BinderF TM.Type], [(BinderF TM.Type, TM.Term)], TM.Term)
+substLambda h env attr impParams expParams defaultParams e = do
+  newLamID <- Gensym.newCount (gensymHandle h)
+  (impParams', env1) <- substTypeBinders h env impParams
+  (expParams', env2) <- substTermBinders h env1 expParams
+  (defaultParams', env3) <- substLetSeq h env2 defaultParams
+  codType' <- substTy h env3 (AttrL.codType attr)
+  e' <- substTerm h env3 e
+  let change = changes impParams' <> changes expParams' <> changeOf defaultParams' <> changeOf codType' <> changeOf e'
+  let attr' = attr {AttrL.codType = valueOr (AttrL.codType attr) codType', AttrL.identity = newLamID}
+  return (change, attr', values impParams impParams', values expParams expParams', valueOr defaultParams defaultParams', valueOr e e')
+
 substTermBinder :: Handle -> Env -> BinderF TM.Type -> IO (Outcome (BinderF TM.Type), Env)
 substTermBinder =
   substBinderWith bindTermIdent
@@ -369,29 +388,9 @@ substTerm h env term =
               return Kept
     _ :< TM.VarGlobal {} ->
       return Kept
-    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
-      newLamID <- Gensym.newCount (gensymHandle h)
-      (impParams', env1) <- substTypeBinders h env impParams
-      (expParams', env2) <- substTermBinders h env1 expParams
-      let change = changes impParams' <> changes expParams'
-      let impParams'' = values impParams impParams'
-      let expParams'' = values expParams expParams'
-      let lam attr defaultParams' body = m :< TM.PiIntro attr impParams'' expParams'' (valueOr defaultParams defaultParams') body
-      case lamKind of
-        LK.Fix kind isDestinationPassing xt -> do
-          (xt', env3) <- substTermBinder h env2 xt
-          (defaultParams', env4) <- substLetSeq h env3 defaultParams
-          e' <- substTerm h env4 e
-          let change' = release env $ change <> changeOf xt' <> changeOf defaultParams' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (valueOr xt xt'), typeAttrs, identity = newLamID}
-          return $ build change' $ lam attr defaultParams' (valueOr e e')
-        LK.Normal name isDestinationPassing codType -> do
-          (defaultParams', env3) <- substLetSeq h env2 defaultParams
-          codType' <- substTy h env3 codType
-          e' <- substTerm h env3 e
-          let change' = release env $ change <> changeOf defaultParams' <> changeOf codType' <> changeOf e'
-          let attr = AttrL.Attr {lamKind = LK.Normal name isDestinationPassing (valueOr codType codType'), typeAttrs, identity = newLamID}
-          return $ build change' $ lam attr defaultParams' (valueOr e e')
+    m :< TM.PiIntro attr impParams expParams defaultParams e -> do
+      (change, attr', impParams', expParams', defaultParams', e') <- substLambda h env attr impParams expParams defaultParams e
+      return $ build (release env change) $ m :< TM.PiIntro attr' impParams' expParams' defaultParams' e'
     m :< TM.PiElim traceID b e impArgs expArgs defaultArgs -> do
       b' <- CC.traverseTypes (\t -> (,) t <$> substTy h env t) b
       e' <- substTerm h env e
@@ -465,6 +464,12 @@ substTerm h env term =
       e2' <- substTerm h env' e2
       let change = release env $ changeOf mxt' <> changeOf e1' <> changeOf e2'
       return $ build change $ m :< TM.Let (valueOr mxt mxt') (valueOr e1 e1') (valueOr e2 e2')
+    m :< TM.LetRec kind attr mxt impParams expParams defaultParams e cont -> do
+      (mxt', env') <- substTermBinder h env mxt
+      (change, attr', impParams', expParams', defaultParams', e') <- substLambda h env' attr impParams expParams defaultParams e
+      cont' <- substTerm h env' cont
+      let change' = release env $ changeOf mxt' <> change <> changeOf cont'
+      return $ build change' $ m :< TM.LetRec kind attr' (valueOr mxt mxt') impParams' expParams' defaultParams' e' (valueOr cont cont')
     m :< TM.Invoke tropeNames body -> do
       body' <- substTerm h env body
       let change = changeOf body'

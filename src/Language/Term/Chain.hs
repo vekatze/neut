@@ -1,5 +1,7 @@
 module Language.Term.Chain
-  ( chainOf,
+  ( ChainEnv (..),
+    chainOf,
+    chainOfLocalDef,
     chainOfDecisionTree,
     chainOfCaseWithoutCont,
     nubFreeVariables,
@@ -11,7 +13,6 @@ import Data.Containers.ListUtils qualified as ListUtils
 import Data.IntMap qualified as IntMap
 import Data.Maybe
 import Data.Text qualified as T
-import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
 import Language.Common.DecisionTree qualified as DT
@@ -21,20 +22,28 @@ import Language.Common.VarKind qualified as VK
 import Language.Term.Term qualified as TM
 import Logger.Hint
 
-chainOf :: TM.TypeEnv -> [TM.Term] -> [BinderF TM.Type]
+data ChainEnv = ChainEnv
+  { typeEnv :: TM.TypeEnv,
+    lookupLocalFunction :: Ident -> Maybe [BinderF TM.Type]
+  }
+
+insertBinder :: BinderF TM.Type -> ChainEnv -> ChainEnv
+insertBinder mxt tenv =
+  tenv {typeEnv = TM.insTypeEnv [mxt] (typeEnv tenv)}
+
+chainOf :: ChainEnv -> [TM.Term] -> [BinderF TM.Type]
 chainOf tenv term =
   nubFreeVariables $ concatMap (chainOf' tenv) term
 
-chainOf' :: TM.TypeEnv -> TM.Term -> [BinderF TM.Type]
+chainOf' :: ChainEnv -> TM.Term -> [BinderF TM.Type]
 chainOf' tenv term =
   case term of
     m :< TM.Var x -> do
       chainOfVar tenv m x
     _ :< TM.VarGlobal {} ->
       []
-    _ :< TM.PiIntro attr impParams expParams defaultParams e -> do
-      let binders = impParams ++ expParams ++ catMaybes [AttrL.fromAttr attr]
-      chainOfBinder tenv binders [TM.fromLetSeq defaultParams e]
+    _ :< TM.PiIntro _ impParams expParams defaultParams e -> do
+      chainOfBinder tenv (impParams ++ expParams) [TM.fromLetSeq defaultParams e]
     _ :< TM.PiElim _ conv e impArgs expArgs defaultArgs -> do
       let xs1 = chainOf' tenv e
       let xs0 = concatMap (chainOfType tenv) (CC.types conv)
@@ -75,6 +84,8 @@ chainOf' tenv term =
       let xs1 = chainOf' tenv e1
       let xs2 = chainOfBinder tenv [mxt] [e2]
       xs1 ++ xs2
+    m :< TM.LetRec _ attr mxt impParams expParams defaultParams e cont ->
+      chainOfBinder tenv [mxt] [m :< TM.PiIntro attr impParams expParams defaultParams e, cont]
     _ :< TM.Invoke _ body ->
       chainOf' tenv body
     _ :< TM.Prim _ ->
@@ -82,7 +93,11 @@ chainOf' tenv term =
     _ :< TM.Magic _ der ->
       foldMap (chainOf' tenv) der
 
-chainOfType :: TM.TypeEnv -> TM.Type -> [BinderF TM.Type]
+chainOfLocalDef :: ChainEnv -> BinderF TM.Type -> TM.Term -> [BinderF TM.Type]
+chainOfLocalDef tenv mxt lam =
+  nubFreeVariables $ chainOfBinder tenv [mxt] [lam]
+
+chainOfType :: ChainEnv -> TM.Type -> [BinderF TM.Type]
 chainOfType tenv ty =
   case ty of
     _ :< TM.Tau ->
@@ -112,25 +127,25 @@ chainOfType tenv ty =
     _ :< TM.Resource _ _ -> do
       []
 
-chainOfBinder :: TM.TypeEnv -> [BinderF TM.Type] -> [TM.Term] -> [BinderF TM.Type]
+chainOfBinder :: ChainEnv -> [BinderF TM.Type] -> [TM.Term] -> [BinderF TM.Type]
 chainOfBinder tenv binder es =
   chainOfBinder' tenv binder $ \tenv' -> concatMap (chainOf' tenv') es
 
-chainOfBinder' :: TM.TypeEnv -> [BinderF TM.Type] -> (TM.TypeEnv -> [BinderF TM.Type]) -> [BinderF TM.Type]
+chainOfBinder' :: ChainEnv -> [BinderF TM.Type] -> (ChainEnv -> [BinderF TM.Type]) -> [BinderF TM.Type]
 chainOfBinder' tenv mxts f =
   case mxts of
     [] ->
       f tenv
     (mxt@(_, _, x, t) : xts) -> do
       let hs1 = chainOfType tenv t
-      let hs2 = chainOfBinder' (TM.insTypeEnv [mxt] tenv) xts f
+      let hs2 = chainOfBinder' (insertBinder mxt tenv) xts f
       hs1 ++ filter (\(_, _, y, _) -> y /= x) hs2
 
-chainOfTypeBinder :: TM.TypeEnv -> [BinderF TM.Type] -> [TM.Type] -> [BinderF TM.Type]
+chainOfTypeBinder :: ChainEnv -> [BinderF TM.Type] -> [TM.Type] -> [BinderF TM.Type]
 chainOfTypeBinder tenv binder ts =
   chainOfBinder' tenv binder $ \tenv' -> concatMap (chainOfType tenv') ts
 
-chainOfDecisionTree :: TM.TypeEnv -> Hint -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
+chainOfDecisionTree :: ChainEnv -> Hint -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree tenv m tree =
   case tree of
     DT.Leaf xs letSeq e -> do
@@ -141,17 +156,17 @@ chainOfDecisionTree tenv m tree =
       -- the cursor must be treated as an immediate
       (m, VK.normal, cursor, m :< TM.Tau) : chainOfCaseList tenv m caseList
 
-chainOfDecisionTree' :: TM.TypeEnv -> Hint -> [BinderF TM.Type] -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
+chainOfDecisionTree' :: ChainEnv -> Hint -> [BinderF TM.Type] -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree' tenv m xts tree =
   chainOfBinder' tenv xts $ \tenv' -> chainOfDecisionTree tenv' m tree
 
-chainOfCaseList :: TM.TypeEnv -> Hint -> DT.CaseList TM.Type TM.Term -> [BinderF TM.Type]
+chainOfCaseList :: ChainEnv -> Hint -> DT.CaseList TM.Type TM.Term -> [BinderF TM.Type]
 chainOfCaseList tenv m (fallbackClause, clauseList) = do
   let xs1 = chainOfDecisionTree tenv m fallbackClause
   let xs2 = concatMap (chainOfCase tenv m) clauseList
   xs1 ++ xs2
 
-chainOfCase :: TM.TypeEnv -> Hint -> DT.Case TM.Type TM.Term -> [BinderF TM.Type]
+chainOfCase :: ChainEnv -> Hint -> DT.Case TM.Type TM.Term -> [BinderF TM.Type]
 chainOfCase tenv m decisionCase = do
   case decisionCase of
     DT.LiteralCase _ _ cont -> do
@@ -163,7 +178,7 @@ chainOfCase tenv m decisionCase = do
       let xs3 = chainOfDecisionTree' tenv m (consImpBinders ++ consBinders) cont
       xs1 ++ xs2 ++ xs3
 
-chainOfCaseWithoutCont :: TM.TypeEnv -> DT.Case TM.Type TM.Term -> [BinderF TM.Type]
+chainOfCaseWithoutCont :: ChainEnv -> DT.Case TM.Type TM.Term -> [BinderF TM.Type]
 chainOfCaseWithoutCont tenv decisionCase = do
   case decisionCase of
     DT.LiteralCase mPat _ cont -> do
@@ -178,11 +193,15 @@ nubFreeVariables :: [BinderF TM.Type] -> [BinderF TM.Type]
 nubFreeVariables =
   ListUtils.nubOrdOn getBinderIdent
 
-chainOfVar :: TM.TypeEnv -> Hint -> Ident -> [BinderF TM.Type]
+chainOfVar :: ChainEnv -> Hint -> Ident -> [BinderF TM.Type]
 chainOfVar tenv m x = do
-  case IntMap.lookup (Ident.toInt x) tenv of
-    Just t -> do
-      let xts = chainOfType tenv t
-      xts ++ [(m, VK.normal, x, t)]
-    _ ->
-      error $ T.unpack $ "[critical] chainOfVar: " <> Ident.toText' x <> "\n" <> T.pack (showFilePos m)
+  case lookupLocalFunction tenv x of
+    Just chain ->
+      chain
+    Nothing ->
+      case IntMap.lookup (Ident.toInt x) (typeEnv tenv) of
+        Just t -> do
+          let xts = chainOfType tenv t
+          xts ++ [(m, VK.normal, x, t)]
+        Nothing ->
+          error $ T.unpack $ "[critical] chainOfVar: " <> Ident.toText' x <> "\n" <> T.pack (showFilePos m)

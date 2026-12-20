@@ -1485,7 +1485,7 @@ discernLambda h m name (RT.RawDef {geist, body, endLoc}) = do
   codType' <- discernType h''' $ snd $ RT.cod geist
   body' <- discern h''' body
   let isDestinationPassing = RT.isDestinationPassing geist
-  let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing (RT.typeAttrs geist) lamID codType') impParams' expParams' defaultParams' body'
+  let lam = m :< WT.PiIntro (AttrL.Attr {name, isDestinationPassing, codType = codType', typeAttrs = RT.typeAttrs geist, identity = lamID}) impParams' expParams' defaultParams' body'
   ensureLayerClosedness "function" m h (freeVars lam)
   return lam
 
@@ -1592,7 +1592,7 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   codType' <- discernType hBody $ snd $ RT.cod geist
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let attr = AttrL.normal' (Just x) isDestinationPassing (RT.typeAttrs geist) lamID codType'
+  let attr = AttrL.Attr {name = Just x, isDestinationPassing, codType = codType', typeAttrs = RT.typeAttrs geist, identity = lamID}
   ensureLayerClosedness "function" m h $ S.delete name $ freeVars $ m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
   hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys

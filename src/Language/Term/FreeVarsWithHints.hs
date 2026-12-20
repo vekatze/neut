@@ -3,7 +3,6 @@ module Language.Term.FreeVarsWithHints (freeTermVarsWithHints) where
 import Control.Comonad.Cofree
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Maybe
-import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.Ident
@@ -22,10 +21,8 @@ collect term =
       [(m, x)]
     _ :< TM.VarGlobal {} ->
       []
-    _ :< TM.PiIntro k impParams expParams defaultParams e -> do
-      removeBinders (impParams ++ expParams) $
-        removeBinders (catMaybes [AttrL.fromAttr k]) $
-          collectDefaultParams defaultParams (collect e)
+    _ :< TM.PiIntro _ impParams expParams defaultParams e ->
+      collectLambda impParams expParams defaultParams e
     _ :< TM.PiElim _ _ e _ expArgs defaultArgs -> do
       let xs = collect e
       let ys1 = concatMap collect expArgs
@@ -61,12 +58,18 @@ collect term =
       let set1 = collect e1
       let set2 = removeBinders [mxt] (collect e2)
       set1 ++ set2
+    _ :< TM.LetRec _ _ mxt impParams expParams defaultParams e cont ->
+      removeBinders [mxt] $ collectLambda impParams expParams defaultParams e ++ collect cont
     _ :< TM.Invoke _ body ->
       collect body
     _ :< TM.Prim _ ->
       []
     _ :< TM.Magic _ der ->
       concatMap collect der
+
+collectLambda :: [BinderF TM.Type] -> [BinderF TM.Type] -> [(BinderF TM.Type, TM.Term)] -> TM.Term -> [(Hint, Ident)]
+collectLambda impParams expParams defaultParams e =
+  removeBinders (impParams ++ expParams) $ collectDefaultParams defaultParams (collect e)
 
 collectDefaultParams :: [(BinderF TM.Type, TM.Term)] -> [(Hint, Ident)] -> [(Hint, Ident)]
 collectDefaultParams defaultParams zs =

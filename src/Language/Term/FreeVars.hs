@@ -1,9 +1,8 @@
-module Language.Term.FreeVars (freeVars, freeVarsType) where
+module Language.Term.FreeVars (freeVars, freeVarsType, freeVarsLocalDef) where
 
 import Control.Comonad.Cofree
 import Data.Maybe
 import Data.Set qualified as S
-import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
@@ -21,10 +20,8 @@ freeVars term =
       S.singleton x
     _ :< TM.VarGlobal {} ->
       S.empty
-    _ :< TM.PiIntro k impParams expParams defaultParams e -> do
-      freeVarsBinderType (impParams ++ expParams) $
-        freeVarsBinderType (catMaybes [AttrL.fromAttr k]) $
-          freeVarsDefaultParams defaultParams (freeVars e)
+    _ :< TM.PiIntro _ impParams expParams defaultParams e ->
+      freeVarsLambda impParams expParams defaultParams e
     _ :< TM.PiElim _ conv e impArgs expArgs defaultArgs -> do
       let xs = freeVars e
       let ys0 = S.unions $ map freeVarsType (CC.types conv)
@@ -64,6 +61,8 @@ freeVars term =
       let set1 = freeVars e1
       let set2 = freeVarsBinderType [mxt] (freeVars e2)
       S.union set1 set2
+    _ :< TM.LetRec _ _ mxt impParams expParams defaultParams e cont ->
+      freeVarsBinderType [mxt] $ S.union (freeVarsLambda impParams expParams defaultParams e) (freeVars cont)
     _ :< TM.Invoke _ body ->
       freeVars body
     _ :< TM.Prim prim ->
@@ -100,6 +99,14 @@ freeVarsType ty =
       S.empty
     _ :< TM.Resource _ _ -> do
       S.empty
+
+freeVarsLocalDef :: BinderF TM.Type -> [BinderF TM.Type] -> [BinderF TM.Type] -> [(BinderF TM.Type, TM.Term)] -> TM.Term -> S.Set Ident
+freeVarsLocalDef mxt impParams expParams defaultParams e =
+  freeVarsBinderType [mxt] $ freeVarsLambda impParams expParams defaultParams e
+
+freeVarsLambda :: [BinderF TM.Type] -> [BinderF TM.Type] -> [(BinderF TM.Type, TM.Term)] -> TM.Term -> S.Set Ident
+freeVarsLambda impParams expParams defaultParams e =
+  freeVarsBinderType (impParams ++ expParams) $ freeVarsDefaultParams defaultParams (freeVars e)
 
 freeVarsDefaultParams :: [(BinderF TM.Type, TM.Term)] -> S.Set Ident -> S.Set Ident
 freeVarsDefaultParams defaultParams zs =

@@ -99,6 +99,11 @@ compressWithTrace traceMode term = do
       e1' <- compressWithTrace traceMode e1
       e2' <- compressWithTrace traceMode e2
       return $ () :< TM.Let mxt e1' e2'
+    _ :< TM.LetRec kind attr mxt impParams expParams defaultParams e cont -> do
+      defaultParams' <- mapM (compressDefaultParam traceMode) defaultParams
+      e' <- compressWithTrace traceMode e
+      cont' <- compressWithTrace traceMode cont
+      return $ () :< TM.LetRec kind attr mxt impParams expParams defaultParams' e' cont'
     _ :< TM.Invoke tropeNames body -> do
       body' <- compressWithTrace traceMode body
       return $ () :< TM.Invoke tropeNames body'

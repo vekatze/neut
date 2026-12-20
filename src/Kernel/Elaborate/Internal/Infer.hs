@@ -58,7 +58,6 @@ import Language.Common.HoleID qualified as HID
 import Language.Common.Ident (Ident, isAnonymous)
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
@@ -662,7 +661,7 @@ expandPiElimExact h m e = do
                 True
               _ ->
                 False
-      let attr = AttrL.Attr {lamKind = LK.Normal Nothing isDestinationPassing codType', typeAttrs = piAttrs, identity = lamID}
+      let attr = AttrL.Attr {name = Nothing, isDestinationPassing, codType = codType', typeAttrs = piAttrs, identity = lamID}
       let sourceArgs = map (VK.isSource . getBinderKind) expParams'
       let spec = CCS.AsMarked isDestinationPassing sourceArgs
       let body = m :< WT.PiElim spec (m :< WT.Var f) (ImpArgs.FullySpecified impArgs') expArgs'' (DefaultArgs.ByKey [])
@@ -730,26 +729,11 @@ inferPiIntro ::
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
   WT.WeakTerm ->
   App (WT.WeakTerm, WT.WeakType)
-inferPiIntro h m expected attr@(AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e = do
-  (impParams', h') <- inferImpBinder h impParams
-  expParams' <- inferBinder' h' expParams
-  defaultParamsTyped <- inferDefaultBinders h' defaultParams
-  let defaultParamBinders = map fst defaultParamsTyped
-  lamKind' <- traverse (inferType h') lamKind
-  let codType = LK.getCodType lamKind'
-  let piKind = PK.makeFunctionKind False $ LK.getIsDestinationPassing lamKind'
-  let piType = m :< WT.Pi piKind typeAttrs impParams' expParams' defaultParamBinders codType
-  case lamKind' of
-    LK.Fix _ _ (mx, _, x, _) -> do
-      requireSizedForDestinationPassingResult h piKind mx codType
-      liftIO $ WeakType.insert (weakTypeHandle h) mx x piType
-    LK.Normal {} ->
-      requireSizedForDestinationPassingResult h piKind m codType
-  liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
-  defaultParams' <- checkDefaultValues h' defaultParamsTyped
-  e' <- check h' e codType
-  let lam = m :< WT.PiIntro (attr {AttrL.lamKind = lamKind'}) impParams' expParams' defaultParams' e'
-  requireAttrsForCapture h m FunctionClosure typeAttrs (freeVars lam)
+inferPiIntro h m expected attr impParams expParams defaultParams e = do
+  (attr', impParams', expParams', defaultParams', e', piType) <- inferLambda h m m attr impParams expParams defaultParams e $ \piType ->
+    liftIO $ forM_ expected $ \expectedType -> Constraint.insert (constraintHandle h) expectedType piType
+  let lam = m :< WT.PiIntro attr' impParams' expParams' defaultParams' e'
+  requireAttrsForCapture h m FunctionClosure (AttrL.typeAttrs attr') (freeVars lam)
   return (lam, piType)
 
 inferLetRecHead ::
@@ -763,25 +747,40 @@ inferLetRecHead ::
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
   WT.WeakTerm ->
   App (WT.WeakTerm -> WT.WeakTerm)
-inferLetRecHead h m kind attr@(AttrL.Attr {lamKind, typeAttrs}) (mx, k, x, t) impParams expParams defaultParams e = do
+inferLetRecHead h m kind attr (mx, k, x, t) impParams expParams defaultParams e = do
   t' <- inferType h t
+  (attr', impParams', expParams', defaultParams', e', _) <- inferLambda h m mx attr impParams expParams defaultParams e $ \piType -> liftIO $ do
+    WeakType.insert (weakTypeHandle h) mx x piType
+    Constraint.insert (constraintHandle h) t' piType
+  let lam = m :< WT.PiIntro attr' impParams' expParams' defaultParams' e'
+  requireAttrsForCapture h m FunctionClosure (AttrL.typeAttrs attr') (S.delete x (freeVars lam))
+  t'' <- resolveType h t'
+  return $ \cont' -> m :< WT.LetRec kind attr' (mx, k, x, t'') impParams' expParams' defaultParams' e' cont'
+
+inferLambda ::
+  Handle ->
+  Hint ->
+  Hint ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
+  [BinderF WT.WeakType] ->
+  [BinderF WT.WeakType] ->
+  [(BinderF WT.WeakType, WT.WeakTerm)] ->
+  WT.WeakTerm ->
+  (WT.WeakType -> App ()) ->
+  App (AttrL.AttrF AS.AttrSpec WT.WeakType, [BinderF WT.WeakType], [BinderF WT.WeakType], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm, WT.WeakType)
+inferLambda h m mCod attr impParams expParams defaultParams e beforeBody = do
   (impParams', h') <- inferImpBinder h impParams
   expParams' <- inferBinder' h' expParams
   defaultParamsTyped <- inferDefaultBinders h' defaultParams
-  lamKind' <- traverse (inferType h') lamKind
-  let codType = LK.getCodType lamKind'
-  let piKind = PK.makeFunctionKind False $ LK.getIsDestinationPassing lamKind'
+  attr' <- traverse (inferType h') attr
+  let AttrL.Attr {codType, isDestinationPassing, typeAttrs} = attr'
+  let piKind = PK.makeFunctionKind False isDestinationPassing
   let piType = m :< WT.Pi piKind typeAttrs impParams' expParams' (map fst defaultParamsTyped) codType
-  requireSizedForDestinationPassingResult h piKind mx codType
-  liftIO $ WeakType.insert (weakTypeHandle h) mx x piType
-  liftIO $ Constraint.insert (constraintHandle h) t' piType
+  requireSizedForDestinationPassingResult h piKind mCod codType
+  beforeBody piType
   defaultParams' <- checkDefaultValues h' defaultParamsTyped
   e' <- check h' e codType
-  let attr' = attr {AttrL.lamKind = lamKind'}
-  let lam = m :< WT.PiIntro attr' impParams' expParams' defaultParams' e'
-  requireAttrsForCapture h m FunctionClosure typeAttrs (S.delete x (freeVars lam))
-  t'' <- resolveType h t'
-  return $ \cont' -> m :< WT.LetRec kind attr' (mx, k, x, t'') impParams' expParams' defaultParams' e' cont'
+  return (attr', impParams', expParams', defaultParams', e', piType)
 
 inferApplication ::
   Handle ->

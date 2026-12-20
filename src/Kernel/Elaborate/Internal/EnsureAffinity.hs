@@ -30,10 +30,8 @@ import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
 import Language.Common.Ident.Reify
-import Language.Common.LamKind qualified as LK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
-import Language.Common.PiKind qualified as PK
 import Language.Common.VarKind qualified as VK
 import Language.Term.FreeVarsWithHints (freeTermVarsWithHints)
 import Language.Term.Term qualified as TM
@@ -164,28 +162,8 @@ analyze h term = do
       analyzeVar h m x
     _ :< TM.VarGlobal {} -> do
       return []
-    m :< TM.PiIntro (AttrL.Attr {lamKind, typeAttrs}) impParams expParams defaultParams e -> do
-      let ds = map snd defaultParams
-      case lamKind of
-        LK.Fix _ isDestinationPassing (mx, _k, x, codType) -> do
-          (cs1, h') <- analyzeBinder h (impParams ++ expParams)
-          let piKind = PK.makeFunctionKind False isDestinationPassing
-          let piType = m :< TM.Pi piKind typeAttrs impParams expParams (map fst defaultParams) codType
-          liftIO $ insertRelevantVar x h'
-          let hSelf = extendHandle (mx, VK.normal, x, piType) h'
-          (cs2, h'') <- analyzeBinder hSelf (map fst defaultParams)
-          cs3 <- concat <$> mapM (analyze h'') ds
-          cs4 <- analyzeType h'' codType
-          cs5 <- analyze h'' e
-          css <- forM (freeTermVarsWithHints term) $ uncurry (analyzeVar h)
-          return $ cs1 ++ cs2 ++ cs3 ++ cs4 ++ cs5 ++ concat css
-        LK.Normal _ _ codType -> do
-          (cs1, h') <- analyzeBinder h (impParams ++ expParams)
-          (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
-          cs3 <- concat <$> mapM (analyze h'') ds
-          cs4 <- analyzeType h'' codType
-          cs5 <- analyze h'' e
-          return $ cs1 ++ cs2 ++ cs3 ++ cs4 ++ cs5
+    _ :< TM.PiIntro attr impParams expParams defaultParams e ->
+      analyzeLambda h attr impParams expParams defaultParams e
     _ :< TM.PiElim _ _ e impArgs expArgs defaultArgs -> do
       cs <- analyze h e
       css1 <- mapM (analyzeType h) impArgs
@@ -232,6 +210,13 @@ analyze h term = do
       (cs1, h') <- analyzeLet h [(mxt, e1)]
       cs2 <- analyze h' e2
       return $ cs1 ++ cs2
+    m :< TM.LetRec _ attr mxt@(_, _, x, _) impParams expParams defaultParams e cont -> do
+      let h' = extendHandle mxt h
+      cs1 <- analyzeLambda h' attr impParams expParams defaultParams e
+      let capturedVars = filter ((/= x) . snd) $ freeTermVarsWithHints $ m :< TM.PiIntro attr impParams expParams defaultParams e
+      css <- forM capturedVars $ uncurry (analyzeVar h)
+      cs2 <- analyze h' cont
+      return $ cs1 ++ concat css ++ cs2
     _ :< TM.Invoke _ body -> do
       analyze h body
     _ :< TM.Prim {} -> do
@@ -361,6 +346,22 @@ analyzeType h ty =
       return []
     _ :< TM.Resource _ _ -> do
       return []
+
+analyzeLambda ::
+  Handle ->
+  AttrL.Attr TM.Type ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [(BinderF TM.Type, TM.Term)] ->
+  TM.Term ->
+  App [AffineConstraint]
+analyzeLambda h attr impParams expParams defaultParams e = do
+  (cs1, h') <- analyzeBinder h (impParams ++ expParams)
+  (cs2, h'') <- analyzeBinder h' (map fst defaultParams)
+  cs3 <- concat <$> mapM (analyze h'') (map snd defaultParams)
+  cs4 <- analyzeType h'' (AttrL.codType attr)
+  cs5 <- analyze h'' e
+  return $ cs1 ++ cs2 ++ cs3 ++ cs4 ++ cs5
 
 analyzeBinder ::
   Handle ->
