@@ -49,7 +49,7 @@ jobs:
         id: cache-llvm
         with:
           path: cache/llvm/out
-          key: ${{ runner.os }}-${{ runner.arch }}-llvm-${{ hashFiles('build/llvm.just') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-llvm-${{ hashFiles('build/llvm.just', 'build/llvm-patch/*.patch') }}
       - name: Identify the macOS build settings for curl
         id: curl-config
         run: |
@@ -74,13 +74,13 @@ jobs:
         id: cache-mimalloc
         with:
           path: cache/mimalloc
-          key: ${{ runner.os }}-${{ runner.arch }}-mimalloc-${{ hashFiles('build/mimalloc.just', 'build/llvm.just', 'build/wasi.just') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-mimalloc-${{ hashFiles('build/mimalloc.just', 'build/llvm.just', 'build/llvm-patch/*.patch', 'build/wasi.just') }}
       - run: just build-compiler-arm64-darwin
       - uses: actions/cache/save@v4
         if: steps.cache-llvm.outputs.cache-hit != 'true'
         with:
           path: cache/llvm/out
-          key: ${{ runner.os }}-${{ runner.arch }}-llvm-${{ hashFiles('build/llvm.just') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-llvm-${{ hashFiles('build/llvm.just', 'build/llvm-patch/*.patch') }}
       - uses: actions/cache/save@v4
         if: steps.cache-curl.outputs.cache-hit != 'true'
         with:
@@ -97,5 +97,5 @@ jobs:
         if: steps.cache-mimalloc.outputs.cache-hit != 'true'
         with:
           path: cache/mimalloc
-          key: ${{ runner.os }}-${{ runner.arch }}-mimalloc-${{ hashFiles('build/mimalloc.just', 'build/llvm.just', 'build/wasi.just') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-mimalloc-${{ hashFiles('build/mimalloc.just', 'build/llvm.just', 'build/llvm-patch/*.patch', 'build/wasi.just') }}
       - run: NEUT_TEST_JOBS=4 just test-arm64-darwin
