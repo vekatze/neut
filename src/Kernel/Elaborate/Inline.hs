@@ -575,90 +575,8 @@ inlineNormal h term = do
       e' <- inline' h e
       impArgs' <- mapM (inlineType' h) impArgs
       expArgsNormal <- mapM (inlineNormal h) expArgs
-      let expArgs' = map normalTerm expArgsNormal
       defaultArgs' <- mapM (traverse (inline' h)) defaultArgs
-      let Handle {definitions = Definitions {dmap, declaredExpandedSet}} = h
-      localTemplates <- liftIO $ readIORef (localTemplateMap h)
-      let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
-      let instantiate mUse = instantiateTemplate h m mUse callTraceID conv' impArgs' expArgsNormal defaultArgs'
-      let lookupTemplate dd = do
-            case Map.lookup dd dmap of
-              Just defInfo
-                | defKind defInfo == Template ->
-                    Just $ templateFromDefInfo dd defInfo
-              _ ->
-                Map.lookup dd localTemplates
-      let reduceApplication withSelf owner mDefaultCallee impParams expParams defaultParams canReduce reduce =
-            if length impParams /= length impArgs'
-              || length expParams /= length expArgs'
-              || length defaultParams /= length defaultArgs'
-              then registerResidual h residual
-              else do
-                let (subType, params) = makeParameters impParams expParams defaultParams impArgs' expArgsNormal defaultArgs'
-                let defaultFrameCtx = (\dd -> (dd, m, callTraceID)) <$> mDefaultCallee
-                if CC.isNoetic conv' || isInsideBoundaryQuote h || not canReduce
-                  then
-                    if not (any isTakenFromDefinition params)
-                      then registerResidual h residual
-                      else do
-                        expandDefaultArgs h withSelf owner subType defaultFrameCtx params expArgs' defaultArgs' $ \expArgs'' defaultArgs'' ->
-                          registerResidual h $ m :< TM.PiElim callTraceID conv' e' impArgs' expArgs'' defaultArgs''
-                  else do
-                    liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
-                    detectPossibleInfiniteLoop h
-                    reduce subType defaultFrameCtx params
-      case e' of
-        (_ :< TM.PiIntro (AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body)
-          | Just self <- getTemplateSelf lamKind ->
-              if isInsideBoundaryUnquote h
-                then registerResidual h residual
-                else do
-                  template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
-                  instantiate m template
-          | otherwise -> do
-              let canReduce = canReduceByLamKind h lamKind
-              let selfBinding = withSelfReference lamKind e'
-              reduceApplication selfBinding (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
-                let paramIds = map (\((_, _, x, _), _) -> x) params
-                bindParameters h selfBinding subType Nothing params $ \values letBinders -> do
-                  let hExpansion =
-                        withBinders letBinders $
-                          withNormalized (zip paramIds values) $
-                            selfBinding $
-                              withTypeSubst subType $
-                                withoutPending h
-                  expand hExpansion body
-        (mUse :< TM.VarGlobal _ dd)
-          | Just template <- lookupTemplate dd ->
-              if isInsideBoundaryUnquote h
-                then registerResidual h residual
-                else instantiate mUse template
-          | Just defInfo <- Map.lookup dd dmap -> do
-              let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
-              let canReduce = canInlineDefKind h defKind
-              reduceApplication id (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
-                let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
-                remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
-                let hBody = instantiating remapTrace h
-                let paramIds = map (\((_, _, x, _), _) -> x) params
-                tracer $ bindParameters h id subType defaultFrameCtx params $ \values letBinders -> do
-                  let hExpansion =
-                        withBinders letBinders $
-                          withNormalized (zip paramIds values) $
-                            withTypeSubst subType hBody
-                  expand hExpansion defBody
-        (_ :< TM.Prim (PV.Op op))
-          | CC.isNormal conv' -> do
-              case ConstantFold.evaluatePrimOp m op expArgs' of
-                Just result -> do
-                  return $ asNormal result
-                Nothing ->
-                  registerResidual h residual
-        (mUse :< TM.VarGlobal _ dd)
-          | HS.member dd declaredExpandedSet ->
-              raiseUseBeforeDefinition h mUse dd
-        _ ->
-          registerResidual h residual
+      inlineApplication h m callTraceID conv' e' impArgs' expArgsNormal defaultArgs'
     m :< TM.DataIntro attr consName dataArgs consImpArgs consArgs -> do
       dataArgs' <- mapM (inlineType' h) dataArgs
       consImpArgs' <- mapM (inlineType' h) consImpArgs
@@ -807,6 +725,101 @@ inlineNormal h term = do
           asNormal <$> Magic.evaluateGetOriginLine h m
         M.GetOriginColumn -> do
           asNormal <$> Magic.evaluateGetOriginColumn h m
+
+inlineApplication ::
+  Handle ->
+  Hint ->
+  TraceID ->
+  CC.CallConv TM.Type ->
+  TM.Term ->
+  [TM.Type] ->
+  [Normal] ->
+  [Maybe TM.Term] ->
+  App Normal
+inlineApplication h m callTraceID conv' e' impArgs' expArgsNormal defaultArgs' = do
+  let expArgs' = map normalTerm expArgsNormal
+  let Handle {definitions = Definitions {dmap, declaredExpandedSet}} = h
+  localTemplates <- liftIO $ readIORef (localTemplateMap h)
+  let residual = m :< TM.PiElim callTraceID conv' e' impArgs' expArgs' defaultArgs'
+  let instantiate mUse = instantiateTemplate h m mUse callTraceID conv' impArgs' expArgsNormal defaultArgs'
+  let lookupTemplate dd = do
+        case Map.lookup dd dmap of
+          Just defInfo
+            | defKind defInfo == Template ->
+                Just $ templateFromDefInfo dd defInfo
+          _ ->
+            Map.lookup dd localTemplates
+  let reduceApplication withSelf owner mDefaultCallee impParams expParams defaultParams canReduce reduce =
+        if length impParams /= length impArgs'
+          || length expParams /= length expArgs'
+          || length defaultParams /= length defaultArgs'
+          then registerResidual h residual
+          else do
+            let (subType, params) = makeParameters impParams expParams defaultParams impArgs' expArgsNormal defaultArgs'
+            let defaultFrameCtx = (\dd -> (dd, m, callTraceID)) <$> mDefaultCallee
+            if CC.isNoetic conv' || isInsideBoundaryQuote h || not canReduce
+              then
+                if not (any isTakenFromDefinition params)
+                  then registerResidual h residual
+                  else do
+                    expandDefaultArgs h withSelf owner subType defaultFrameCtx params expArgs' defaultArgs' $ \expArgs'' defaultArgs'' ->
+                      registerResidual h $ m :< TM.PiElim callTraceID conv' e' impArgs' expArgs'' defaultArgs''
+              else do
+                liftIO $ chargeSteps h (sum (map TM.getTypeSize impArgs'))
+                detectPossibleInfiniteLoop h
+                reduce subType defaultFrameCtx params
+  case e' of
+    (_ :< TM.PiIntro (AttrL.Attr {lamKind, identity}) impParams expParams defaultParams body)
+      | Just self <- getTemplateSelf lamKind ->
+          if isInsideBoundaryUnquote h
+            then registerResidual h residual
+            else do
+              template <- registerLocalTemplate h m e' identity self impParams expParams defaultParams body
+              instantiate m template
+      | otherwise -> do
+          let canReduce = canReduceByLamKind h lamKind
+          let selfBinding = withSelfReference lamKind e'
+          reduceApplication selfBinding (LocalOwner identity) Nothing impParams expParams defaultParams canReduce $ \subType _ params -> do
+            let paramIds = map (\((_, _, x, _), _) -> x) params
+            bindParameters h selfBinding subType Nothing params $ \values letBinders -> do
+              let hExpansion =
+                    withBinders letBinders $
+                      withNormalized (zip paramIds values) $
+                        selfBinding $
+                          withTypeSubst subType $
+                            withoutPending h
+              expand hExpansion body
+    (mUse :< TM.VarGlobal _ dd)
+      | Just template <- lookupTemplate dd ->
+          if isInsideBoundaryUnquote h
+            then registerResidual h residual
+            else instantiate mUse template
+      | Just defInfo <- Map.lookup dd dmap -> do
+          let DefInfo {defImpParams, defExpParams, defDefaultParams, defBody, defKind, traceSiteIDs} = defInfo
+          let canReduce = canInlineDefKind h defKind
+          reduceApplication id (GlobalOwner dd) (Just dd) defImpParams defExpParams defDefaultParams canReduce $ \subType defaultFrameCtx params -> do
+            let tracer = if defKind == DefineMeta then withMacroHint h dd defKind m else id
+            remapTrace <- prepareTraceRemapping h dd (toFrameKind defKind) traceSiteIDs m callTraceID
+            let hBody = instantiating remapTrace h
+            let paramIds = map (\((_, _, x, _), _) -> x) params
+            tracer $ bindParameters h id subType defaultFrameCtx params $ \values letBinders -> do
+              let hExpansion =
+                    withBinders letBinders $
+                      withNormalized (zip paramIds values) $
+                        withTypeSubst subType hBody
+              expand hExpansion defBody
+    (_ :< TM.Prim (PV.Op op))
+      | CC.isNormal conv' -> do
+          case ConstantFold.evaluatePrimOp m op expArgs' of
+            Just result -> do
+              return $ asNormal result
+            Nothing ->
+              registerResidual h residual
+    (mUse :< TM.VarGlobal _ dd)
+      | HS.member dd declaredExpandedSet ->
+          raiseUseBeforeDefinition h mUse dd
+    _ ->
+      registerResidual h residual
 
 data FactoredDataIntro = FactoredDataIntro
   { constructor :: [Normal] -> Normal,
