@@ -886,37 +886,51 @@ detectCyclicTypes :: Handle -> Stmt -> App ()
 detectCyclicTypes h stmt =
   case stmt of
     StmtDefineType _ _ (SavedHint m) name _ _ _ _ t ->
-      detectCyclicType' h m name S.empty t
+      detectCyclicType' h m name IntMap.empty S.empty t
     _ ->
       return ()
+
+data UnaryArg = UnaryArg
+  { unaryArgExpanding :: S.Set DD.DefiniteDescription,
+    unaryArgType :: TM.Type
+  }
 
 detectCyclicType' ::
   Handle ->
   Hint ->
   DD.DefiniteDescription ->
+  IntMap.IntMap UnaryArg ->
   S.Set DD.DefiniteDescription ->
   TM.Type ->
   App ()
-detectCyclicType' h m seed visited t = do
+detectCyclicType' h m seed unaryArgs expanding t = do
   t' <- inlineType h m t
   case t' of
+    _ :< TM.TyVar x
+      | Just unaryArg <- IntMap.lookup (Ident.toInt x) unaryArgs ->
+          detectCyclicType' h m seed unaryArgs (unaryArgExpanding unaryArg) (unaryArgType unaryArg)
     _ :< TM.Box t'' ->
-      detectCyclicType' h m seed visited t''
+      detectCyclicType' h m seed unaryArgs expanding t''
     _ :< TM.Data _ name args -> do
       od <- liftIO $ OptimizableData.lookup (optDataHandle h) name
       case od of
         Just OD.Enum ->
           return ()
         Just OD.Unary -> do
-          if S.member name visited
+          if S.member name expanding
             then raiseError m $ recursiveTypeMessage h seed
             else do
-              innerType <- specializeUnaryDataType h m name args
-              detectCyclicType' h m seed (S.insert name visited) innerType
+              argVars <- liftIO $ mapM (const $ Gensym.newAnonymousIdent (gensymHandle h)) args
+              let newArgs = IntMap.fromList $ zipWith (\x arg -> (Ident.toInt x, UnaryArg expanding arg)) argVars args
+              innerType <- specializeUnaryDataType h m name $ map (\x -> m :< TM.TyVar x) argVars
+              detectCyclicType' h m seed (IntMap.union newArgs unaryArgs) (S.insert name expanding) innerType
         Nothing ->
-          mapM_ (detectCyclicType' h m seed visited) args
+          mapM_ (detectCyclicType' h m seed unaryArgs expanding) args
+    mApp :< TM.TyApp (_ :< TM.TyVar x) args
+      | Just unaryArg <- IntMap.lookup (Ident.toInt x) unaryArgs ->
+          detectCyclicType' h m seed unaryArgs expanding (mApp :< TM.TyApp (unaryArgType unaryArg) args)
     _ :< TM.TyApp _ args ->
-      mapM_ (detectCyclicType' h m seed visited) args
+      mapM_ (detectCyclicType' h m seed unaryArgs expanding) args
     _ ->
       return ()
 
