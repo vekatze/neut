@@ -352,7 +352,7 @@ renderLiteral literal =
     L.Int value ->
       T.pack (show value)
     L.Rune rune ->
-      T.pack (show rune)
+      RU.toLiteralText rune
 
 renderConstructorBinder :: Bool -> BinderF WT.WeakType -> T.Text
 renderConstructorBinder distinct (_, _, x, _) =
@@ -747,7 +747,7 @@ showPrimValue primValue =
     WPV.Blob bytes ->
       T.pack $ show $ BS.unpack bytes
     WPV.Rune r ->
-      "`" <> T.replace "`" "\\`" (RU.asText r) <> "`"
+      RU.toLiteralText r
 
 showMatchArgs :: Bool -> [(Ident, WT.WeakTerm, WT.WeakType)] -> T.Text
 showMatchArgs distinct xets = do

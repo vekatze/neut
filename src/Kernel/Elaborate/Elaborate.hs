@@ -1584,7 +1584,7 @@ elaborateDecisionTree h ctx mOrig m tree =
             raiseLiteralNonExhaustivePatternMatching m
           fallbackClause' <- elaborateDecisionTree h ctx mOrig m fallbackClause
           clauseList' <- mapM (elaborateClause h mOrig cursor cursorType' ctx) clauseList
-          ensureDistinctLiteralValues cursorType' $ zip clauseList clauseList'
+          ensureDistinctIntegerLiteralValues cursorType' $ zip clauseList clauseList'
           return $ DT.Switch (cursor, cursorType') (fallbackClause', clauseList')
         ConsSwitch consList -> do
           let activeConsList = DT.getConstructors clauseList
@@ -1651,9 +1651,9 @@ raiseNonBaseLowType h m t = do
     "Expected:\n  an integer, a float, or a pointer\nFound:\n  "
       <> typeText
 
-ensureDistinctLiteralValues :: TM.Type -> [(DT.Case WT.WeakType WT.WeakTerm, DT.Case TM.Type TM.Term)] -> App ()
-ensureDistinctLiteralValues cursorType clausePairs = do
-  let literalPairs = [(mPat, written, value) | (DT.LiteralCase mPat written _, DT.LiteralCase _ value _) <- clausePairs]
+ensureDistinctIntegerLiteralValues :: TM.Type -> [(DT.Case WT.WeakType WT.WeakTerm, DT.Case TM.Type TM.Term)] -> App ()
+ensureDistinctIntegerLiteralValues cursorType clausePairs = do
+  let integerPairs = [(mPat, written, value) | (DT.LiteralCase mPat (LI.Int written) _, DT.LiteralCase _ (LI.Int value) _) <- clausePairs]
   let go seen pairs =
         case pairs of
           [] ->
@@ -1663,22 +1663,14 @@ ensureDistinctLiteralValues cursorType clausePairs = do
               Just earlier ->
                 raiseError mPat $
                   "The literal `"
-                    <> showLiteral written
+                    <> T.pack (show written)
                     <> "` is the same value as the literal `"
-                    <> showLiteral earlier
+                    <> T.pack (show earlier)
                     <> "` at the type "
                     <> toTextType (weakenType cursorType)
               Nothing ->
                 go ((value, written) : seen) rest
-  go [] literalPairs
-
-showLiteral :: LI.Literal -> T.Text
-showLiteral literal =
-  case literal of
-    LI.Int i ->
-      T.pack (show i)
-    LI.Rune r ->
-      T.pack (show r)
+  go [] integerPairs
 
 normalizeLiteralPattern :: Handle -> Hint -> TM.Type -> LI.Literal -> App LI.Literal
 normalizeLiteralPattern h m cursorType literal =

@@ -4,7 +4,7 @@ module Language.Common.Rune
     fromChar,
     asInt,
     asChar,
-    asText,
+    toLiteralText,
   )
 where
 
@@ -13,10 +13,10 @@ import Codec.Binary.UTF8.String
 import Data.Bits (shiftL, (.|.))
 import Data.List qualified as List
 import Data.Text qualified as T
-import Language.Common.Text.Util (parseText)
+import Language.Common.Text.Util (parseText, printRune)
 
-data Rune
-  = MkRune Char T.Text
+newtype Rune
+  = MkRune Char
   deriving (Eq, Ord, Show)
 
 make :: T.Text -> Either T.Text Rune
@@ -27,25 +27,25 @@ make t = do
     Right str' ->
       case T.uncons str' of
         Just (c, "") -> do
-          return $ MkRune c t
+          return $ MkRune c
         _ -> do
           Left "The content of a rune literal must be of length 1"
 
 asInt :: Rune -> Integer
-asInt (MkRune r _) = do
+asInt (MkRune r) = do
   let r' = encodeChar r
   List.foldl' (\acc byte -> (acc `shiftL` 8) .|. fromIntegral byte) 0 r'
 
 asChar :: Rune -> Char
-asChar (MkRune r _) =
+asChar (MkRune r) =
   r
 
 fromChar :: Char -> Rune
-fromChar r =
-  MkRune r (T.singleton r)
+fromChar =
+  MkRune
 
-asText :: Rune -> T.Text
-asText (MkRune _ orig) =
-  orig
+toLiteralText :: Rune -> T.Text
+toLiteralText (MkRune r) =
+  "`" <> printRune r <> "`"
 
 deriveBinary [''Rune]

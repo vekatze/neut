@@ -7,9 +7,9 @@ module Language.RawTerm.RawPattern
   )
 where
 
+import Data.Text qualified as T
 import Language.Common.CallSite (IsSourceArg)
 import Language.Common.Key
-import Language.Common.Rune qualified as RU
 import Language.Common.VarKind
 import Language.RawTerm.Name
 import Language.RawTerm.RawIdent
@@ -20,7 +20,7 @@ import SyntaxTree.Series qualified as SE
 data RawPattern
   = Var VarKind Name
   | Cons Name C (Maybe ImpBinders) ConsArgs
-  | RuneIntro RU.Rune
+  | RuneIntro T.Text
 
 type MarkedPattern =
   (RawPattern, IsSourceArg)

@@ -82,6 +82,7 @@ import Language.Common.NumericLiteral
 import Language.Common.PiKind qualified as PK
 import Language.Common.PrimType qualified as PT
 import Language.Common.RuleKind (RuleKind (RuleLeft, RuleRight))
+import Language.Common.Rune qualified as RU
 import Language.Common.SlotSize
 import Language.Common.StmtKind qualified as SK
 import Language.Common.Text.Util
@@ -674,7 +675,8 @@ discern h term =
       tropeNames <- mapM (resolveTropeName h) $ SE.extract tropeSeries
       body' <- discern h body
       return $ m :< WT.Invoke tropeNames body'
-    m :< RT.RuneIntro r -> do
+    m :< RT.RuneIntro spelling -> do
+      r <- makeRune m spelling
       return $ m :< WT.Prim (WPV.Rune r)
     m :< RT.Magic _ magic -> do
       magic'@(M.WeakMagic weakMagic) <- discernMagic h m magic
@@ -1850,8 +1852,17 @@ discernPattern h layer stage (m, pat) = do
           ensurePatternMarkAgreement consSourceFlags markedArgs
           (args, varsList, typeVarsList) <- unzip3 <$> discernMarkedArgs markedArgs
           return ((m, PAT.Cons (PAT.ConsInfo {..})), concat varsList, typeVars ++ concat typeVarsList)
-    RP.RuneIntro r -> do
+    RP.RuneIntro spelling -> do
+      r <- makeRune m spelling
       return ((m, PAT.Literal (LI.Rune r)), [], [])
+
+makeRune :: Hint -> T.Text -> App RU.Rune
+makeRune m spelling =
+  case RU.make spelling of
+    Right r ->
+      return r
+    Left reason ->
+      raiseError m reason
 
 discernConstantPattern ::
   H.Handle ->

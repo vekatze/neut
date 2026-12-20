@@ -30,7 +30,6 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.ExternalName qualified as EN
 import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
-import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.LetKind qualified as LetKind
 import Language.RawTerm.Locator qualified as Locator
@@ -219,7 +218,7 @@ toDoc term =
     _ :< String txt -> do
       D.text $ "\"" <> txt <> "\""
     _ :< RuneIntro r -> do
-      D.text $ "`" <> T.replace "`" "\\`" (RU.asText r) <> "`"
+      D.text $ "`" <> T.replace "`" "\\`" r <> "`"
     _ :< Magic c magic -> do
       case magic of
         Cast c1 from to e mc -> do
@@ -956,7 +955,7 @@ docFromPattern pat = do
         RP.Omitted ->
           attachComment c name'
     RP.RuneIntro r ->
-      D.text $ "`" <> T.replace "`" "\\`" (RU.asText r) <> "`"
+      D.text $ "`" <> T.replace "`" "\\`" r <> "`"
 
 docFromPatternImpBinders :: RP.ImpBinders -> D.Doc
 docFromPatternImpBinders impBinders =

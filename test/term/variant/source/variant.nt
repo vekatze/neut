@@ -506,6 +506,22 @@ define test-literal-match-at-compile-time() -> unit {
   assert("a compile-time `match` uses the fallback when no literal matches", eq-int(literal-matched-by-fallback, 20));
 }
 
+define rune-matched-in-two-spellings(r: rune, k: int) -> int {
+  match r, k {
+  | `Γ`, 7 =>
+    1
+  | `\u{393}`, _ =>
+    2
+  | _, _ =>
+    3
+  }
+}
+
+define test-literal-match-in-two-spellings() -> unit {
+  assert("different spellings of the same rune make one case", eq-int(rune-matched-in-two-spellings(`Γ`, 0), 2));
+  assert("the first row of the case comes first", eq-int(rune-matched-in-two-spellings(`\u{393}`, 7), 1));
+}
+
 define test-literal-match-width() -> unit {
   let min8: int8 = -128;
   let max8: int8 = 127;
@@ -608,6 +624,7 @@ define test-match() -> unit {
   let _ on !xs = literal-match-in-cons-N(xs);
   test-literal-match-width();
   test-literal-match-at-compile-time();
+  test-literal-match-in-two-spellings();
   test-keyword-term-in-condition();
   let _ = with-bind-through-if(True);
   let _ = with-bind-through-local-define();

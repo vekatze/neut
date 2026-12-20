@@ -45,7 +45,6 @@ import Language.Common.ExternalName qualified as EN
 import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.NumericLiteral (isNumericLike)
-import Language.Common.Rune qualified as RU
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.CreateHole qualified as RT
 import Language.RawTerm.LetKind (LetKind)
@@ -1306,11 +1305,7 @@ rawTermPatternBasic h m k headSymbol c = do
 rawTermPatternRuneIntro :: Hint -> C -> Parser ((Hint, RP.RawPattern), C)
 rawTermPatternRuneIntro m c1 = do
   (s, c2) <- rune
-  case RU.make s of
-    Right r ->
-      return ((m, RP.RuneIntro r), c1 ++ c2)
-    Left e ->
-      lift $ raiseError m e
+  return ((m, RP.RuneIntro s), c1 ++ c2)
 
 rawTermPatternConsOrVar :: Handle -> Hint -> VK.VarKind -> T.Text -> C -> Parser ((Hint, RP.RawPattern), C)
 rawTermPatternConsOrVar h m k headSymbol c1 = do
@@ -1668,11 +1663,7 @@ rawTermRuneIntro :: Parser (RT.RawTerm, C)
 rawTermRuneIntro = do
   m <- getCurrentHint
   (s, c) <- rune
-  case RU.make s of
-    Right r ->
-      return (m :< RT.RuneIntro r, c)
-    Left e ->
-      lift $ raiseError m e
+  return (m :< RT.RuneIntro s, c)
 
 symbolWithLocatorSuffix :: Parser (T.Text, C)
 symbolWithLocatorSuffix = do
