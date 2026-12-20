@@ -24,10 +24,13 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Gensym qualified as Gensym
+import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def (DefInfo (..), DefKind (..))
 import Kernel.Common.Handle.Global.ModulePath qualified as ModulePath
+import Kernel.Common.Handle.Global.OptimizableData qualified as OptimizableData
 import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
+import Kernel.Common.OptimizableData qualified as OD
 import Kernel.Elaborate.Inline.ConstantFold qualified as ConstantFold
 import Kernel.Elaborate.Inline.Env qualified as Env
 import Kernel.Elaborate.Inline.Handle
@@ -42,6 +45,7 @@ import Language.Common.Binder
 import Language.Common.CallConv qualified as CC
 import Language.Common.CodeVariant qualified as CV
 import Language.Common.CreateSymbol qualified as Sym
+import Language.Common.DataInfo qualified as DI
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
@@ -60,6 +64,7 @@ import Language.Common.PrimNumSize.Wrap qualified as Wrap
 import Language.Common.StmtKind qualified as SK
 import Language.Common.VarKind qualified as VK
 import Language.Term.Children (globalNames, termChildren)
+import Language.Term.DataInfo qualified as DataInfo
 import Language.Term.Definition qualified as TD
 import Language.Term.Eq qualified as TermEq
 import Language.Term.FreeVars qualified as TM
@@ -840,8 +845,12 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
           registerResidual h $ m :< TM.DataElim traceID isNoetic residualOets DT.Unreachable
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
           case lookupSplit cursor oets' of
-            Just (e, oets'')
-              | mIntro :< TM.DataIntro attr@(AttrDI.Attr {..}) consName dataArgs consImpTypes consArgs <- normalTerm e -> do
+            Nothing ->
+              residualTree
+            Just ((scrutinee, cursorType), oets'') -> do
+              e <- reflectLiteral h cursorType scrutinee
+              case normalTerm e of
+                mIntro :< TM.DataIntro attr@(AttrDI.Attr {..}) consName dataArgs consImpTypes consArgs -> do
                   case findClause discriminant caseList of
                     Nothing ->
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
@@ -856,21 +865,13 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
                       let dataIntro = FactoredDataIntro {constructor, arguments = newCursors}
                       let cursorContext' = (cursor, dataIntro) : cursorContext
                       continueDataElim hTyped m traceID isNoetic cursorContext' (oets'' ++ newCursorList) cont
-            Just (e, oets'')
-              | Just (size, literal) <- asLiteralTerm (normalTerm e) -> do
-                  case findLiteralClause size literal caseList of
-                    Just cont -> do
+                term
+                  | Just (size, literal) <- asLiteralTerm term,
+                    all DT.isLiteralCase caseList -> do
+                      let cont = fromMaybe fallbackTree $ findLiteralClause size literal caseList
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
-                    Nothing
-                      | L.Int value <- literal,
-                        Just ([], cont) <- findConsCaseByDisc (D.MakeDiscriminant value) caseList -> do
-                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
-                      | all DT.isLiteralCase caseList ->
-                          continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
-                      | otherwise ->
-                          residualTree
-            _ ->
-              residualTree
+                _ ->
+                  residualTree
 
 continueDataElim ::
   Handle ->
@@ -1157,21 +1158,45 @@ findLiteralClause size literal clauseList =
         _ ->
           findLiteralClause size literal rest
 
-findConsCaseByDisc ::
-  D.Discriminant ->
-  [DT.Case TM.Type TM.Term] ->
-  Maybe ([BinderF TM.Type], DT.DecisionTree TM.Type TM.Term)
-findConsCaseByDisc disc clauseList =
-  case clauseList of
-    [] ->
-      Nothing
-    clause : rest ->
-      case clause of
-        DT.ConsCase (DT.ConsCaseRecord {disc = clauseDisc, consBinders, cont})
-          | disc == clauseDisc ->
-              Just (consBinders, cont)
-        _ ->
-          findConsCaseByDisc disc rest
+reflectLiteral :: Handle -> TM.Type -> Normal -> App Normal
+reflectLiteral h cursorType scrutinee =
+  case (cursorType, normalTerm scrutinee) of
+    (_ :< TM.Data _ dataName dataArgs, literal@(m :< TM.Prim _)) -> do
+      representation <- liftIO $ OptimizableData.lookup (optDataHandle h) dataName
+      case representation of
+        Nothing ->
+          return scrutinee
+        Just od -> do
+          DI.DataInfo {DI.consInfoList} <- Data.lookupOrCritical (dataHandle h) m dataName
+          reflected <- findReflectedConstructor m dataName od consInfoList literal
+          case reflected of
+            Nothing ->
+              return scrutinee
+            Just (consInfo, consArgs) -> do
+              let attr = AttrDI.Attr {dataName, discriminant = DI.discriminant consInfo, isConstLike = DI.isConstLike consInfo}
+              return $ asValue $ m :< TM.DataIntro attr (DI.consName consInfo) dataArgs [] consArgs
+    _ ->
+      return scrutinee
+
+findReflectedConstructor ::
+  Hint ->
+  DD.DefiniteDescription ->
+  OD.OptimizableData ->
+  [DI.ConsInfo a] ->
+  TM.Term ->
+  App (Maybe (DI.ConsInfo a, [TM.Term]))
+findReflectedConstructor m dataName od consInfoList literal =
+  case (od, consInfoList) of
+    (OD.Enum, _) ->
+      return $ do
+        (size, value) <- asLiteralTerm literal
+        let disc = Wrap.unsignedOf size (L.asInt value)
+        consInfo <- find (\consInfo -> D.reify (DI.discriminant consInfo) == disc) consInfoList
+        return (consInfo, [])
+    (OD.Unary, [consInfo]) ->
+      return $ Just (consInfo, [literal])
+    (OD.Unary, _) ->
+      raiseCritical m $ DataInfo.brokenUnaryMessage dataName
 
 asLiteralTerm :: TM.Term -> Maybe (IntSize, L.Literal)
 asLiteralTerm term =
@@ -1183,18 +1208,18 @@ asLiteralTerm term =
     _ ->
       Nothing
 
-lookupSplit :: Ident -> [(Ident, b, c)] -> Maybe (b, [(Ident, b, c)])
+lookupSplit :: Ident -> [(Ident, b, c)] -> Maybe ((b, c), [(Ident, b, c)])
 lookupSplit cursor =
   lookupSplit' cursor []
 
-lookupSplit' :: Ident -> [(Ident, b, c)] -> [(Ident, b, c)] -> Maybe (b, [(Ident, b, c)])
+lookupSplit' :: Ident -> [(Ident, b, c)] -> [(Ident, b, c)] -> Maybe ((b, c), [(Ident, b, c)])
 lookupSplit' cursor acc oets =
   case oets of
     [] ->
       Nothing
-    oet@(o, e, _) : rest ->
+    oet@(o, e, t) : rest ->
       if o == cursor
-        then Just (e, reverse acc ++ rest)
+        then Just ((e, t), reverse acc ++ rest)
         else lookupSplit' cursor (oet : acc) rest
 
 type DefaultFrameContext = (DD.DefiniteDescription, Hint, TraceID)
