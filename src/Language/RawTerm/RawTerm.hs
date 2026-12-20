@@ -60,7 +60,6 @@ import Language.Common.IsDestinationPassing
 import Language.Common.Key
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Noema qualified as N
-import Language.Common.Rune qualified as R
 import Language.Common.VarKind (VarKind)
 import Language.Common.VarKind qualified as VK
 import Language.RawTerm.LetKind (LetKind)
@@ -151,7 +150,7 @@ data RawTermF a
   | LetRec LDK.LocalDefKind C DefInfo C Loc C a Loc
   | Pin C (RawBinder RawType) C (SE.Series (Hint, VarKind, RawIdent)) C a C Loc C a Loc
   | Invoke C (SE.Series (Hint, Name)) C a
-  | RuneIntro R.Rune
+  | RuneIntro T.Text
   | Magic C RawMagic -- (magic kind arg-1 ... arg-n)
   | Annotation LogLevel (Annot.Annotation ()) a
   | If (KeywordClause a) [KeywordClause a] (EL a)

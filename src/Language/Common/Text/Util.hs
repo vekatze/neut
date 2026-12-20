@@ -2,6 +2,7 @@ module Language.Common.Text.Util
   ( decodeUtf8Bytes,
     parseBytes,
     parseText,
+    printRune,
     printText,
   )
 where
@@ -227,10 +228,14 @@ parseText t = do
 
 printText :: T.Text -> T.Text
 printText =
-  T.concatMap printChar
+  T.concatMap (printChar '"')
 
-printChar :: Char -> T.Text
-printChar c =
+printRune :: Char -> T.Text
+printRune =
+  printChar '`'
+
+printChar :: Char -> Char -> T.Text
+printChar quote c =
   case c of
     '\0' ->
       "\\0"
@@ -240,11 +245,11 @@ printChar c =
       "\\n"
     '\r' ->
       "\\r"
-    '"' ->
-      "\\\""
     '\\' ->
       "\\\\"
     _
+      | c == quote ->
+          T.pack ['\\', c]
       | isControl c ->
           "\\u{" <> T.pack (map toUpper $ showHex (ord c) "") <> "}"
       | otherwise ->
