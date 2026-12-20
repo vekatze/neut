@@ -69,7 +69,6 @@ import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
 import Language.Common.IsConstLike (IsConstLike)
 import Language.Common.Key
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
@@ -575,7 +574,7 @@ discern h term =
       let hInner = h {H.currentStage = innerStage}
       body' <- discern hInner body
       let code = m :< WT.CodeIntro codeVariant attrs body'
-      ensureLayerClosedness "code" m h code
+      ensureLayerClosedness "code" m h (freeVars code)
       return code
     m :< RT.CodeElim _ _ (body, _) -> do
       let innerStage = H.currentStage h + 1
@@ -951,7 +950,7 @@ discernNoeticVarList h mustInsertTagInfo xsOuter = do
     xInner <- Gensym.newIdentFromIdent (H.gensymHandle h) outerVar
     t <- WT.createTypeHole (H.gensymHandle h) mUse []
     when mustInsertTagInfo $ do
-      Tag.insertLocalVar (H.tagHandle h) mUse (H.getSymbolOwner h outerVar) mDef
+      Tag.insertLocalVar (H.tagHandle h) mUse outerVar mDef
     return ((mUse, k, xInner, t), mDef :< WT.Var outerVar)
 
 withoutCopyMark :: (Hint, (Hint, VK.VarKind, Ident)) -> (Hint, (Hint, VK.VarKind, Ident))
@@ -1242,7 +1241,7 @@ discernVar h m name =
             Just (mDef, name', layer, stage) -> do
               ensureCurrentLayerAndStage m h layer stage
               liftIO $ Unused.deleteVariable (H.unusedHandle h) name'
-              liftIO $ Tag.insertLocalVar (H.tagHandle h) m (H.getSymbolOwner h name') mDef
+              liftIO $ Tag.insertLocalVar (H.tagHandle h) m name' mDef
               return $ m :< WT.Var name'
             Nothing ->
               discernGlobalVar h m name
@@ -1487,7 +1486,7 @@ discernLambda h m name (RT.RawDef {geist, body, endLoc}) = do
   body' <- discern h''' body
   let isDestinationPassing = RT.isDestinationPassing geist
   let lam = m :< WT.PiIntro (AttrL.normal' name isDestinationPassing (RT.typeAttrs geist) lamID codType') impParams' expParams' defaultParams' body'
-  ensureLayerClosedness "function" m h lam
+  ensureLayerClosedness "function" m h (freeVars lam)
   return lam
 
 discernLet ::
@@ -1584,26 +1583,24 @@ discernLetRec h m kind (RT.RawDef {geist, body, endLoc = bodyEndLoc}) startLoc c
   let (x, _) = RT.name geist
   (impParams', h') <- discernParams TypeBinder h impParams (Just bodyEndLoc)
   (expParams', h'') <- discernParams TermBinder h' expParams (Just bodyEndLoc)
-  self <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   name <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) x
   let keys = RT.getGeistKeys geist
-  hSelf <- markHeadOnly kind self <$> extendVarWithKeys h'' mx self keys
-  liftIO $ Unused.deleteVariable (H.unusedHandle h) self
-  liftIO $ SymLoc.insert (H.symLocHandle h) self (hintLocation mx) bodyEndLoc
-  (defaultParams', hBody) <- discernDefaultParams TermBinder (H.withSymbolOwner hSelf self name) defaultParams bodyEndLoc
+  hSelf <- markHeadOnly kind name <$> extendVarWithKeys h'' mx name keys
+  liftIO $ Unused.deleteVariable (H.unusedHandle h) name
+  liftIO $ SymLoc.insert (H.symLocHandle h) name (hintLocation mx) bodyEndLoc
+  (defaultParams', hBody) <- discernDefaultParams TermBinder hSelf defaultParams bodyEndLoc
   codType' <- discernType hBody $ snd $ RT.cod geist
   body' <- discern hBody body
   lamID <- liftIO $ Gensym.newCount (H.gensymHandle h)
-  let attr = AttrL.Attr {lamKind = LK.Fix kind isDestinationPassing (mx, VK.normal, self, codType'), typeAttrs = RT.typeAttrs geist, identity = lamID}
-  let fix = m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
-  ensureLayerClosedness "function" m h fix
+  let attr = AttrL.normal' (Just x) isDestinationPassing (RT.typeAttrs geist) lamID codType'
+  ensureLayerClosedness "function" m h $ S.delete name $ freeVars $ m :< WT.PiIntro attr impParams' expParams' defaultParams' body'
   nameType <- liftIO (RT.createTypeHole (H.gensymHandle h) mx) >>= discernType h
   hCont <- markHeadOnly kind name <$> extendVarWithKeys h mx name keys
   cont' <- discern hCont cont
   liftIO $ SymLoc.insert (H.symLocHandle h) name startLoc endLoc
   let binder = (mx, VK.unmarkedCopy, name, nameType)
   liftIO $ Tag.insertBinder (H.tagHandle h) binder
-  return $ m :< WT.Let binder fix cont'
+  return $ m :< WT.LetRec kind attr binder impParams' expParams' defaultParams' body' cont'
 
 markHeadOnly :: LDK.LocalDefKind -> Ident -> H.Handle -> H.Handle
 markHeadOnly kind x h =
@@ -1976,15 +1973,15 @@ getLayer m h x =
     Just (_, _, l, _) -> do
       return l
 
-findExternalVariable :: Hint -> H.Handle -> WT.WeakTerm -> App (Maybe (Ident, Layer))
-findExternalVariable m h e = do
-  let fvs = S.toList $ freeVars e
-  ls <- mapM (getLayer m h) fvs
-  return $ List.find (\(_, l) -> l > H.currentLayer h) $ zip fvs ls
+findExternalVariable :: Hint -> H.Handle -> S.Set Ident -> App (Maybe (Ident, Layer))
+findExternalVariable m h fvs = do
+  let fvList = S.toList fvs
+  ls <- mapM (getLayer m h) fvList
+  return $ List.find (\(_, l) -> l > H.currentLayer h) $ zip fvList ls
 
-ensureLayerClosedness :: T.Text -> Hint -> H.Handle -> WT.WeakTerm -> App ()
-ensureLayerClosedness subject mClosure h e = do
-  mvar <- findExternalVariable mClosure h e
+ensureLayerClosedness :: T.Text -> Hint -> H.Handle -> S.Set Ident -> App ()
+ensureLayerClosedness subject mClosure h fvs = do
+  mvar <- findExternalVariable mClosure h fvs
   case mvar of
     Nothing ->
       return ()

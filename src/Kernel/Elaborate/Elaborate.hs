@@ -91,6 +91,7 @@ import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.IsConstLike (IsConstLike)
 import Language.Common.IsDestinationPassing (IsDestinationPassing)
+import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as LI
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
@@ -1037,6 +1038,17 @@ elaborate' h term = do
       t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
       e2' <- elaborate' h e2
       return $ m :< TM.Let (mx, k, x, t') e1' e2'
+    m :< WT.LetRec kind attr (mx, k, x, t) impParams expParams defaultParams e cont -> do
+      attr' <- elaborateLamAttr h m attr
+      t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
+      impParams' <- mapM (elaborateWeakBinder h) impParams
+      expParams' <- mapM (elaborateWeakBinder h) expParams
+      defaultParams' <- mapM (elaborateLet h) defaultParams
+      e' <- elaborate' h e
+      cont' <- elaborate' h cont
+      let lamKind = LK.Fix kind (LK.getIsDestinationPassing (AttrL.lamKind attr')) (mx, VK.normal, x, LK.getCodType (AttrL.lamKind attr'))
+      let fix = m :< TM.PiIntro (attr' {AttrL.lamKind = lamKind}) impParams' expParams' defaultParams' e'
+      return $ m :< TM.Let (mx, k, x, t') fix cont'
     m :< WT.LetType {} ->
       raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found a type binding that inference should have removed"
     m :< WT.Invoke tropeNames body -> do

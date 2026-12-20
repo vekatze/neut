@@ -51,6 +51,8 @@ freeVars term =
       S.empty
     _ :< WT.Let mxt e1 e2 ->
       S.union (freeVars e1) (removeBinders [mxt] (freeVars e2))
+    _ :< WT.LetRec _ _ mxt _ expParams defaultParams e cont ->
+      removeBinders [mxt] $ S.union (removeBinders expParams (freeVarsDefaultParams defaultParams (freeVars e))) (freeVars cont)
     _ :< WT.TauElim _ e1 e2 ->
       S.union (freeVars e1) (freeVars e2)
     _ :< WT.LetType _ _ e ->

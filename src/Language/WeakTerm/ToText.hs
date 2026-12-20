@@ -128,6 +128,13 @@ toTextIndented kit term =
           <> toTextIndented (atLevel kit 0) e2
     _ :< WT.Let (_, k, x, t) e1 e2 ->
       renderTermLet kit k x t e1 e2
+    _ :< WT.LetRec kind attr mxt impParams expParams defaultParams e cont ->
+      indentText (level kit) (renderLetRecHeader (distinctVars kit) kind attr mxt impParams expParams defaultParams)
+        <> " {\n"
+        <> toTextIndented (atLevel kit (level kit + 1)) e
+        <> "\n"
+        <> indentText (level kit) "};\n"
+        <> toTextIndented kit cont
     _ :< WT.LetType (_, x) t e ->
       indentText (level kit) $
         "let-type "
@@ -171,6 +178,8 @@ isIndentedApplication term =
     _ :< WT.PiIntro {} ->
       True
     _ :< WT.Let {} ->
+      True
+    _ :< WT.LetRec {} ->
       True
     _ :< WT.DataElim {} ->
       True
@@ -250,6 +259,26 @@ renderPiIntroHeader distinct attr impParams expParams defaultParams =
         <> inParen (showFnDomParamList distinct expParams)
         <> showDefaultParams defaultParams
         <> (if isDestinationPassing then " =>>" else " =>")
+
+renderLetRecHeader ::
+  Bool ->
+  LDK.LocalDefKind ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
+  BinderF WT.WeakType ->
+  [BinderF WT.WeakType] ->
+  [BinderF WT.WeakType] ->
+  [(BinderF WT.WeakType, WT.WeakTerm)] ->
+  T.Text
+renderLetRecHeader distinct kind attr (_, k, x, _) impParams expParams defaultParams =
+  LDK.toText kind
+    <> " "
+    <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+    <> showVarWithKind distinct k x
+    <> showSourceImpParams distinct impParams
+    <> inParen (showFnDomParamList distinct expParams)
+    <> showDefaultParams defaultParams
+    <> (if LK.getIsDestinationPassing (AttrL.lamKind attr) then " ->> " else " -> ")
+    <> toTextType (LK.getCodType (AttrL.lamKind attr))
 
 showAttrs :: [T.Text] -> T.Text
 showAttrs attrs =
@@ -374,6 +403,8 @@ renderTermBinding kit header value cont =
     _ :< WT.DataElim {} ->
       renderMultilineTermBinding kit header value cont
     _ :< WT.Let {} ->
+      renderBlockTermBinding kit header value cont
+    _ :< WT.LetRec {} ->
       renderBlockTermBinding kit header value cont
     _ ->
       indentText (level kit) (header <> " " <> toTextIndented (atLevel kit 0) value)
