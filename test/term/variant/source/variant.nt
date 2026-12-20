@@ -500,10 +500,38 @@ constant literal-matched-by-fallback: int {
   }
 }
 
+data inner {
+| Inner(int)
+}
+
+data wrapper {
+| Wrapper(inner)
+}
+
+constant comparison-matched-by-fallback: int {
+  let b: bool = ult-int(1, 2);
+  match b {
+  | False =>
+    1
+  | _ =>
+    2
+  }
+}
+
+constant literal-matched-by-nested-constructors: int {
+  let w: wrapper = 42;
+  match w {
+  | Wrapper(Inner(x)) =>
+    x
+  }
+}
+
 define test-literal-match-at-compile-time() -> unit {
   assert("different spellings of the same rune match at compile time", eq-int(rune-matched-by-another-spelling, 1));
   assert("an integer cast to a rune matches the rune at compile time", eq-int(rune-matched-by-cast-integer, 1));
   assert("a compile-time `match` uses the fallback when no literal matches", eq-int(literal-matched-by-fallback, 20));
+  assert("a comparison result matches the wildcard pattern at compile time", eq-int(comparison-matched-by-fallback, 2));
+  assert("a literal matches a nested constructor pattern at compile time", eq-int(literal-matched-by-nested-constructors, 42));
 }
 
 define rune-matched-in-two-spellings(r: rune, k: int) -> int {
