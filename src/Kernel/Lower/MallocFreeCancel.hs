@@ -2,7 +2,7 @@ module Kernel.Lower.MallocFreeCancel (mallocFreeCancel) where
 
 import Data.IntMap.Strict qualified as IntMap
 import Data.IntSet qualified as IntSet
-import Data.Maybe (catMaybes)
+import Data.Maybe (mapMaybe)
 import Language.Common.Ident
 import Language.Common.Ident.Reify
 import Language.Common.LowType qualified as LT
@@ -41,20 +41,25 @@ instance Monoid Report where
   mempty =
     Report {heapAllocIDSet = IntSet.empty, freeToAllocIDSet = IntMap.empty}
 
+data Analysis = Analysis
+  { analysisReport :: Report,
+    analysisJoin :: Maybe RootToOrigin
+  }
+
 mallocFreeCancel :: LC.Comp -> LC.Comp
 mallocFreeCancel lowComp = do
   let env = Env {varToRoot = IntMap.empty, rootToOrigin = IntMap.empty, phiTargetList = []}
-  let report = fst $ analyze env lowComp
+  let report = analysisReport $ analyze env lowComp
   let saturated = saturateHeapAllocIDSet (IntMap.elems (freeToAllocIDSet report)) (heapAllocIDSet report)
   cancelMallocFree report {heapAllocIDSet = saturated} lowComp
 
-analyze :: Env -> LC.Comp -> (Report, Maybe RootToOrigin)
+analyze :: Env -> LC.Comp -> Analysis
 analyze env lowComp =
   case lowComp of
     LC.Return {} ->
-      (escape env, Nothing)
+      Analysis (escape env) Nothing
     LC.ReturnVoid ->
-      (escape env, Nothing)
+      Analysis (escape env) Nothing
     LC.Let x op cont ->
       case op of
         LC.Alloc _ allocID -> do
@@ -69,30 +74,30 @@ analyze env lowComp =
       case op of
         LC.Free (LC.VarLocal ptr) _ freeID
           | Just origin <- IntMap.lookup (getRoot env ptr) (rootToOrigin env) -> do
-              let (report, join) = analyze env {rootToOrigin = IntMap.delete (getRoot env ptr) (rootToOrigin env)} cont
-              (release freeID origin <> report, join)
+              let Analysis report join = analyze env {rootToOrigin = IntMap.delete (getRoot env ptr) (rootToOrigin env)} cont
+              Analysis (release freeID origin <> report) join
         _ ->
           analyze env cont
     LC.Switch _ defaultBranch ces phiTargets cont -> do
       let branchEnv = env {phiTargetList = map fst phiTargets}
-      let (branchReports, branchJoinList) = unzip $ map (analyze branchEnv) (defaultBranch : map snd ces)
-      let reachedJoinList = catMaybes branchJoinList
+      let branchAnalyses = map (analyze branchEnv) (defaultBranch : map snd ces)
+      let reachedJoinList = mapMaybe analysisJoin branchAnalyses
       let contEnv = env {rootToOrigin = mergeJoinList reachedJoinList}
-      let (contReport, contJoin) = analyze contEnv cont
-      (mconcat (contReport : branchReports), if null reachedJoinList then Nothing else contJoin)
+      let Analysis contReport contJoin = analyze contEnv cont
+      Analysis (mconcat (contReport : map analysisReport branchAnalyses)) (if null reachedJoinList then Nothing else contJoin)
     LC.TailCall {} ->
-      (escape env, Nothing)
+      Analysis (escape env) Nothing
     LC.Unreachable ->
-      (mempty, Nothing)
+      Analysis mempty Nothing
     LC.Phi values ->
       case (phiTargetList env, values) of
         ([target], [value]) ->
-          (mempty, Just $ moveToTarget env target value)
+          Analysis mempty (Just $! moveToTarget env target value)
         (targets, _) -> do
           let passedRootSet = IntSet.fromList [getRoot env x | (_, LC.VarLocal x) <- zip targets values]
           let isPassed root _ = IntSet.member root passedRootSet
           let (passed, rest) = IntMap.partitionWithKey isPassed (rootToOrigin env)
-          (escape env {rootToOrigin = passed}, Just rest)
+          Analysis (escape env {rootToOrigin = passed}) (Just $! rest)
 
 getRoot :: Env -> Ident -> Int
 getRoot env x =
