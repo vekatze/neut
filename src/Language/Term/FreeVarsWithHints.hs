@@ -96,6 +96,8 @@ collectDecisionTree tree =
       []
     DT.Switch _ caseList ->
       collectCaseList caseList
+    DT.Select tag selector cont ->
+      collectDecisionTree selector ++ removeBinders [tag] (collectDecisionTree cont)
 
 collectCaseList :: DT.CaseList TM.Type TM.Term -> [(Hint, Ident)]
 collectCaseList (fallbackClause, clauseList) = do

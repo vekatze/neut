@@ -28,6 +28,7 @@ data DecisionTree t a
   = Leaf [Ident] a
   | Unreachable
   | Switch (Ident, t) (CaseList t a)
+  | Select (BinderF t) (DecisionTree t a) (DecisionTree t a)
   deriving (Functor, Foldable, Traversable)
 
 type CaseList t a = (DecisionTree t a, [Case t a])
@@ -91,6 +92,8 @@ getSwitchedCursors tree =
       S.empty
     Switch (cursor, _) (fallbackTree, caseList) ->
       S.insert cursor $ foldMap getSwitchedCursors $ fallbackTree : map getCaseBody caseList
+    Select _ selector cont ->
+      S.union (getSwitchedCursors selector) (getSwitchedCursors cont)
 
 findCase :: D.Discriminant -> Case t a -> Maybe ([Ident], [(Ident, t)], DecisionTree t a)
 findCase consDisc decisionCase =

@@ -155,6 +155,8 @@ chainOfDecisionTree tenv m tree =
     DT.Switch (cursor, _) caseList ->
       -- the cursor must be treated as an immediate
       (m, VK.normal, cursor, m :< TM.Tau) : chainOfCaseList tenv m caseList
+    DT.Select tag selector cont ->
+      chainOfDecisionTree tenv m selector ++ chainOfDecisionTree' tenv m [tag] cont
 
 chainOfDecisionTree' :: ChainEnv -> Hint -> [BinderF TM.Type] -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree' tenv m xts tree =

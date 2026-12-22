@@ -1176,6 +1176,11 @@ checkDecisionTree m h answerType tree =
       clauseList' <- mapM (checkClause h cursorType answerType) clauseList
       fallbackClause' <- checkDecisionTree m h answerType fallbackClause
       return $ DT.Switch (cursor, cursorType) (fallbackClause', clauseList')
+    DT.Select tag@(mTag, _, x, tagType) selector cont -> do
+      selector' <- checkDecisionTree m h tagType selector
+      liftIO $ WeakType.insert (weakTypeHandle h) mTag x tagType
+      cont' <- checkDecisionTree m (extendHandle tag h) answerType cont
+      return $ DT.Select tag selector' cont'
 
 checkClause ::
   Handle ->

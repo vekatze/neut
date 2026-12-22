@@ -1615,6 +1615,11 @@ elaborateDecisionTree h ctx mOrig m tree =
                   fallbackClause' <- elaborateDecisionTree h ctx mOrig m fallbackClause
                   clauseList' <- mapM (elaborateClause h mOrig cursor cursorType' ctx) clauseList
                   return $ DT.Switch (cursor, cursorType') (fallbackClause', clauseList')
+    DT.Select tag selector cont -> do
+      tag' <- elaborateWeakBinder h tag
+      selector' <- elaborateDecisionTree h ctx mOrig m selector
+      cont' <- elaborateDecisionTree h Nothing mOrig m cont
+      return $ DT.Select tag' selector' cont'
 
 elaborateClause ::
   Handle ->

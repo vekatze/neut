@@ -69,6 +69,8 @@ decisionTreeTerms tree = do
       []
     DT.Switch _ (fallback, cases) ->
       decisionTreeTerms fallback ++ foldMap caseTerms cases
+    DT.Select _ selector cont ->
+      decisionTreeTerms selector ++ decisionTreeTerms cont
 
 caseTerms :: DT.Case t TM.Term -> [TM.Term]
 caseTerms decisionCase = do

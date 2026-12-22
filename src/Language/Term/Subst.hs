@@ -561,6 +561,12 @@ substTree h env tree =
       caseList' <- substCaseList h env caseList
       let change = changeOf cursorVar' <> changeOf cursor' <> changeOf caseList'
       return $ build change $ DT.Switch (valueOr cursorVar cursorVar', valueOr cursor cursor') (valueOr caseList caseList')
+    DT.Select tag selector cont -> do
+      selector' <- substTree h env selector
+      (tag', env') <- substTermBinder h env tag
+      cont' <- substTree h env' cont
+      let change = release env $ changeOf selector' <> changeOf tag' <> changeOf cont'
+      return $ build change $ DT.Select (valueOr tag tag') (valueOr selector selector') (valueOr cont cont')
 
 substCaseList ::
   Handle ->

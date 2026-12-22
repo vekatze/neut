@@ -1002,6 +1002,10 @@ resolveKnownSwitches h scrutinees tree =
           (scrutinees', fallbackTree') <- resolveKnownSwitches h scrutinees fallbackTree
           (scrutinees'', caseList') <- mapAccumM (resolveKnownSwitchesInCase h) scrutinees' caseList
           return (scrutinees'', DT.Switch (cursor', cursorType) (fallbackTree', caseList'))
+    DT.Select tag selector cont -> do
+      (scrutinees', selector') <- resolveKnownSwitches h scrutinees selector
+      (scrutinees'', cont') <- resolveKnownSwitches h scrutinees' cont
+      return (scrutinees'', DT.Select tag selector' cont')
 
 resolveKnownSwitchesInCase ::
   Handle ->
@@ -1287,6 +1291,11 @@ inlineDecisionTree h tree =
       cursor' <- inlineType' h cursor
       clauseList' <- inlineCaseList (withCursorType cursorVar' cursor' h) clauseList
       return $ DT.Switch (cursorVar', cursor') clauseList'
+    DT.Select tag selector cont -> do
+      selector' <- inlineDecisionTree h selector
+      (tag', hCont) <- enterBinder h tag
+      cont' <- inlineDecisionTree hCont cont
+      return $ DT.Select tag' selector' cont'
 
 inlineCaseList ::
   Handle ->

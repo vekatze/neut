@@ -321,6 +321,14 @@ renderDecisionTree kit tree =
         <> renderDecisionTree (atLevel kit (level kit + 1)) fallbackClause
         <> "\n"
         <> indentText (level kit) "}"
+    DT.Select (_, _, tag, _) selector cont ->
+      indentText (level kit) ("select " <> showVariable (distinctVars kit) tag <> " {")
+        <> "\n"
+        <> renderDecisionTree (atLevel kit (level kit + 1)) selector
+        <> "\n"
+        <> indentText (level kit) "}"
+        <> "\n"
+        <> renderDecisionTree kit cont
 
 renderDecisionCase :: Kit -> DT.Case WT.WeakType WT.WeakTerm -> T.Text
 renderDecisionCase kit decisionCase =

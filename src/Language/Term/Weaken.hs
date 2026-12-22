@@ -276,6 +276,8 @@ weakenDecisionTree tree =
       let cursor' = weakenType cursor
       let caseList' = weakenCaseList caseList
       DT.Switch (cursorVar, cursor') caseList'
+    DT.Select tag selector cont ->
+      DT.Select (weakenTypeBinder tag) (weakenDecisionTree selector) (weakenDecisionTree cont)
 
 weakenCaseList :: DT.CaseList TM.Type TM.Term -> DT.CaseList WT.WeakType WT.WeakTerm
 weakenCaseList (fallbackClause, clauseList) = do

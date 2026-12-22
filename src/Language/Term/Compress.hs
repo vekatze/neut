@@ -154,6 +154,10 @@ compressDecisionTree traceMode tree = do
     DT.Switch cursor caseList -> do
       caseList' <- compressCaseList traceMode caseList
       return $ DT.Switch cursor caseList'
+    DT.Select tag selector cont -> do
+      selector' <- compressDecisionTree traceMode selector
+      cont' <- compressDecisionTree traceMode cont
+      return $ DT.Select tag selector' cont'
 
 compressCaseList :: TraceMode -> DT.CaseList TM.Type TM.Term -> State IntSet.IntSet (DT.CaseList TM.Type (Cofree TM.TermF ()))
 compressCaseList traceMode (fallbackClause, clauseList) = do

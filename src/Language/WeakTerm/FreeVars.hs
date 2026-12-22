@@ -87,6 +87,8 @@ freeVarsDecisionTree tree =
       S.empty
     DT.Switch _ (fallbackClause, clauseList) ->
       S.unions $ freeVarsDecisionTree fallbackClause : map freeVarsCase clauseList
+    DT.Select tag selector cont ->
+      S.union (freeVarsDecisionTree selector) (removeBinders [tag] (freeVarsDecisionTree cont))
 
 freeVarsCase :: DT.Case WT.WeakType WT.WeakTerm -> S.Set Ident
 freeVarsCase decisionCase = do

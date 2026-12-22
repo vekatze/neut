@@ -1239,6 +1239,11 @@ clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
               let loadDiscriminant =
                     C.Primitive (C.Magic (LM.Load (DI.discriminantLoadType shape) (C.VarLocal cursor)))
               return (C.UpElim disc loadDiscriminant enumElim, newChain)
+    DT.Select tag@(_, _, tagVar, _) selector cont -> do
+      (selector', selectorChain) <- clarifyDecisionTree h context True typeArgsMap inlineFieldMap selector
+      (cont', contChain) <- clarifyDecisionTree h (extendContext [tag] context) isNoetic typeArgsMap inlineFieldMap cont
+      let contChain' = filter (\(_, _, x, _) -> x /= tagVar) contChain
+      return (C.UpElim tagVar selector' cont', selectorChain ++ contChain')
 
 getFirstClause :: C.Comp -> [C.Comp] -> C.Comp
 getFirstClause fallbackClause clauseList =

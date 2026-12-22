@@ -441,6 +441,11 @@ analyzeDecisionTree h tree =
       cs1 <- analyzeType h cursorType
       cs2 <- analyzeClauseList h caseList
       return $ cs1 ++ cs2
+    DT.Select tag selector cont -> do
+      cs1 <- analyzeDecisionTree h selector
+      (cs2, h') <- analyzeBinder h [tag]
+      cs3 <- analyzeDecisionTree h' cont
+      return $ cs1 ++ cs2 ++ cs3
 
 analyzeClauseList ::
   Handle ->
