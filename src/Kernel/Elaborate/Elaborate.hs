@@ -20,7 +20,7 @@ import Data.Foldable (toList)
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as S
 import Data.Text qualified as T
 import Gensym.Trick qualified as Gensym
@@ -984,7 +984,7 @@ elaborate' h term = do
       ts' <- mapM (elaborateType h) ts
       rootCursor <- liftIO $ Gensym.newAnonymousIdent (gensymHandle h)
       let rootElem = (rootCursor, (Nothing, True, os))
-      tree' <- elaborateDecisionTree h [rootElem] m m tree
+      tree' <- elaborateDecisionTree h (Just [rootElem]) m m tree
       when (DT.isUnreachable tree') $ do
         forM_ ts' $ \t -> do
           t' <- TypeUtil.reduceWeakType h (weakenType t) >>= elaborateType h
@@ -1567,7 +1567,7 @@ holeIdent =
 
 elaborateDecisionTree ::
   Handle ->
-  ClauseContext ->
+  Maybe ClauseContext ->
   Hint ->
   Hint ->
   DT.DecisionTree WT.WeakType WT.WeakTerm ->
@@ -1584,7 +1584,7 @@ elaborateDecisionTree h ctx mOrig m tree =
       switchSpec <- getSwitchSpecForCaseList h m cursorType' clauseList
       case switchSpec of
         LiteralSwitch -> do
-          when (DT.isUnreachable fallbackClause) $ do
+          when (DT.isUnreachable fallbackClause && isJust ctx) $ do
             raiseLiteralNonExhaustivePatternMatching m
           fallbackClause' <- elaborateDecisionTree h ctx mOrig m fallbackClause
           clauseList' <- mapM (elaborateClause h mOrig cursor cursorType' ctx) clauseList
@@ -1598,9 +1598,9 @@ elaborateDecisionTree h ctx mOrig m tree =
               clauseList' <- mapM (elaborateClause h mOrig cursor cursorType' ctx) clauseList
               return $ DT.Switch (cursor, cursorType') (DT.Unreachable, clauseList')
             else do
-              case fallbackClause of
-                DT.Unreachable -> do
-                  (rootIdent, tBase) <- makeTree mOrig ctx
+              case (fallbackClause, ctx) of
+                (DT.Unreachable, Just ctx') -> do
+                  (rootIdent, tBase) <- makeTree mOrig ctx'
                   uncoveredPatterns <- forM (S.toList diff) $ \(consDD, isConstLike) -> do
                     (_, keys, _) <- ParamKey.lookupOrError (paramKeyHandle h) m consDD
                     let expArity = length keys
@@ -1621,7 +1621,7 @@ elaborateClause ::
   Hint ->
   Ident ->
   TM.Type ->
-  ClauseContext ->
+  Maybe ClauseContext ->
   DT.Case WT.WeakType WT.WeakTerm ->
   App (DT.Case TM.Type TM.Term)
 elaborateClause h mOrig cursor cursorType ctx decisionCase = do
@@ -1638,7 +1638,7 @@ elaborateClause h mOrig cursor cursorType ctx decisionCase = do
       consBinders' <- mapM (elaborateWeakBinder h) consBinders
       let consBinderIdents = map getBinderIdent consBinders
       let consContext = (cursor, (Just consDD, isConstLike, consBinderIdents))
-      cont' <- elaborateDecisionTree h (consContext : ctx) mOrig mCons cont
+      cont' <- elaborateDecisionTree h ((consContext :) <$> ctx) mOrig mCons cont
       return $
         DT.ConsCase
           record
