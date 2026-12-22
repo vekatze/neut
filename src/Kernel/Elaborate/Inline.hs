@@ -12,7 +12,7 @@ import Control.Comonad.Cofree
 import Control.Monad
 import Control.Monad.IO.Class
 import Data.Bitraversable (bimapM)
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.HashMap.Strict qualified as Map
 import Data.HashSet qualified as HS
 import Data.IORef
@@ -1002,10 +1002,18 @@ resolveKnownSwitches h scrutinees tree =
           (scrutinees', fallbackTree') <- resolveKnownSwitches h scrutinees fallbackTree
           (scrutinees'', caseList') <- mapAccumM (resolveKnownSwitchesInCase h) scrutinees' caseList
           return (scrutinees'', DT.Switch (cursor', cursorType) (fallbackTree', caseList'))
-    DT.Select tag selector cont -> do
+    DT.Select tag@(_, _, tagVar, tagType) selector cont -> do
       (scrutinees', selector') <- resolveKnownSwitches h scrutinees selector
-      (scrutinees'', cont') <- resolveKnownSwitches h scrutinees' cont
-      return (scrutinees'', DT.Select tag selector' cont')
+      selectedLiterals <- nubOrdOn snd <$> getSelectedLiterals selector'
+      case selectedLiterals of
+        [(selected, _)] -> do
+          stepDataElim h
+          let tagScrutinee = (tagVar, asValue selected, tagType)
+          resolveKnownSwitches h (scrutinees' {closedScrutinees = closedScrutinees scrutinees' ++ [tagScrutinee]}) cont
+        _ -> do
+          let selectedValues = S.fromList $ map snd selectedLiterals
+          (scrutinees'', cont') <- resolveKnownSwitches h scrutinees' $ restrictLiteralCases tagVar selectedValues cont
+          return (scrutinees'', DT.Select tag selector' cont')
 
 resolveKnownSwitchesInCase ::
   Handle ->
@@ -1078,6 +1086,43 @@ openScrutinee h scrutinees cursor e constructor consArgs fields = do
 resolveCursorAlias :: Scrutinees -> Ident -> Ident
 resolveCursorAlias scrutinees cursor =
   maybe cursor snd $ IntMap.lookup (Ident.toInt cursor) (cursorAliases scrutinees)
+
+getSelectedLiterals :: DT.DecisionTree TM.Type TM.Term -> App [(TM.Term, Integer)]
+getSelectedLiterals tree =
+  case tree of
+    DT.Leaf _ e@(m :< _) ->
+      case asLiteralTerm e of
+        Just (size, literal) ->
+          return [(e, Wrap.unsignedOf size (L.asInt literal))]
+        Nothing ->
+          raiseCritical m "Expected a literal in a selector leaf"
+    DT.Unreachable ->
+      return []
+    DT.Switch _ (fallbackTree, caseList) ->
+      concat <$> mapM getSelectedLiterals (fallbackTree : map DT.getCaseBody caseList)
+    DT.Select _ _ cont ->
+      getSelectedLiterals cont
+
+restrictLiteralCases ::
+  Ident ->
+  S.Set Integer ->
+  DT.DecisionTree TM.Type TM.Term ->
+  DT.DecisionTree TM.Type TM.Term
+restrictLiteralCases cursor values tree =
+  case tree of
+    DT.Switch (cursor', cursorType) (fallbackTree, caseList)
+      | cursor == cursor' ->
+          DT.Switch (cursor', cursorType) (fallbackTree, filter (isSelectable values) caseList)
+    _ ->
+      tree
+
+isSelectable :: S.Set Integer -> DT.Case TM.Type TM.Term -> Bool
+isSelectable values decisionCase =
+  case decisionCase of
+    DT.LiteralCase _ literal _ ->
+      S.member (L.asInt literal) values
+    DT.ConsCase {} ->
+      True
 
 --  handle: {x := e1, y := e2}
 --  opened: [ (z, (\a   -> Bar(a),    [y]))
