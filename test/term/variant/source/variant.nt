@@ -354,8 +354,6 @@ define literal-match-in-cons(xs: list(int)) -> int {
     20
   | Cons(_, _) =>
     333
-  | Cons(4, _) =>
-    40
   }
 }
 
@@ -413,12 +411,10 @@ define literal-match-narrow-N(x: &int8) -> int {
   }
 }
 
-define literal-match-first-wins(x: int) -> int {
+define literal-match-with-negative(x: int) -> int {
   match x {
   | 1 =>
     10
-  | 1 =>
-    20
   | -1 =>
     30
   | _ =>
@@ -564,9 +560,9 @@ define test-literal-match-width() -> unit {
   let r on min8 = literal-match-narrow-N(min8);
   let _ = min8;
   assert("&int8: -128", eq-int(r, 1));
-  assert("first clause wins", eq-int(literal-match-first-wins(1), 10));
-  assert("negative label", eq-int(literal-match-first-wins(-1), 30));
-  assert("fallback", eq-int(literal-match-first-wins(2), 50));
+  assert("positive label", eq-int(literal-match-with-negative(1), 10));
+  assert("negative label", eq-int(literal-match-with-negative(-1), 30));
+  assert("fallback", eq-int(literal-match-with-negative(2), 50));
 }
 
 define literal-match-in-cons-N(xs: &list(int)) -> int {
@@ -579,8 +575,6 @@ define literal-match-in-cons-N(xs: &list(int)) -> int {
     20
   | Cons(k, _) =>
     *k
-  | Cons(4, _) =>
-    40
   }
 }
 
