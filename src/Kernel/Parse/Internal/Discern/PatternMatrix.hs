@@ -32,6 +32,7 @@ import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
+import Language.Common.Literal qualified as L
 import Language.Common.Noema qualified as N
 import Language.Common.VarKind qualified as VK
 import Language.WeakTerm.CreateHole qualified as WT
@@ -52,8 +53,19 @@ compilePatternMatrix h m isNoetic occurrences mat = do
   let rows = PAT.getRows mat
   let indexedRows = zip [0 ..] rows
   selector <- compileRows h True occurrences $ map (toSelectorRow m) indexedRows
-  ensureClauseReachability indexedRows $ S.fromList $ getLeafIndices selector
-  compileRows h isNoetic occurrences rows
+  let leafIndices = getLeafIndices selector
+  let reachableIndices = S.fromList leafIndices
+  ensureClauseReachability indexedRows reachableIndices
+  let hasDuplicateIndices = length leafIndices > S.size reachableIndices
+  if hasDuplicateIndices
+    then do
+      tag <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) "tag"
+      let tagType = WT.intType m
+      clauseList <- mapM (compileSelectedRow h isNoetic occurrences) indexedRows
+      return $
+        DT.Select (m, VK.normal, tag, tagType) selector $
+          DT.Switch (tag, tagType) (DT.Unreachable, clauseList)
+    else compileRows h isNoetic occurrences rows
 
 type Clause =
   ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm)
@@ -73,10 +85,19 @@ getLeafIndices selector =
   [i | _ :< WT.Prim (WPV.Int _ i) <- toList selector]
 
 ensureClauseReachability :: [(ClauseIndex, ClauseRow)] -> S.Set ClauseIndex -> App ()
-ensureClauseReachability indexedRows leafIndices =
+ensureClauseReachability indexedRows reachableIndices =
   forM_ indexedRows $ \(i, (patterns, (_, _, mBody :< _))) ->
-    when (S.notMember i leafIndices) $
+    when (S.notMember i reachableIndices) $
       raiseError (maybe mBody (fst . fst) (V.uncons patterns)) "This clause is unreachable"
+
+compileSelectedRow ::
+  H.Handle ->
+  N.IsNoetic ->
+  V.Vector (Hint, Ident) ->
+  (ClauseIndex, ClauseRow) ->
+  App (DT.Case WT.WeakType WT.WeakTerm)
+compileSelectedRow h isNoetic occurrences (i, row@(_, (_, _, mBody :< _))) =
+  DT.LiteralCase mBody (L.Int i) <$> compileRows h isNoetic occurrences [row]
 
 compileRows ::
   H.Handle ->

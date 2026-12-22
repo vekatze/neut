@@ -910,7 +910,97 @@ define test-scrutinee-order() -> unit {
   assert("scrutinees are evaluated in order", eq-int(match-effectful-scrutinees(), 5));
 }
 
+data shape {
+| Grow(shape, int, shape)
+| Single(int)
+| Double(int, int)
+}
+
+define match-shapes-repeatedly(x: &shape, y: &shape) -> int {
+  case x, y {
+  | _, Grow(Grow(_, _, _), _, _) =>
+    101
+  | Grow(_, _, Double(_, _)), _ =>
+    102
+  | _, _ =>
+    case x, y {
+    | _, Grow(Grow(_, _, _), _, _) =>
+      91
+    | Grow(_, _, Double(_, _)), _ =>
+      92
+    | _, _ =>
+      case x, y {
+      | _, Grow(Grow(_, _, _), _, _) =>
+        81
+      | Grow(_, _, Double(_, _)), _ =>
+        82
+      | _, _ =>
+        case x, y {
+        | _, Grow(Grow(_, _, _), _, _) =>
+          71
+        | Grow(_, _, Double(_, _)), _ =>
+          72
+        | _, _ =>
+          case x, y {
+          | _, Grow(Grow(_, _, _), _, _) =>
+            61
+          | Grow(_, _, Double(_, _)), _ =>
+            62
+          | _, _ =>
+            case x, y {
+            | _, Grow(Grow(_, _, _), _, _) =>
+              51
+            | Grow(_, _, Double(_, _)), _ =>
+              52
+            | _, _ =>
+              case x, y {
+              | _, Grow(Grow(_, _, _), _, _) =>
+                41
+              | Grow(_, _, Double(_, _)), _ =>
+                42
+              | _, _ =>
+                case x, y {
+                | _, Grow(Grow(_, _, _), _, _) =>
+                  31
+                | Grow(_, _, Double(_, _)), _ =>
+                  32
+                | _, _ =>
+                  case x, y {
+                  | _, Grow(Grow(_, _, _), _, _) =>
+                    21
+                  | Grow(_, _, Double(_, _)), _ =>
+                    22
+                  | _, _ =>
+                    case x, y {
+                    | _, Grow(Grow(_, _, _), _, _) =>
+                      11
+                    | Grow(_, _, Double(_, _)), _ =>
+                      12
+                    | _, _ =>
+                      0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+define test-shared-clause() -> unit {
+  pin x = Single(1);
+  pin y = Grow(Single(2), 3, Double(4, 5));
+  let v1 = match-shapes-repeatedly(x, y);
+  let v2 = match-shapes-repeatedly(y, x);
+  assert("the fallback clause is selected at every level", eq-int(v1, 0));
+  assert("the second clause is selected at the outermost level", eq-int(v2, 102));
+}
+
 define main() -> unit {
+  test-shared-clause();
   test-scrutinee-order();
   test-empty-type();
   test-syntax();
