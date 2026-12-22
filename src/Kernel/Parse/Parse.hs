@@ -327,7 +327,7 @@ optimizableDataEntries (dd, (_, _, gn)) =
 isUnary :: [(DD.DefiniteDescription, GN.GlobalName)] -> Bool
 isUnary consInfoList =
   case consInfoList of
-    [(_, GN.DataIntro _ consImpParamNames consSourceFlags _ _)] ->
+    [(_, GN.DataIntro _ _ consImpParamNames consSourceFlags _ _ _)] ->
       null consImpParamNames && length consSourceFlags == 1
     _ ->
       False

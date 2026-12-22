@@ -23,6 +23,7 @@ import Kernel.Parse.Vector qualified as Vector
 import Language.Common.Arity qualified as Arity
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
+import Language.Common.GlobalName (ConsCount)
 import Language.Common.Ident
 import Language.Common.IsConstLike
 import Language.Common.Literal qualified as L
@@ -39,7 +40,9 @@ data Pattern
 data ConsInfo = ConsInfo
   { consDD :: DD.DefiniteDescription,
     isConstLike :: IsConstLike,
+    consCount :: ConsCount,
     disc :: D.Discriminant,
+    dataDD :: DD.DefiniteDescription,
     dataArity :: Arity.Arity,
     consImpParamNames :: [T.Text],
     consArity :: Arity.Arity,

@@ -292,7 +292,7 @@ getGlobalNamesFromDefType stmtKind geist = do
       [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
     SK.Data dataName dataParams consInfoList -> do
       let dataArity = Arity.fromInt $ length dataParams
-      let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataArity) consInfoList
+      let consNameArrowList = map (toConsNameArrow getRawBinderName getRawBinderKind dataName dataArity (length consInfoList)) consInfoList
       (dataName, (m, mTag, GN.Data dataArity (map stripTag consNameArrowList) isConstLike)) : consNameArrowList
 
 getGlobalNames' :: [Stmt] -> [NameEntry]
@@ -320,7 +320,7 @@ _getGlobalNames' stmt = do
           [(name, (m, mTag, GN.TopLevelFuncType arity isConstLike))]
         SK.Data dataName dataParams consInfoList -> do
           let dataArity = Arity.fromInt $ length dataParams
-          let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataArity) consInfoList
+          let consNameArrowList = map (toConsNameArrow (Ident.toText . getBinderIdent) getBinderKind dataName dataArity (length consInfoList)) consInfoList
           let dataGlobalName = GN.Data dataArity (map stripTag consNameArrowList) isConstLike
           (dataName, (m, mTag, dataGlobalName)) : consNameArrowList
     StmtDefineResource (SavedHint m) attrs name _ _ _ _ _ -> do
@@ -339,16 +339,18 @@ _getGlobalNames' stmt = do
 toConsNameArrow ::
   (a -> T.Text) ->
   (a -> VK.VarKind) ->
+  DD.DefiniteDescription ->
   Arity.Arity ->
+  GN.ConsCount ->
   DI.StmtConsInfo a ->
   NameEntry
-toConsNameArrow getName getKind dataArity (SavedHint m, consInfo) = do
+toConsNameArrow getName getKind dataDD dataArity consCount (SavedHint m, consInfo) = do
   let consImpParamNames = map getName $ DI.consImpParams consInfo
   let consSourceFlags = map (VK.isSource . getKind) $ DI.consParams consInfo
   let consDD = DI.consName consInfo
   let discriminant = DI.discriminant consInfo
   let isConstLikeCons = DI.isConstLike consInfo
-  let consGlobalName = GN.DataIntro dataArity consImpParamNames consSourceFlags discriminant isConstLikeCons
+  let consGlobalName = GN.DataIntro dataDD dataArity consImpParamNames consSourceFlags consCount discriminant isConstLikeCons
   (consDD, (m, Nothing, consGlobalName))
 
 geistToRemark :: DD.DefiniteDescription -> (Hint, a) -> Log

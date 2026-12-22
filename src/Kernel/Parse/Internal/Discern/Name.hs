@@ -401,9 +401,11 @@ resolveDefiniteDescription h m dd = do
 
 data ResolvedCons = ResolvedCons
   { consDD :: DD.DefiniteDescription,
+    dataDD :: DD.DefiniteDescription,
     dataArity :: Arity.Arity,
     consImpParamNames :: [T.Text],
     consArity :: Arity.Arity,
+    consCount :: GN.ConsCount,
     disc :: D.Discriminant,
     isConstLike :: IsConstLike,
     consSourceFlags :: [IsSourceArg]
@@ -421,7 +423,7 @@ resolveConstructor h m s = do
 resolveConstructorMaybe :: DD.DefiniteDescription -> GN.GlobalName -> Maybe ResolvedCons
 resolveConstructorMaybe dd gn = do
   case gn of
-    GN.DataIntro dataArity consImpParamNames consSourceFlags disc isConstLike -> do
+    GN.DataIntro dataDD dataArity consImpParamNames consSourceFlags consCount disc isConstLike -> do
       let consArity = Arity.fromInt $ length consSourceFlags
       Just $ ResolvedCons {consDD = dd, ..}
     _ ->
@@ -445,7 +447,7 @@ interpretGlobalName h m dd gn = do
       raiseError m $ "`" <> dd' <> "` is a namespace and cannot appear in term position"
     GN.Data {} ->
       raiseError m $ "`" <> dd' <> "` is a type name and cannot appear in term position"
-    GN.DataIntro dataArity consImpParamNames consSourceFlags _ isConstLike -> do
+    GN.DataIntro _ dataArity consImpParamNames consSourceFlags _ _ isConstLike -> do
       let arity = Arity.fromInt $ Arity.reify dataArity + length consImpParamNames + length consSourceFlags
       let isDestinationPassing = False
       let attr = AttrVG.Attr {..}
