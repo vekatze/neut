@@ -510,7 +510,7 @@ discern h term =
       patternMatrix' <- discernPatternMatrix h $ SE.extract patternMatrix
       ensurePatternMatrixSanity h patternMatrix'
       let os' = zip ms os
-      decisionTree <- compilePatternMatrix h isNoetic (V.fromList os') patternMatrix'
+      decisionTree <- compilePatternMatrix h m isNoetic (V.fromList os') patternMatrix'
       return $ m :< WT.DataElim isNoetic (zip3 os es'' ts) decisionTree
     m :< RT.BoxIntro _ _ mxs (body, _) -> do
       ensureRuntimeStage m h "`box`"

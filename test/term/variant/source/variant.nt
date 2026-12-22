@@ -837,7 +837,62 @@ define test-known-head-kept() -> unit {
   assert("known nested head kept, false", eq-int(known-nested-head-kept(*"abc", False), 6));
 }
 
+data result {
+| Bad(empty)
+| Good(int)
+}
+
+define absurd<a>(x: empty) -> a {
+  match x {}
+}
+
+define absurd-two(x: empty, y: empty) -> int {
+  match x, y {}
+}
+
+define absurd-wildcard(x: empty) -> int {
+  match x {
+  | _ =>
+    1
+  }
+}
+
+define add-results(r: result, s: result) -> int {
+  match r, s {
+  | Good(a), Good(b) =>
+    add-int(a, b)
+  | Bad(e), Good(_) =>
+    absurd-wildcard(e)
+  | Bad(e1), Bad(e2) =>
+    absurd-two(e1, e2)
+  | _, Bad(e) =>
+    absurd(e)
+  }
+}
+
+define add-results-N(r: &result, s: &result) -> int {
+  case r, s {
+  | Good(a), Good(b) =>
+    add-int(*a, *b)
+  | Bad(e), _ =>
+    case e {}
+  | _, Bad(e) =>
+    case e {}
+  }
+}
+
+define test-empty-type() -> unit {
+  assert("empty type in a match", eq-int(add-results(Good(1), Good(2)), 3));
+  let r = Good(3);
+  let s = Good(4);
+  let v on r, s = add-results-N(r, s);
+  let _ = r;
+  let _ = s;
+  assert("empty type in a case", eq-int(v, 7));
+}
+
 define main() -> unit {
+  test-empty-type();
   test-syntax();
   test-record-update();
   test-record-update-copied();

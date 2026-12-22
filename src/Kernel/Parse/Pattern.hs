@@ -12,6 +12,8 @@ module Kernel.Parse.Pattern
     mapMaybeRowM,
     consRow,
     unconsRow,
+    getRows,
+    eraseBinders,
   )
 where
 
@@ -79,6 +81,24 @@ unconsRow :: PatternMatrix a -> Maybe (PatternRow a, PatternMatrix a)
 unconsRow (MakePatternMatrix mat) = do
   (headRow, rest) <- V.uncons mat
   return (headRow, MakePatternMatrix rest)
+
+getRows :: PatternMatrix a -> [PatternRow a]
+getRows (MakePatternMatrix rows) =
+  V.toList rows
+
+eraseBinders :: Pattern -> Pattern
+eraseBinders pat =
+  case pat of
+    Var {} ->
+      WildcardVar
+    WildcardVar ->
+      WildcardVar
+    Cons consInfo -> do
+      let impBinders' = map (const Nothing) (impBinders consInfo)
+      let args' = map (fmap eraseBinders) (args consInfo)
+      Cons $ consInfo {impBinders = impBinders', args = args'}
+    Literal _ ->
+      pat
 
 new :: [PatternRow a] -> PatternMatrix a
 new rows =
