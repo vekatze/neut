@@ -136,9 +136,12 @@ compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
                             consBinders = consBinders',
                             cont = specialDecisionTree
                           }
-              fallbackMatrix <- PATF.getFallbackMatrix h isNoetic cursor mat
               fallbackClause <-
-                compilePatternMatrix' h consCaseVarsRef isNoetic (V.tail occurrences) fallbackMatrix
+                if PAT.coversAllConstructors headConstructors
+                  then return DT.Unreachable
+                  else do
+                    fallbackMatrix <- PATF.getFallbackMatrix h isNoetic cursor mat
+                    compilePatternMatrix' h consCaseVarsRef isNoetic (V.tail occurrences) fallbackMatrix
               t <- liftIO $ WT.createTypeHole (H.gensymHandle h) mCursor []
               return $ DT.Switch (cursor, t) (fallbackClause, clauseList)
 

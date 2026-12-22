@@ -6,6 +6,7 @@ module Kernel.Parse.Pattern
     Specializer (..),
     new,
     getHeadConstructors,
+    coversAllConstructors,
     swapColumn,
     getClauseBody,
     mapMaybeRowM,
@@ -88,6 +89,23 @@ getHeadConstructors ::
   [(Hint, Specializer)]
 getHeadConstructors (MakePatternMatrix rows) = do
   getColumnConstructors $ mapMaybe getHeadConstructors' $ V.toList rows
+
+coversAllConstructors :: [(Hint, Specializer)] -> Bool
+coversAllConstructors headConstructors =
+  case headConstructors of
+    (_, ConsSpecializer consInfo) : _ ->
+      length headConstructors == consCount consInfo
+        && all (isConstructorOf (dataDD consInfo) . snd) headConstructors
+    _ ->
+      False
+
+isConstructorOf :: DD.DefiniteDescription -> Specializer -> Bool
+isConstructorOf dd specializer =
+  case specializer of
+    ConsSpecializer consInfo ->
+      dataDD consInfo == dd
+    LiteralSpecializer _ ->
+      False
 
 getHeadConstructors' :: PatternRow a -> Maybe (Hint, Pattern)
 getHeadConstructors' (rows, _) =
