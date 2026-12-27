@@ -18,7 +18,7 @@ import Data.HashSet qualified as HS
 import Data.IORef
 import Data.IntMap qualified as IntMap
 import Data.IntSet qualified as IntSet
-import Data.List (find, sortOn)
+import Data.List (find, partition, sortOn)
 import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as S
@@ -941,8 +941,11 @@ residualizeDataElim ::
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
 residualizeDataElim h m traceID isNoetic scrutinees decisionTree = do
-  let (os, es, ts) = unzip3 $ closedScrutinees scrutinees
-  let hOpened = withTypeValues (openedTypes scrutinees) h
+  let switchedCursors = DT.getSwitchedCursors decisionTree
+  let isSubstitutable (o, e, _) = isNormalValue e && not (isInsideBoundaryQuote h) && S.notMember o switchedCursors
+  let (substituted, residual) = partition isSubstitutable $ closedScrutinees scrutinees
+  let (os, es, ts) = unzip3 residual
+  let hOpened = withNormalized [(o, e) | (o, e, _) <- substituted] $ withTypeValues (openedTypes scrutinees) h
   (cursorBinders, hOs) <- enterCursors hOpened $ zipWith (\o t -> (m, VK.normal, o, t)) os ts
   hResidual <- resolveOpenedScrutinees m hOs (openedScrutinees scrutinees)
   decisionTree' <- inlineDecisionTree hResidual decisionTree

@@ -6,12 +6,15 @@ module Language.Common.DecisionTree
     getConstructors,
     isUnreachable,
     isLiteralCase,
+    getCaseBody,
+    getSwitchedCursors,
     findCase,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Data.Maybe (catMaybes)
+import Data.Set qualified as S
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
@@ -70,6 +73,24 @@ isLiteralCase decisionCase =
       True
     ConsCase {} ->
       False
+
+getCaseBody :: Case t a -> DecisionTree t a
+getCaseBody decisionCase =
+  case decisionCase of
+    ConsCase (ConsCaseRecord {cont}) ->
+      cont
+    LiteralCase _ _ cont ->
+      cont
+
+getSwitchedCursors :: DecisionTree t a -> S.Set Ident
+getSwitchedCursors tree =
+  case tree of
+    Leaf {} ->
+      S.empty
+    Unreachable ->
+      S.empty
+    Switch (cursor, _) (fallbackTree, caseList) ->
+      S.insert cursor $ foldMap getSwitchedCursors $ fallbackTree : map getCaseBody caseList
 
 findCase :: D.Discriminant -> Case t a -> Maybe ([Ident], [(Ident, t)], DecisionTree t a)
 findCase consDisc decisionCase =
