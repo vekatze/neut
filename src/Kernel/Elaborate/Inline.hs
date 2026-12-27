@@ -886,6 +886,9 @@ inlineLocalDef h m kind attr mxt impParams expParams defaultParams e = do
   liftIO $ modifyIORef' (floatedLocalDefs h) (localDef :)
   return hSelf
 
+type Scrutinee =
+  (Ident, Normal, TM.Type)
+
 data FactoredDataIntro = FactoredDataIntro
   { constructor :: [Normal] -> Normal,
     arguments :: [Ident]
@@ -900,7 +903,7 @@ reduceDataElim ::
   TraceID ->
   Bool ->
   CursorContext ->
-  [(Ident, Normal, TM.Type)] ->
+  [Scrutinee] ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
 reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
@@ -917,8 +920,9 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
     else do
       case decisionTree of
         DT.Leaf _ e -> do
-          hLeaf <- resolveCursorContext m (withNormalized (zip os es') h) cursorContext
-          expand hLeaf e
+          bindScrutinees h m oets' $ \hClosed -> do
+            hLeaf <- resolveCursorContext m hClosed cursorContext
+            expand hLeaf e
         DT.Unreachable ->
           registerResidual h $ m :< TM.DataElim traceID isNoetic residualOets DT.Unreachable
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
@@ -951,13 +955,26 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
                 _ ->
                   residualTree
 
+bindScrutinees :: Handle -> Hint -> [Scrutinee] -> (Handle -> App Normal) -> App Normal
+bindScrutinees h m scrutinees cont =
+  case scrutinees of
+    [] ->
+      cont h
+    (o, e, t) : rest
+      | isNormalValue e ->
+          bindScrutinees (withNormalized [(o, e)] h) m rest cont
+      | otherwise -> do
+          (binder, hRest) <- enterBinder h (m, VK.normal, o, t)
+          cont' <- bindFloatedLocalDefs hRest $ bindScrutinees hRest m rest cont
+          return $ asNormal $ m :< TM.Let binder (normalTerm e) (normalTerm cont')
+
 continueDataElim ::
   Handle ->
   Hint ->
   TraceID ->
   Bool ->
   CursorContext ->
-  [(Ident, Normal, TM.Type)] ->
+  [Scrutinee] ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
 continueDataElim h m traceID isNoetic cursorContext oets' decisionTree = do

@@ -1,5 +1,6 @@
 import {
   core::debug {assert},
+  core::int.io {print-int-line},
 }
 
 data nat {
@@ -891,7 +892,26 @@ define test-empty-type() -> unit {
   assert("empty type in a case", eq-int(v, 7));
 }
 
+define print-and-return(n: int, xs: list(int)) -> list(int) {
+  print-int-line(n);
+  xs
+}
+
+define match-effectful-scrutinees() -> int {
+  match print-and-return(1, Nil), print-and-return(2, Nil), List::[5] {
+  | _, _, Cons(a, _) =>
+    a
+  | _, _, Nil =>
+    0
+  }
+}
+
+define test-scrutinee-order() -> unit {
+  assert("scrutinees are evaluated in order", eq-int(match-effectful-scrutinees(), 5));
+}
+
 define main() -> unit {
+  test-scrutinee-order();
   test-empty-type();
   test-syntax();
   test-record-update();
