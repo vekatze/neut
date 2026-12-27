@@ -34,7 +34,6 @@ import Language.Common.HoleID qualified as HID
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.ImpArgs qualified as ImpArgs
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
@@ -128,6 +127,13 @@ toTextIndented kit term =
           <> toTextIndented (atLevel kit 0) e2
     _ :< WT.Let (_, k, x, t) e1 e2 ->
       renderTermLet kit k x t e1 e2
+    _ :< WT.LetRec kind attr mxt impParams expParams defaultParams e cont ->
+      indentText (level kit) (renderLetRecHeader (distinctVars kit) kind attr mxt impParams expParams defaultParams)
+        <> " {\n"
+        <> toTextIndented (atLevel kit (level kit + 1)) e
+        <> "\n"
+        <> indentText (level kit) "};\n"
+        <> toTextIndented kit cont
     _ :< WT.LetType (_, x) t e ->
       indentText (level kit) $
         "let-type "
@@ -171,6 +177,8 @@ isIndentedApplication term =
     _ :< WT.PiIntro {} ->
       True
     _ :< WT.Let {} ->
+      True
+    _ :< WT.LetRec {} ->
       True
     _ :< WT.DataElim {} ->
       True
@@ -233,23 +241,33 @@ renderPiIntroHeader ::
   [(BinderF WT.WeakType, WT.WeakTerm)] ->
   T.Text
 renderPiIntroHeader distinct attr impParams expParams defaultParams =
-  case AttrL.lamKind attr of
-    LK.Fix kind isDestinationPassing (_, k, x, codType) ->
-      LDK.toText kind
-        <> " "
-        <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
-        <> showVarWithKind distinct k x
-        <> showSourceImpParams distinct impParams
-        <> inParen (showFnDomParamList distinct expParams)
-        <> showDefaultParams defaultParams
-        <> (if isDestinationPassing then " ->> " else " -> ")
-        <> toTextType codType
-    LK.Normal _ isDestinationPassing _ ->
-      showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
-        <> showSourceImpParams distinct impParams
-        <> inParen (showFnDomParamList distinct expParams)
-        <> showDefaultParams defaultParams
-        <> (if isDestinationPassing then " =>>" else " =>")
+  showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+    <> renderParams distinct impParams expParams defaultParams
+    <> (if AttrL.isDestinationPassing attr then " =>>" else " =>")
+
+renderLetRecHeader ::
+  Bool ->
+  LDK.LocalDefKind ->
+  AttrL.AttrF AS.AttrSpec WT.WeakType ->
+  BinderF WT.WeakType ->
+  [BinderF WT.WeakType] ->
+  [BinderF WT.WeakType] ->
+  [(BinderF WT.WeakType, WT.WeakTerm)] ->
+  T.Text
+renderLetRecHeader distinct kind attr (_, k, x, _) impParams expParams defaultParams =
+  LDK.toText kind
+    <> " "
+    <> showAttrs (AS.reifyAttrs (AttrL.typeAttrs attr))
+    <> showVarWithKind distinct k x
+    <> renderParams distinct impParams expParams defaultParams
+    <> (if AttrL.isDestinationPassing attr then " ->> " else " -> ")
+    <> toTextType (AttrL.codType attr)
+
+renderParams :: Bool -> [BinderF WT.WeakType] -> [BinderF WT.WeakType] -> [(BinderF WT.WeakType, WT.WeakTerm)] -> T.Text
+renderParams distinct impParams expParams defaultParams =
+  showSourceImpParams distinct impParams
+    <> inParen (showFnDomParamList distinct expParams)
+    <> showDefaultParams defaultParams
 
 showAttrs :: [T.Text] -> T.Text
 showAttrs attrs =
@@ -374,6 +392,8 @@ renderTermBinding kit header value cont =
     _ :< WT.DataElim {} ->
       renderMultilineTermBinding kit header value cont
     _ :< WT.Let {} ->
+      renderBlockTermBinding kit header value cont
+    _ :< WT.LetRec {} ->
       renderBlockTermBinding kit header value cont
     _ ->
       indentText (level kit) (header <> " " <> toTextIndented (atLevel kit 0) value)

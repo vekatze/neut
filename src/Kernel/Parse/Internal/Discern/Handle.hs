@@ -6,8 +6,6 @@ module Kernel.Parse.Internal.Discern.Handle
     extendWithoutInsert,
     extendByNameBindings,
     extendTypeByNameBindings,
-    withSymbolOwner,
-    getSymbolOwner,
     insertLocalKeys,
     lookupLocalKeys,
     insertHeadOnlyVar,
@@ -60,7 +58,6 @@ data Handle = Handle
     nsPath :: [BN.BaseName],
     nameEnv :: NameEnv,
     typeNameEnv :: NameEnv,
-    symbolOwners :: IntMap.IntMap Ident,
     localKeys :: IntMap.IntMap RT.GeistKeys,
     headOnlyVars :: IntMap.IntMap HOK.HeadOnlyKind,
     currentLayer :: Layer,
@@ -78,7 +75,6 @@ new gensymHandle (Global.Handle {..}) (Local.Handle {..}) nameMapHandle modulePa
   let nsPath = []
   let nameEnv = emptyNameEnv
   let typeNameEnv = emptyNameEnv
-  let symbolOwners = IntMap.empty
   let localKeys = IntMap.empty
   let headOnlyVars = IntMap.empty
   let currentLayer = 0
@@ -120,14 +116,6 @@ extendTypeByNameBindings h k bindings = do
     (_, (m, x, _, _)) : rest -> do
       h' <- extendType' h m x k
       extendTypeByNameBindings h' k rest
-
-withSymbolOwner :: Handle -> Ident -> Ident -> Handle
-withSymbolOwner h x owner =
-  h {symbolOwners = IntMap.insert (Ident.toInt x) owner (symbolOwners h)}
-
-getSymbolOwner :: Handle -> Ident -> Ident
-getSymbolOwner h x =
-  IntMap.findWithDefault x (Ident.toInt x) (symbolOwners h)
 
 insertLocalKeys :: Handle -> Ident -> RT.GeistKeys -> Handle
 insertLocalKeys h x keys =

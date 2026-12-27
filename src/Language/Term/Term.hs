@@ -29,6 +29,7 @@ import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
 import Language.Common.Ident.Reify
+import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic
 import Language.Common.Noema qualified as N
@@ -79,6 +80,15 @@ data TermF a
   | TauIntro Type
   | TauElim TraceID (Hint, VK.VarKind, Ident) a a
   | Let (BinderF Type) a a
+  | LetRec
+      LDK.LocalDefKind
+      (AttrL.Attr Type)
+      (BinderF Type)
+      [BinderF Type]
+      [BinderF Type]
+      [(BinderF Type, a)]
+      a
+      a
   | Invoke [DD.DefiniteDescription] a
   | Prim (PV.PrimValue Type)
   | Magic TraceID (Magic BLT.BaseLowType Type a)

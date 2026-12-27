@@ -19,7 +19,6 @@ import Control.Comonad.Cofree
 import Control.Monad (forM)
 import Control.Monad.IO.Class
 import Data.IORef (readIORef)
-import Data.IntMap qualified as IntMap
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NE
 import Data.Set qualified as S
@@ -614,8 +613,9 @@ evaluateFreeVariables h normalizeType m moduleID code = do
       reportMacroError h m "free-variables requires its argument to reduce to a code literal"
 
 lookupVariableTypeOrError :: Handle -> Hint -> Ident -> App TM.Type
-lookupVariableTypeOrError h m x =
-  case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
+lookupVariableTypeOrError h m x = do
+  mt <- liftIO $ lookupLocalType h x
+  case mt of
     Just t ->
       return t
     Nothing ->

@@ -43,6 +43,8 @@ termChildren node = do
       [value, body]
     TM.Let _ value body ->
       [value, body]
+    TM.LetRec _ _ _ _ _ defaultParams body cont ->
+      map snd defaultParams ++ [body, cont]
     TM.Invoke _ body ->
       [body]
     TM.Prim _ ->

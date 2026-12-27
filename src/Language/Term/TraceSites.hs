@@ -134,6 +134,8 @@ findBlocker (m :< node) =
   case node of
     TM.Let _ rhs body ->
       findBlocker rhs <|> findBlocker body
+    TM.LetRec _ _ _ _ _ _ _ cont ->
+      findBlocker cont
     TM.DataIntro _ _ _ _ args ->
       firstBlocker args
     TM.BoxIntroLift _ child ->
@@ -344,6 +346,8 @@ isTraceRoot node = do
     TM.TauIntro {} ->
       False
     TM.Let {} ->
+      False
+    TM.LetRec {} ->
       False
     TM.Invoke {} ->
       False

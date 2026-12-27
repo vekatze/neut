@@ -87,13 +87,8 @@ weaken term =
       m :< WT.Var x
     m :< TM.VarGlobal g arity ->
       m :< WT.VarGlobal g arity
-    m :< TM.PiIntro attr impParams expParams defaultParams e -> do
-      let attr' = weakenAttr attr
-      let impParams' = map weakenTypeBinder impParams
-      let expParams' = map weakenTypeBinder expParams
-      let defaultParams' = map (bimap weakenTypeBinder weaken) defaultParams
-      let e' = weaken e
-      m :< WT.PiIntro attr' impParams' expParams' defaultParams' e'
+    m :< TM.PiIntro attr impParams expParams defaultParams e ->
+      m :< WT.PiIntro (weakenAttr attr) (map weakenTypeBinder impParams) (map weakenTypeBinder expParams) (map weakenLet defaultParams) (weaken e)
     m :< TM.PiElim _ b e impArgs expArgs defaultArgs -> do
       let spec = CCS.Resolved $ CC.mapTypes weakenType b
       let e' = weaken e
@@ -134,6 +129,8 @@ weaken term =
       m :< WT.TauElim mx (weaken e1) (weaken e2)
     m :< TM.Let mxt e1 e2 ->
       m :< WT.Let (weakenTypeBinder mxt) (weaken e1) (weaken e2)
+    m :< TM.LetRec kind attr mxt impParams expParams defaultParams e cont ->
+      m :< WT.LetRec kind (weakenAttr attr) (weakenTypeBinder mxt) (map weakenTypeBinder impParams) (map weakenTypeBinder expParams) (map weakenLet defaultParams) (weaken e) (weaken cont)
     m :< TM.Invoke tropeNames body ->
       m :< WT.Invoke tropeNames (weaken body)
     m :< TM.Prim prim ->
@@ -245,8 +242,8 @@ weakenLet ((m, k, x, t), e) =
   ((m, k, x, weakenType t), weaken e)
 
 weakenAttr :: AttrL.Attr TM.Type -> AttrL.AttrF AS.AttrSpec WT.WeakType
-weakenAttr AttrL.Attr {lamKind, typeAttrs, identity} =
-  AttrL.Attr {lamKind = fmap weakenType lamKind, typeAttrs = AS.Declared typeAttrs, identity}
+weakenAttr attr@AttrL.Attr {typeAttrs} =
+  fmap weakenType $ attr {AttrL.typeAttrs = AS.Declared typeAttrs}
 
 weakenPrimValue :: PV.PrimValue TM.Type -> WPV.WeakPrimValue WT.WeakType
 weakenPrimValue prim =

@@ -952,11 +952,8 @@ elaborate' h term = do
     m :< WT.PiIntro kind impParams expParams defaultParams e -> do
       kind' <- elaborateLamAttr h m kind
       impParams' <- mapM (elaborateWeakBinder h) impParams
-      defaultParams' <- forM defaultParams $ \(binder, value) -> do
-        binder' <- elaborateWeakBinder h binder
-        value' <- elaborate' h value
-        return (binder', value')
       expParams' <- mapM (elaborateWeakBinder h) expParams
+      defaultParams' <- mapM (elaborateLet h) defaultParams
       e' <- elaborate' h e
       return $ m :< TM.PiIntro kind' impParams' expParams' defaultParams' e'
     m :< WT.PiElim spec e impArgs expArgs defaultArgs -> do
@@ -1037,6 +1034,15 @@ elaborate' h term = do
       t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
       e2' <- elaborate' h e2
       return $ m :< TM.Let (mx, k, x, t') e1' e2'
+    m :< WT.LetRec kind attr (mx, k, x, t) impParams expParams defaultParams e cont -> do
+      attr' <- elaborateLamAttr h m attr
+      t' <- TypeUtil.reduceWeakType h t >>= elaborateType h
+      impParams' <- mapM (elaborateWeakBinder h) impParams
+      expParams' <- mapM (elaborateWeakBinder h) expParams
+      defaultParams' <- mapM (elaborateLet h) defaultParams
+      e' <- elaborate' h e
+      cont' <- elaborate' h cont
+      return $ m :< TM.LetRec kind attr' (mx, k, x, t') impParams' expParams' defaultParams' e' cont'
     m :< WT.LetType {} ->
       raiseCritical m "Kernel.Elaborate.Elaborate.elaborate': found a type binding that inference should have removed"
     m :< WT.Invoke tropeNames body -> do
@@ -1486,10 +1492,10 @@ elaborateLet h (xt, e) = do
   return (xt', e')
 
 elaborateLamAttr :: Handle -> Hint -> AttrL.AttrF AS.AttrSpec WT.WeakType -> App (AttrL.Attr TM.Type)
-elaborateLamAttr h m (AttrL.Attr {lamKind, typeAttrs, identity}) = do
-  lamKind' <- traverse (elaborateType h) lamKind
-  typeAttrs' <- elaborateAttrSpec h m typeAttrs
-  return $ AttrL.Attr {lamKind = lamKind', typeAttrs = typeAttrs', identity}
+elaborateLamAttr h m attr = do
+  attr' <- traverse (elaborateType h) attr
+  typeAttrs' <- elaborateAttrSpec h m (AttrL.typeAttrs attr)
+  return $ attr' {AttrL.typeAttrs = typeAttrs'}
 
 elaborateAttrSpec :: Handle -> Hint -> AS.AttrSpec -> App (S.Set VK.TypeAttr)
 elaborateAttrSpec h m spec = do

@@ -1,0 +1,121 @@
+import {
+  core::debug {assert},
+}
+
+define _apply(f: (int) -> int, x: int) -> int {
+  f(x)
+}
+
+define _count-down-twice(base: int) -> int {
+  let !count-down = {
+    define go(n: int) -> int {
+      if le-int(n, 0) {
+        base
+      } else {
+        go(sub-int(n, 1))
+      }
+    };
+    go
+  };
+  add-int(count-down(1), count-down(2))
+}
+
+define _nested-uses(base: int) -> int {
+  define go(n: int) -> int {
+    if le-int(n, 0) {
+      base
+    } else {
+      go(sub-int(n, 1))
+    }
+  };
+  define outer(n: int) -> int {
+    add-int(go(n), _apply(go, add-int(n, 1)))
+  };
+  add-int(outer(1), outer(2))
+}
+
+define _self-default(base: int) -> int {
+  define go(n: int)[k: int := if le-int(n, 0) {base} else {go(sub-int(n, 1))}] -> int {
+    add-int(n, k)
+  };
+  add-int(go(3), go(4)[k := 100])
+}
+
+define _template-using-local(k: int) -> int {
+  define helper(x: int) -> int {
+    add-int(x, k)
+  };
+  template measure<a>(_: a) -> int {
+    helper(1)
+  };
+  add-int(measure<int>(1), measure(True))
+}
+
+define-meta _twice(!x: 'int) -> 'int {
+  quote {add-int(unquote {x}, unquote {x})}
+}
+
+define _local-in-quote(base: int) -> int {
+  define shift(n: int) -> int {
+    add-int(n, base)
+  };
+  _twice::(shift(1))
+}
+
+data _fn-pair {
+| _Fn-Pair((int) -> int, int)
+}
+
+define-meta _make-pair(k: int) -> _fn-pair {
+  define-meta shift(n: int) -> int {
+    add-int(n, k)
+  };
+  _Fn-Pair(shift, 1)
+}
+
+define-meta _match-made-pair(x: 'int) -> 'int {
+  match _make-pair(2) {
+  | _Fn-Pair(f, w) =>
+    let v = add-int(w, f(40));
+    quote {add-int(unquote {x}, unquote {promote {v}})}
+  }
+}
+
+define-meta _call-default(x: int)[g: (int) -> int := {
+  define-meta go(n: int) -> int {if le-int(n, 0) {9} else {go(sub-int(n, 1))}};
+  go
+}] -> int {
+  g(x)
+}
+
+define-meta _use-default(x: 'int) -> 'int {
+  let v = _call-default(4);
+  quote {add-int(unquote {x}, unquote {promote {v}})}
+}
+
+inline _view<a>(x: $a) -> &a {
+  magic cast($a, &a, x)
+}
+
+define _embedded-local() -> int {
+  define count-down(n: int) -> int {
+    if le-int(n, 0) {
+      3
+    } else {
+      count-down(sub-int(n, 1))
+    }
+  };
+  let f: $(int) -> int = embed {count-down};
+  _view(f)(5)
+}
+
+define test-local-define() -> unit {
+  assert("a block that returns a local function", eq-int(_count-down-twice(5), 10));
+  assert("a local function used in another one", eq-int(_nested-uses(5), 20));
+  assert("a default value that calls its own function", eq-int(_self-default(5), 115));
+  assert("a local template that calls a local function", eq-int(_template-using-local(5), 12));
+  assert("a local function in quoted code", eq-int(_local-in-quote(5), 12));
+  assert("a match on a value that holds a local meta function", eq-int(_match-made-pair::(1), 44));
+  assert("a default value that is a local meta function", eq-int(_use-default::(1), 10));
+  assert("an embedded local function", eq-int(_embedded-local(), 3));
+}

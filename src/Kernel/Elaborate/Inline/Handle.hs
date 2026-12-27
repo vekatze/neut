@@ -6,12 +6,14 @@ module Kernel.Elaborate.Inline.Handle
     InstanceKey (..),
     Handle (..),
     TemplateDef (..),
+    LocalDef (..),
     TropeMap,
     Normal (..),
     Pending (..),
     Instantiation (..),
     PendingTerm (..),
     DefaultOwner (..),
+    lookupLocalType,
   )
 where
 
@@ -32,9 +34,12 @@ import Kernel.Common.Handle.Global.TypeDef qualified as TypeDef
 import Kernel.Common.Handle.Local.Tag qualified as Tag
 import Kernel.Common.Module qualified as Module
 import Kernel.Elaborate.Trace.Render (FrameInfo)
+import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident (Ident)
+import Language.Common.Ident.Reify qualified as Ident
+import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.StrictGlobalLocator qualified as SGL
 import Language.Common.VarKind qualified as VK
 import Language.Term.Stmt qualified as Stmt
@@ -73,6 +78,17 @@ data TemplateDef = TemplateDef
     templateCapturedTypeVars :: [Ident]
   }
 
+data LocalDef = LocalDef
+  { localDefHint :: Hint,
+    localDefKind :: LDK.LocalDefKind,
+    localDefAttr :: AttrL.Attr TM.Type,
+    localDefBinder :: BinderF TM.Type,
+    localDefImpParams :: [BinderF TM.Type],
+    localDefExpParams :: [BinderF TM.Type],
+    localDefDefaultParams :: [(BinderF TM.Type, TM.Term)],
+    localDefBody :: TM.Term
+  }
+
 data Definitions = Definitions
   { dmap :: DefMap,
     declaredExpandedSet :: S.HashSet DD.DefiniteDescription
@@ -101,6 +117,8 @@ data Handle = Handle
   { substHandle :: Subst.Handle,
     definitions :: Definitions,
     localTemplateMap :: IORef (Map.HashMap DD.DefiniteDescription TemplateDef),
+    localDefMap :: IORef (IntMap.IntMap LocalDef),
+    floatedLocalDefs :: IORef [LocalDef],
     typeDefMap :: TypeDefMap,
     tropeMap :: TropeMap,
     tagHandle :: Tag.Handle,
@@ -137,3 +155,12 @@ data DefaultOwner
   = GlobalOwner DD.DefiniteDescription
   | LocalOwner Int
   deriving (Eq, Ord)
+
+lookupLocalType :: Handle -> Ident -> IO (Maybe TM.Type)
+lookupLocalType h x =
+  case IntMap.lookup (Ident.toInt x) (localTypeEnv h) of
+    Just t ->
+      return $ Just t
+    Nothing -> do
+      localDefs <- readIORef (localDefMap h)
+      return $ (\(_, _, _, t) -> t) . localDefBinder <$> IntMap.lookup (Ident.toInt x) localDefs

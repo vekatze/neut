@@ -61,7 +61,6 @@ import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
-import Language.Common.LamKind qualified as LK
 import Language.Common.Literal qualified as L
 import Language.Common.LowMagic qualified as LM
 import Language.Common.Magic qualified as M
@@ -117,12 +116,34 @@ data Handle = Handle
 
 data Context = Context
   { typeEnv :: TM.TypeEnv,
+    localClosures :: IntMap.IntMap ClosureShape,
     currentFunction :: DD.DefiniteDescription
+  }
+
+data ClosureShape = ClosureShape
+  { shapeName :: DD.DefiniteDescription,
+    shapeFreeVars :: [BinderF TM.Type],
+    shapeParams :: [BinderF TM.Type],
+    shapeDestCodType :: Maybe TM.Type,
+    shapeEnvLayout :: CL.CellLayout,
+    shapeEnv :: [(Ident, C.Comp)],
+    shapeEnvMux :: C.Value
   }
 
 newContext :: DD.DefiniteDescription -> Context
 newContext currentFunction =
-  Context {typeEnv = IntMap.empty, currentFunction}
+  Context {typeEnv = IntMap.empty, localClosures = IntMap.empty, currentFunction}
+
+chainEnv :: Context -> TM.ChainEnv
+chainEnv context =
+  TM.ChainEnv
+    { TM.typeEnv = typeEnv context,
+      TM.lookupLocalFunction = \x -> shapeFreeVars <$> IntMap.lookup (Ident.toInt x) (localClosures context)
+    }
+
+insertLocalFunction :: Ident -> ClosureShape -> Context -> Context
+insertLocalFunction x shape context =
+  context {localClosures = IntMap.insert (Ident.toInt x) shape (localClosures context)}
 
 extendContext :: [BinderF TM.Type] -> Context -> Context
 extendContext xts context =
@@ -388,8 +409,8 @@ clarifyStmt h stmt =
   case stmt of
     StmtDefineTerm _ isDestinationPassing _ stmtKind _ f impParams expParams defaultParams codType e -> do
       let context = newContext f
-      defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
-      liftIO $ registerDefaultEnvType h f defaultValues
+      registerDefaultFunctions h context f [] impParams expParams defaultParams
+      liftIO $ registerDefaultEnvType h f (impParams ++ expParams) defaultParams
       let xts = impParams ++ expParams ++ map fst defaultParams
       xts' <- dropFst <$> clarifyBinder h context xts
       let sourceFlags = getSourceFlags xts
@@ -408,8 +429,8 @@ clarifyStmt h stmt =
       liftIO $ defineWithSourceEntries h f opacity destParam sourceFlags xts' (map Linearize.owned xts'') [fst envParam, fst switchParam] id e''
     StmtDefineType _ stmtKind (SavedHint _) f impParams expParams defaultParams _ body -> do
       let context = newContext f
-      defaultValues <- registerDefaultFunctions h context f [] impParams expParams defaultParams
-      liftIO $ registerDefaultEnvType h f defaultValues
+      registerDefaultFunctions h context f [] impParams expParams defaultParams
+      liftIO $ registerDefaultEnvType h f (impParams ++ expParams) defaultParams
       let xts = impParams ++ expParams ++ map fst defaultParams
       case stmtKind of
         SK.Data name dataParams consInfoList -> do
@@ -549,8 +570,13 @@ defaultLabelName :: DD.DefiniteDescription -> Int -> DD.DefiniteDescription
 defaultLabelName dd index =
   DD.appendText dd $ "#default" <> T.pack (show index)
 
-registerDefaultEnvType :: Handle -> DD.DefiniteDescription -> [C.Value] -> IO ()
-registerDefaultEnvType h name defaultValues = do
+defaultLabelValues :: DD.DefiniteDescription -> [BinderF TM.Type] -> [(BinderF TM.Type, TM.Term)] -> [C.Value]
+defaultLabelValues name fixedParams defaultParams =
+  zipWith (\index _ -> C.VarGlobal (defaultLabelName name index) (Arity.fromInt (length fixedParams + index + 2))) [0 ..] defaultParams
+
+registerDefaultEnvType :: Handle -> DD.DefiniteDescription -> [BinderF TM.Type] -> [(BinderF TM.Type, TM.Term)] -> IO ()
+registerDefaultEnvType h name fixedParams defaultParams = do
+  let defaultValues = defaultLabelValues name fixedParams defaultParams
   unless (null defaultValues) $ do
     let envTypeName = DD.getDefaultEnvDD name
     isAlreadyRegistered <- AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) envTypeName
@@ -572,11 +598,11 @@ registerDefaultFunctions ::
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
   [(BinderF TM.Type, TM.Term)] ->
-  App [C.Value]
+  App ()
 registerDefaultFunctions h context name fvs impParams expParams defaultParams =
   case defaultParams of
     [] ->
-      return []
+      return ()
     _ -> do
       fvsAndFixedParams <- dropFst <$> clarifyBinder h context (fvs ++ impParams ++ expParams)
       let fvs' = take (length fvs) fvsAndFixedParams
@@ -594,11 +620,11 @@ registerDefaultFunctions' ::
   [(Ident, C.Comp)] ->
   Int ->
   [(BinderF TM.Type, TM.Term)] ->
-  App [C.Value]
+  App ()
 registerDefaultFunctions' h context name envLayout fvs params index defaultParams =
   case defaultParams of
     [] ->
-      return []
+      return ()
     (binder@(_, _, x, codType), value) : rest -> do
       let labelName = defaultLabelName name index
       let labelContext = setCurrentFunction labelName context
@@ -608,12 +634,9 @@ registerDefaultFunctions' h context name envLayout fvs params index defaultParam
         body <- clarifyTerm h labelContext value
         let borrowedParams = map (\param -> ClosureParam {paramBinder = Linearize.borrowed param, paramIsSource = False}) params
         liftIO $ registerClosure h labelName O.Opaque Nothing borrowedParams envLayout fvs body
-      let arity = Arity.fromInt (length params + 2)
-      let labelValue = C.VarGlobal labelName arity
       let context' = extendContext [binder] context
       let params' = params ++ [(x, codType')]
-      restValues <- registerDefaultFunctions' h context' name envLayout fvs params' (index + 1) rest
-      return (labelValue : restValues)
+      registerDefaultFunctions' h context' name envLayout fvs params' (index + 1) rest
 
 clarifyBinderBody ::
   Handle ->
@@ -654,8 +677,11 @@ clarifyStmtDefineBody' h name xts' dataType = do
 clarifyTerm :: Handle -> Context -> TM.Term -> App C.Comp
 clarifyTerm h context term =
   case term of
-    _ :< TM.Var x -> do
-      return $ C.UpIntro $ C.VarLocal x
+    _ :< TM.Var x
+      | Just shape <- IntMap.lookup (Ident.toInt x) (localClosures context) ->
+          return $ closureOf h shape
+      | otherwise ->
+          return $ C.UpIntro $ C.VarLocal x
     _ :< TM.VarGlobal (AttrVG.Attr {..}) x -> do
       envType <- liftIO $ envTypeForGlobal h x
       let globalArity = getGlobalArity AttrVG.Attr {..}
@@ -667,8 +693,9 @@ clarifyTerm h context term =
               C.null,
               C.VarGlobal x globalArity
             ]
-    _ :< TM.PiIntro attr impParams expParams defaultParams e -> do
-      clarifyLambda h context attr (TM.chainOf (typeEnv context) [term]) impParams expParams defaultParams e
+    _ :< TM.PiIntro (AttrL.Attr {name, isDestinationPassing, codType}) impParams expParams defaultParams e -> do
+      let destCodType = if isDestinationPassing then Just codType else Nothing
+      clarifyClosure h context name destCodType (TM.chainOf (chainEnv context) [term]) impParams expParams defaultParams e
     _ :< TM.PiElim _ conv e impArgs expArgs defaultArgs -> do
       conv' <- CC.traverseTypes (clarifyType h context) conv
       impArgs' <- mapM (clarifyTypePlus h context) impArgs
@@ -726,7 +753,7 @@ clarifyTerm h context term =
     _ :< TM.BoxElim {} ->
       clarifyLetChainTerm h context term
     _ :< TM.CodeIntro _ e -> do
-      clarifyClosure h context Nothing Nothing (TM.chainOf (typeEnv context) [term]) [] [] [] e
+      clarifyClosure h context Nothing Nothing (TM.chainOf (chainEnv context) [term]) [] [] [] e
     m :< TM.CodeElim traceID e -> do
       clarifyTerm h context $ m :< TM.PiElim traceID CC.normal e [] [] []
     _ :< TM.TauIntro ty -> do
@@ -735,6 +762,9 @@ clarifyTerm h context term =
       clarifyLetChainTerm h context term
     _ :< TM.Let {} ->
       clarifyLetChainTerm h context term
+    m :< TM.LetRec _ attr mxt impParams expParams defaultParams e cont -> do
+      context' <- liftLetRec h context m attr mxt impParams expParams defaultParams e
+      clarifyTerm h context' cont
     _ :< TM.Invoke _ body -> do
       clarifyTerm h context body
     m :< TM.Prim primValue ->
@@ -925,6 +955,11 @@ clarifyStaticValue h context term =
           staticCell h m (DI.shapeByteSize shape) $ headerEntries ++ typeArgEntries ++ fieldEntries
     m :< TM.PiIntro {} ->
       clarifyStaticClosure h context m term
+    m :< TM.Var _ ->
+      clarifyStaticClosure h context m term
+    m :< TM.LetRec _ attr mxt impParams expParams defaultParams e cont -> do
+      context' <- liftLetRec h context m attr mxt impParams expParams defaultParams e
+      clarifyStaticValue h context' cont
     m :< TM.CodeIntro {} ->
       clarifyStaticClosure h context m term
     m :< TM.VarGlobal {} ->
@@ -1160,7 +1195,7 @@ clarifyDecisionTree ::
 clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
   case tree of
     DT.Leaf consumedCursorList letSeq cont@(m :< _) -> do
-      let chain = TM.chainOfDecisionTree (typeEnv context) m tree
+      let chain = TM.chainOfDecisionTree (chainEnv context) m tree
       let leaf = TM.fromLetSeq letSeq cont
       cont' <- clarifyTerm h context leaf
       (cont'', dataChain) <- tidyCursorList h context isNoetic typeArgsMap inlineFieldMap consumedCursorList cont'
@@ -1335,7 +1370,7 @@ clarifyCase h context isNoetic typeArgsMap inlineFieldMap cursor cursorType deci
       cursorSize <- getDataCellByteSizeFromType h cursorType
       let typeArgsMap' = IntMap.insert (Ident.toInt cursor) (typeArgEntries, cursorSize) typeArgsMap
       let consBinders' = map (\(m, k, x, _) -> (m, k, x, m :< TM.Tau)) consBinders
-      let prefixChain = TM.chainOfCaseWithoutCont (typeEnv context) decisionCase
+      let prefixChain = TM.chainOfCaseWithoutCont (chainEnv context) decisionCase
       let contContext = extendContext (consImpBinders ++ consBinders') context
       let consArgVars = map getBinderIdent consBinders
       let argVars = typeArgVars ++ consArgVars
@@ -1499,62 +1534,44 @@ clarifyMagic h context der = do
     M.GetOriginColumn ->
       error "GetOriginColumn should be evaluated during inline expansion"
 
-clarifyLambda ::
+liftLetRec ::
   Handle ->
   Context ->
+  Hint ->
   AttrL.Attr TM.Type ->
-  [BinderF TM.Type] ->
+  BinderF TM.Type ->
   [BinderF TM.Type] ->
   [BinderF TM.Type] ->
   [(BinderF TM.Type, TM.Term)] ->
   TM.Term ->
-  App C.Comp
-clarifyLambda h context (AttrL.Attr {lamKind, typeAttrs}) fvs impParams expParams defaultParams e@(m :< _) =
-  case lamKind of
-    LK.Fix _ isDestinationPassing (_, _k, recFuncName, codType) -> do
-      let mxts = impParams ++ expParams ++ map fst defaultParams
-      closureID <- liftIO $ freshLocalNameID h (currentFunction context)
-      let globalFuncName = DD.getMuDD (currentFunction context) recFuncName closureID
-      let appParams = fvs ++ mxts
-      let appArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) appParams
-      let argumentConventions = map argumentConventionOfBinder appParams
-      let baseConv = if isDestinationPassing then CC.destination codType else CC.normal
-      let globalFuncConv = CC.withArguments argumentConventions baseConv
-      let arity = Arity.fromInt $ length appArgs
-      let globalFuncAttr = AttrVG.Attr {arity, isConstLike = False, isDestinationPassing}
-      localFuncAttr <- do
-        c <- liftIO $ Gensym.newCount (gensymHandle h)
-        return $
-          AttrL.Attr {lamKind = LK.Normal (Just (Ident.toText recFuncName)) isDestinationPassing codType, typeAttrs, identity = c}
-      let selfInDefaults = any (S.member recFuncName . freeVars . snd) defaultParams
-      let localFuncMakerName = DD.getLocalFuncMakerDD globalFuncName
-      let localFuncMakerAttr = AttrVG.Attr {arity = Arity.fromInt (length fvs), isConstLike = False, isDestinationPassing = False}
-      let localFuncMakerConv = CC.withArguments (map argumentConventionOfBinder fvs) CC.normal
-      let localFuncMakerArgs = map (\(mx, _, x, _) -> mx :< TM.Var x) fvs
-      let localFuncMakerCall = m :< TM.PiElim noTrace localFuncMakerConv (m :< TM.VarGlobal localFuncMakerAttr localFuncMakerName) [] localFuncMakerArgs []
-      let selfInDefaultsSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue localFuncMakerCall)
-      defaultParams' <-
-        if selfInDefaults
-          then liftIO $ Subst.substDefaultValues (substHandle h) selfInDefaultsSubst defaultParams
-          else return defaultParams
-      let localFunc =
-            m
-              :< TM.PiIntro
-                localFuncAttr
-                impParams
-                expParams
-                defaultParams'
-                (m :< TM.PiElim noTrace globalFuncConv (m :< TM.VarGlobal globalFuncAttr globalFuncName) [] appArgs [])
-      when selfInDefaults $ do
-        registerLiftedFunction h localFuncMakerName fvs Nothing (return localFunc)
-      let recFuncSubst = Subst.termOnly $ IntMap.singleton (Ident.toInt recFuncName) (Subst.TermValue localFunc)
-      let destCodType = if isDestinationPassing then Just codType else Nothing
-      registerLiftedFunction h globalFuncName appParams destCodType $ do
-        liftIO $ Subst.subst (substHandle h) recFuncSubst e
-      clarifyTerm h context localFunc
-    LK.Normal mName isDestinationPassing codType -> do
-      let destCodType = if isDestinationPassing then Just codType else Nothing
-      clarifyClosure h context mName destCodType fvs impParams expParams defaultParams e
+  App Context
+liftLetRec h context m attr mxt@(_, _, x, _) impParams expParams defaultParams e = do
+  let AttrL.Attr {name, isDestinationPassing, codType} = attr
+  let fvs = TM.chainOfLocalDef (chainEnv context) mxt (m :< TM.PiIntro attr impParams expParams defaultParams e)
+  globalFuncID <- liftIO $ freshLocalNameID h (currentFunction context)
+  closureID <- liftIO $ freshLocalNameID h (currentFunction context)
+  let globalFuncName = DD.getMuDD (currentFunction context) x globalFuncID
+  let closureName = DD.getLambdaDD (currentFunction context) name closureID
+  let fixedParams = impParams ++ expParams
+  let mxts = fixedParams ++ map fst defaultParams
+  let destCodType = if isDestinationPassing then Just codType else Nothing
+  let defaultValues = defaultLabelValues closureName fixedParams defaultParams
+  shape <- makeClosureShape h context closureName destCodType fvs mxts defaultValues
+  let context' = insertLocalFunction x shape context
+  registerDefaultFunctions h context' closureName fvs impParams expParams defaultParams
+  let appParams = fvs ++ mxts
+  let baseConv = if isDestinationPassing then CC.destination codType else CC.normal
+  let globalFuncConv = CC.withArguments (map argumentConventionOfBinder appParams) baseConv
+  let globalFuncAttr = AttrVG.Attr {arity = Arity.fromInt (length appParams), isConstLike = False, isDestinationPassing}
+  let callGlobalFunc = m :< TM.PiElim noTrace globalFuncConv (m :< TM.VarGlobal globalFuncAttr globalFuncName) [] (toVars appParams) []
+  callGlobalFunc' <- clarifyTerm h (setCurrentFunction closureName $ extendContext mxts context') callGlobalFunc
+  registerClosureCode h context' shape O.Transparent (getSourceFlags mxts) callGlobalFunc'
+  registerLiftedFunction h context' globalFuncName appParams destCodType e
+  return context'
+
+toVars :: [BinderF TM.Type] -> [TM.Term]
+toVars =
+  map (\(mx, _, x, _) -> mx :< TM.Var x)
 
 clarifyClosure ::
   Handle ->
@@ -1571,30 +1588,32 @@ clarifyClosure h context mName destCodType fvs impParams expParams defaultParams
   let mxts = impParams ++ expParams ++ map fst defaultParams
   closureID <- liftIO $ freshLocalNameID h (currentFunction context)
   let name = DD.getLambdaDD (currentFunction context) mName closureID
-  defaultValues <- registerDefaultFunctions h context name fvs impParams expParams defaultParams
+  registerDefaultFunctions h context name fvs impParams expParams defaultParams
+  let defaultValues = defaultLabelValues name (impParams ++ expParams) defaultParams
   let lambdaContext = setCurrentFunction name $ extendContext mxts context
   e' <- clarifyTerm h lambdaContext e
   returnClosure h context closureID mName O.Transparent destCodType fvs mxts (getSourceFlags mxts) defaultValues e'
 
 registerLiftedFunction ::
   Handle ->
+  Context ->
   DD.DefiniteDescription ->
   [BinderF TM.Type] ->
   Maybe TM.Type ->
-  App TM.Term ->
+  TM.Term ->
   App ()
-registerLiftedFunction h name binders destCodType makeBody = do
+registerLiftedFunction h context name binders destCodType body = do
   isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
   unless isAlreadyRegistered $ do
-    body <- makeBody
-    (params, body') <- clarifyBinderBody h (newContext name) binders body
+    let bodyContext = setCurrentFunction name context
+    (params, body') <- clarifyBinderBody h bodyContext binders body
     envParam <- liftIO $ makeEnvParam h
     switchParam <- liftIO $ makeSwitchParam h
     let suffixParams = [fst envParam, fst switchParam]
     (destParam, body'') <-
       case destCodType of
         Just codType -> do
-          codType' <- clarifyType h (extendContext binders $ newContext name) codType
+          codType' <- clarifyType h (extendContext binders bodyContext) codType
           liftIO $ toDestinationPassing h codType' body'
         Nothing ->
           return (Nothing, body')
@@ -1672,27 +1691,64 @@ returnClosure ::
   C.Comp -> -- the `e` in `lam (x1, ..., xn). e`
   App C.Comp
 returnClosure h context lamID mName opacity destCodType fvs xts sourceFlags defaultValues e = do
-  fvs'' <- dropFst <$> clarifyBinder h context fvs
-  xts'' <- dropFst <$> clarifyBinder h context xts
-  envLayout <- closureEnvLayout h fvs
   let name = DD.getLambdaDD (currentFunction context) mName lamID
-  fvEnvSigma <- liftIO $ Sigma.closureEnvMux (sigmaHandle h) name envLayout fvs'' defaultValues
-  let fvEnv = C.SigmaIntro envLayout (map (C.VarLocal . fst) fvs'')
-  let arity = Arity.fromInt $ length xts'' + if isJust destCodType then 3 else 2
-  isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) name
-  unless isAlreadyRegistered $ do
-    let codTypeContext = setCurrentFunction name $ extendContext (fvs ++ xts) context
-    destCodType' <- mapM (clarifyType h codTypeContext) destCodType
-    let params = zipWith (\isSource param -> ClosureParam {paramBinder = Linearize.owned param, paramIsSource = isSource}) sourceFlags xts''
-    liftIO $ registerClosure h name opacity destCodType' params envLayout fvs'' e
+  shape <- makeClosureShape h context name destCodType fvs xts defaultValues
+  registerClosureCode h context shape opacity sourceFlags e
+  return $ closureOf h shape
+
+makeClosureShape ::
+  Handle ->
+  Context ->
+  DD.DefiniteDescription ->
+  Maybe TM.Type ->
+  [BinderF TM.Type] ->
+  [BinderF TM.Type] ->
+  [C.Value] ->
+  App ClosureShape
+makeClosureShape h context name destCodType fvs xts defaultValues = do
+  env <- dropFst <$> clarifyBinder h context fvs
+  envLayout <- closureEnvLayout h fvs
+  envMux <- liftIO $ Sigma.closureEnvMux (sigmaHandle h) name envLayout env defaultValues
   return $
-    C.UpIntro $
-      C.SigmaIntro
-        (DI.closureLayout (dataSize h))
-        [ fvEnvSigma,
-          fvEnv,
-          C.VarGlobal name arity
-        ]
+    ClosureShape
+      { shapeName = name,
+        shapeFreeVars = fvs,
+        shapeParams = xts,
+        shapeDestCodType = destCodType,
+        shapeEnvLayout = envLayout,
+        shapeEnv = env,
+        shapeEnvMux = envMux
+      }
+
+registerClosureCode ::
+  Handle ->
+  Context ->
+  ClosureShape ->
+  O.Opacity ->
+  [Bool] ->
+  C.Comp ->
+  App ()
+registerClosureCode h context shape opacity sourceFlags e = do
+  let ClosureShape {shapeName, shapeFreeVars, shapeParams, shapeDestCodType, shapeEnvLayout, shapeEnv} = shape
+  isAlreadyRegistered <- liftIO $ AuxEnv.checkIfAlreadyRegistered (auxEnvHandle h) shapeName
+  unless isAlreadyRegistered $ do
+    xts'' <- dropFst <$> clarifyBinder h context shapeParams
+    let codTypeContext = setCurrentFunction shapeName $ extendContext (shapeFreeVars ++ shapeParams) context
+    destCodType' <- mapM (clarifyType h codTypeContext) shapeDestCodType
+    let params = zipWith (\isSource param -> ClosureParam {paramBinder = Linearize.owned param, paramIsSource = isSource}) sourceFlags xts''
+    liftIO $ registerClosure h shapeName opacity destCodType' params shapeEnvLayout shapeEnv e
+
+closureOf :: Handle -> ClosureShape -> C.Comp
+closureOf h shape = do
+  let ClosureShape {..} = shape
+  let arity = Arity.fromInt $ length shapeParams + if isJust shapeDestCodType then 3 else 2
+  C.UpIntro $
+    C.SigmaIntro
+      (DI.closureLayout (dataSize h))
+      [ shapeEnvMux,
+        C.SigmaIntro shapeEnvLayout (map (C.VarLocal . fst) shapeEnv),
+        C.VarGlobal shapeName arity
+      ]
 
 closureEnvLayout :: Handle -> [BinderF TM.Type] -> App CL.CellLayout
 closureEnvLayout h fvs = do

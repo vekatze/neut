@@ -33,6 +33,7 @@ import Language.Common.Foreign
 import Language.Common.HoleID
 import Language.Common.Ident
 import Language.Common.ImpArgs qualified as ImpArgs
+import Language.Common.LocalDefKind qualified as LDK
 import Language.Common.Magic (WeakMagic (..))
 import Language.Common.Noema qualified as N
 import Language.Common.PiKind (PiKind)
@@ -81,6 +82,15 @@ data WeakTermF a
   | TauIntro WeakType
   | TauElim (Hint, VK.VarKind, Ident) a a
   | Let (BinderF WeakType) a a
+  | LetRec
+      LDK.LocalDefKind
+      (AttrL.AttrF AS.AttrSpec WeakType)
+      (BinderF WeakType)
+      [BinderF WeakType]
+      [BinderF WeakType]
+      [(BinderF WeakType, WeakTerm)]
+      a
+      a
   | LetType (Hint, Ident) WeakType a
   | Invoke [DD.DefiniteDescription] a
   | Prim (WPV.WeakPrimValue WeakType)

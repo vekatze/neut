@@ -2943,6 +2943,18 @@ Here, a "compile-time value" is a term whose reduced form satisfies all the foll
 - It is evaluated to the end, including the types in it
 - It has no free variables, including free type variables
 
+For a term-level `define`, only the captured variables count as free variables:
+
+```neut
+define make-step() -> $(int) -> int {
+  define step(n: int) -> int {
+    add-int(n, 1)
+  };
+  // OK: `step` captures no variables
+  embed {step}
+}
+```
+
 ## `pack-type`
 
 `pack-type {t}` turns a type `t` into a term of type `type`.

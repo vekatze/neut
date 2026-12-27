@@ -2,9 +2,7 @@ module Language.WeakTerm.FreeVars (freeVars, freeVarsType) where
 
 import Control.Comonad.Cofree
 import Data.Foldable (toList)
-import Data.Maybe
 import Data.Set qualified as S
-import Language.Common.Attr.Lam qualified as AttrL
 import Language.Common.Binder
 import Language.Common.DecisionTree qualified as DT
 import Language.Common.Ident
@@ -18,10 +16,8 @@ freeVars term =
       S.singleton x
     _ :< WT.VarGlobal {} ->
       S.empty
-    _ :< WT.PiIntro k _ expParams defaultParams e -> do
-      removeBinders expParams $
-        removeBinders (catMaybes [AttrL.fromAttr k]) $
-          freeVarsDefaultParams defaultParams (freeVars e)
+    _ :< WT.PiIntro _ _ expParams defaultParams e ->
+      freeVarsLambda expParams defaultParams e
     _ :< WT.PiElim _ e _ expArgs defaultArgs ->
       S.unions $ freeVars e : map freeVars (toList defaultArgs ++ expArgs)
     _ :< WT.PiElimExact e ->
@@ -51,6 +47,8 @@ freeVars term =
       S.empty
     _ :< WT.Let mxt e1 e2 ->
       S.union (freeVars e1) (removeBinders [mxt] (freeVars e2))
+    _ :< WT.LetRec _ _ mxt _ expParams defaultParams e cont ->
+      removeBinders [mxt] $ S.union (freeVarsLambda expParams defaultParams e) (freeVars cont)
     _ :< WT.TauElim _ e1 e2 ->
       S.union (freeVars e1) (freeVars e2)
     _ :< WT.LetType _ _ e ->
@@ -63,6 +61,10 @@ freeVars term =
       foldMap freeVars magic
     _ :< WT.Annotation _ _ e ->
       freeVars e
+
+freeVarsLambda :: [BinderF WT.WeakType] -> [(BinderF WT.WeakType, WT.WeakTerm)] -> WT.WeakTerm -> S.Set Ident
+freeVarsLambda expParams defaultParams e =
+  removeBinders expParams $ freeVarsDefaultParams defaultParams (freeVars e)
 
 freeVarsDefaultParams :: [(BinderF WT.WeakType, WT.WeakTerm)] -> S.Set Ident -> S.Set Ident
 freeVarsDefaultParams defaultParams zs =

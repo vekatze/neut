@@ -4,6 +4,7 @@ import {
   core::rc {rc},
   this::attribute,
   this::capture,
+  this::local-define,
   this::pi-keyword,
   this::pi-term,
 }
@@ -179,5 +180,6 @@ define main() -> unit {
   this::pi-keyword::test-local-keywords();
   this::pi-keyword::test-function();
   this::capture::test-capture();
-  this::attribute::test-attribute()
+  this::attribute::test-attribute();
+  this::local-define::test-local-define()
 }
