@@ -916,9 +916,9 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
     then residualTree
     else do
       case decisionTree of
-        DT.Leaf _ letSeq e -> do
+        DT.Leaf _ e -> do
           hLeaf <- resolveCursorContext m (withNormalized (zip os es') h) cursorContext
-          expand hLeaf (TM.fromLetSeq letSeq e)
+          expand hLeaf e
         DT.Unreachable ->
           registerResidual h $ m :< TM.DataElim traceID isNoetic residualOets DT.Unreachable
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
@@ -1156,11 +1156,10 @@ inlineDecisionTree ::
   App (DT.DecisionTree TM.Type TM.Term)
 inlineDecisionTree h tree =
   case tree of
-    DT.Leaf xs letSeq e -> do
+    DT.Leaf xs e -> do
       xs' <- liftIO $ concat <$> mapM (resolveLeafVar h) xs
-      (letSeq', hLet) <- inlineLetSeq h letSeq
-      e' <- inline' hLet e
-      return $ DT.Leaf xs' letSeq' e'
+      e' <- inline' h e
+      return $ DT.Leaf xs' e'
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch (cursorVar, cursor) clauseList -> do

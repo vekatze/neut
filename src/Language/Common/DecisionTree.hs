@@ -22,7 +22,7 @@ import Logger.Hint
 
 -- t: type parameter, a: term parameter
 data DecisionTree t a
-  = Leaf [Ident] [(BinderF t, a)] a
+  = Leaf [Ident] a
   | Unreachable
   | Switch (Ident, t) (CaseList t a)
   deriving (Functor, Foldable, Traversable)

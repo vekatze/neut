@@ -148,8 +148,8 @@ chainOfTypeBinder tenv binder ts =
 chainOfDecisionTree :: ChainEnv -> Hint -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree tenv m tree =
   case tree of
-    DT.Leaf xs letSeq e -> do
-      concatMap (chainOfVar tenv m) xs ++ chainOf' tenv (TM.fromLetSeq letSeq e)
+    DT.Leaf xs e -> do
+      concatMap (chainOfVar tenv m) xs ++ chainOf' tenv e
     DT.Unreachable ->
       []
     DT.Switch (cursor, _) caseList ->

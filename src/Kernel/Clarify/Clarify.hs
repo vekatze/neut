@@ -1194,9 +1194,8 @@ clarifyDecisionTree ::
   App (C.Comp, [BinderF TM.Type])
 clarifyDecisionTree h context isNoetic typeArgsMap inlineFieldMap tree =
   case tree of
-    DT.Leaf consumedCursorList letSeq cont@(m :< _) -> do
+    DT.Leaf consumedCursorList leaf@(m :< _) -> do
       let chain = TM.chainOfDecisionTree (chainEnv context) m tree
-      let leaf = TM.fromLetSeq letSeq cont
       cont' <- clarifyTerm h context leaf
       (cont'', dataChain) <- tidyCursorList h context isNoetic typeArgsMap inlineFieldMap consumedCursorList cont'
       if isNoetic

@@ -129,8 +129,8 @@ freeVarsBinderType binder zs =
 freeVarsDecisionTree :: DT.DecisionTree TM.Type TM.Term -> S.Set Ident
 freeVarsDecisionTree tree =
   case tree of
-    DT.Leaf _ letSeq e ->
-      freeVars (TM.fromLetSeq letSeq e)
+    DT.Leaf _ e ->
+      freeVars e
     DT.Unreachable ->
       S.empty
     DT.Switch (_, cursor) caseList ->

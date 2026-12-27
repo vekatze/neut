@@ -433,10 +433,8 @@ analyzeDecisionTree ::
   App [AffineConstraint]
 analyzeDecisionTree h tree =
   case tree of
-    DT.Leaf _ letSeq body -> do
-      (cs1, h') <- analyzeLet h letSeq
-      cs2 <- analyze h' body
-      return $ cs1 ++ cs2
+    DT.Leaf _ body ->
+      analyze h body
     DT.Unreachable -> do
       return []
     DT.Switch (_, cursorType) caseList -> do

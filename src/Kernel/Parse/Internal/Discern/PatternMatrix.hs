@@ -130,7 +130,7 @@ compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
           let occurrences' = map (\(mo, o) -> mo :< WT.Var o) $ V.toList occurrences
           cursorVars <- liftIO $ mapM (castToNoemaIfNecessary h isNoetic) occurrences'
           letSeq <- liftIO $ asLetSeq h $ zip usedVars cursorVars
-          return $ DT.Leaf freedVars (letSeq ++ innerLetSeq) body
+          return $ DT.Leaf freedVars $ WT.fromLetSeq (letSeq ++ innerLetSeq) body
         Left (mCol, i) -> do
           if i > 0
             then do

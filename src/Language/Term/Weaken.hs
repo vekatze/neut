@@ -268,10 +268,8 @@ weakenPrimValue prim =
 weakenDecisionTree :: DT.DecisionTree TM.Type TM.Term -> DT.DecisionTree WT.WeakType WT.WeakTerm
 weakenDecisionTree tree =
   case tree of
-    DT.Leaf xs letSeq e -> do
-      let letSeq' = map (bimap weakenTypeBinder weaken) letSeq
-      let e' = weaken e
-      DT.Leaf xs letSeq' e'
+    DT.Leaf xs e ->
+      DT.Leaf xs (weaken e)
     DT.Unreachable ->
       DT.Unreachable
     DT.Switch (cursorVar, cursor) caseList -> do

@@ -1166,10 +1166,9 @@ checkDecisionTree ::
   App (DT.DecisionTree WT.WeakType WT.WeakTerm)
 checkDecisionTree m h answerType tree =
   case tree of
-    DT.Leaf ys letSeq body -> do
-      letSeq' <- mapM (uncurry (elaborateLetBinding h)) letSeq
+    DT.Leaf ys body -> do
       body' <- check h body answerType
-      return $ DT.Leaf ys letSeq' body'
+      return $ DT.Leaf ys body'
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch (cursor, _) (fallbackClause, clauseList) -> do

@@ -146,10 +146,9 @@ compressLet = compressDefaultParam
 compressDecisionTree :: TraceMode -> DT.DecisionTree TM.Type TM.Term -> State IntSet.IntSet (DT.DecisionTree TM.Type (Cofree TM.TermF ()))
 compressDecisionTree traceMode tree = do
   case tree of
-    DT.Leaf xs letSeq e -> do
-      letSeq' <- mapM (compressLet traceMode) letSeq
+    DT.Leaf xs e -> do
       e' <- compressWithTrace traceMode e
-      return $ DT.Leaf xs letSeq' e'
+      return $ DT.Leaf xs e'
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch cursor caseList -> do

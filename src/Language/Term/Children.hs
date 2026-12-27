@@ -63,8 +63,8 @@ globalNames (_ :< node) =
 decisionTreeTerms :: DT.DecisionTree t TM.Term -> [TM.Term]
 decisionTreeTerms tree = do
   case tree of
-    DT.Leaf _ letSeq body ->
-      map snd letSeq ++ [body]
+    DT.Leaf _ body ->
+      [body]
     DT.Unreachable ->
       []
     DT.Switch _ (fallback, cases) ->

@@ -14,7 +14,6 @@ import Control.Monad
 import Control.Monad.Except (MonadError (catchError, throwError))
 import Control.Monad.IO.Class
 import Data.Bifunctor
-import Data.Bitraversable (bimapM)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Foldable (toList)
@@ -1575,10 +1574,9 @@ elaborateDecisionTree ::
   App (DT.DecisionTree TM.Type TM.Term)
 elaborateDecisionTree h ctx mOrig m tree =
   case tree of
-    DT.Leaf xs letSeq body -> do
-      letSeq' <- mapM (bimapM (elaborateWeakBinder h) (elaborate' h)) letSeq
+    DT.Leaf xs body -> do
       body' <- elaborate' h body
-      return $ DT.Leaf xs letSeq' body'
+      return $ DT.Leaf xs body'
     DT.Unreachable ->
       return DT.Unreachable
     DT.Switch (cursor, cursorType) (fallbackClause, clauseList) -> do
