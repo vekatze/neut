@@ -194,6 +194,12 @@ enterTypeBinder h (m, k, x, t) = do
     Nothing ->
       return $ recordBinder (m, k, x, t) $ withoutPendingTypes [x] h
 
+enterCursor :: Handle -> BinderF TM.Type -> App (BinderF TM.Type, Handle)
+enterCursor h binder = do
+  (cursorBinder, h') <- enterBinder h binder
+  let cursorEntry = (Ident.toInt $ getBinderIdent binder, Cursor $ getBinderIdent cursorBinder)
+  return (cursorBinder, withPendingTerms [cursorEntry] h')
+
 recordBinder :: BinderF TM.Type -> Handle -> (BinderF TM.Type, Handle)
 recordBinder binder h =
   (binder, withBinders [binder] h)
@@ -210,14 +216,14 @@ getBinderRenaming h x = do
       modifyIORef' (emittedBinders h) (IntSet.insert (Ident.toInt x))
       return Nothing
 
-enterBinders :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
-enterBinders h binders =
+enterCursors :: Handle -> [BinderF TM.Type] -> App ([BinderF TM.Type], Handle)
+enterCursors h binders =
   case binders of
     [] ->
       return ([], h)
     binder : rest -> do
-      (binder', h') <- enterBinder h binder
-      (rest', h'') <- enterBinders h' rest
+      (binder', h') <- enterCursor h binder
+      (rest', h'') <- enterCursors h' rest
       return (binder' : rest', h'')
 
 withPendingTerms :: [(Int, PendingTerm)] -> Handle -> Handle
@@ -252,6 +258,8 @@ lookupPendingTerm h m x =
           return $ Just e
         RenamedTerm x' ->
           return $ Just $ asValue $ m :< TM.Var x'
+        Cursor x' ->
+          return $ Just $ Normal (m :< TM.Var x') False
 
 lookupPendingType :: Handle -> Hint -> Ident -> IO (Maybe TM.Type)
 lookupPendingType h m x =
@@ -273,6 +281,8 @@ toTermSubstEntry entry =
       Subst.TermValue (normalTerm e)
     RenamedTerm x' ->
       Subst.TermRenaming x'
+    Cursor x' ->
+      Subst.TermRenaming x'
 
 resolveLeafVar :: Handle -> Ident -> IO [Ident]
 resolveLeafVar h x =
@@ -284,17 +294,14 @@ resolveLeafVar h x =
       case pendingEntry of
         RenamedTerm x' ->
           return [x']
+        Cursor x' ->
+          return [x']
         Normalized {} ->
           return []
 
 resolveCursorVar :: Handle -> Ident -> IO Ident
 resolveCursorVar h x =
-  case IntMap.lookup (Ident.toInt x) (pendingTerms h) of
-    Just (Pending {pendingSerial, pendingEntry = RenamedTerm x'}) -> do
-      recordPendingUse h pendingSerial
-      return x'
-    _ ->
-      return x
+  fromMaybe x . listToMaybe <$> resolveLeafVar h x
 
 recordPendingUse :: Handle -> Int -> IO ()
 recordPendingUse h serial =
@@ -900,7 +907,7 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
   let (os, es', ts') = unzip3 oets'
   let residualOets = zip3 os (map normalTerm es') ts'
   let residualTree = do
-        (cursorBinders, hOs) <- enterBinders h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
+        (cursorBinders, hOs) <- enterCursors h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
         hResidual <- resolveCursorContext m hOs cursorContext
         decisionTree' <- inlineDecisionTree hResidual decisionTree
         let os' = map getBinderIdent cursorBinders
@@ -1185,7 +1192,7 @@ inlineCase h decisionCase = do
       dataTerms' <- mapM (inlineType' h) dataTerms
       dataTypes' <- mapM (inlineType' h) dataTypes
       (consImpBinders', hImp) <- inlineTypeParams h consImpBinders
-      (consBinders', hArgs) <- inlineTermBinders hImp consBinders
+      (consBinders', hArgs) <- inlineBinders enterCursor hImp consBinders
       cont' <- inlineDecisionTree hArgs cont
       return $
         DT.ConsCase
