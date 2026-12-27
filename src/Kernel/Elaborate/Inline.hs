@@ -23,6 +23,7 @@ import Data.Map.Strict qualified as OrdMap
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as S
 import Data.Text qualified as T
+import Data.Traversable (mapAccumM)
 import Gensym.Gensym qualified as Gensym
 import Kernel.Common.Handle.Global.Data qualified as Data
 import Kernel.Common.Handle.Global.Def (DefInfo (..), DefKind (..))
@@ -890,13 +891,15 @@ type Scrutinee =
   (Ident, Normal, TM.Type)
 
 data OpenedScrutinee = OpenedScrutinee
-  { constructor :: [Normal] -> Normal,
+  { openedValue :: Normal,
+    constructor :: [Normal] -> Normal,
     arguments :: [Ident]
   }
 
 data Scrutinees = Scrutinees
   { closedScrutinees :: [Scrutinee],
     openedScrutinees :: [(Ident, OpenedScrutinee)],
+    cursorAliases :: IntMap.IntMap (Ident, Ident),
     openedTypes :: [(Ident, TM.Type)]
   }
 
@@ -917,6 +920,7 @@ reduceDataElim h m traceID isNoetic oets decisionTree = do
         Scrutinees
           { closedScrutinees = oets,
             openedScrutinees = [],
+            cursorAliases = IntMap.empty,
             openedTypes = []
           }
   if isNoetic || isInsideBoundaryQuote h
@@ -927,7 +931,7 @@ reduceDataElim h m traceID isNoetic oets decisionTree = do
         DT.Leaf _ e -> do
           let hOpened = withTypeValues (openedTypes scrutinees') h
           bindScrutinees hOpened m (closedScrutinees scrutinees') $ \hClosed -> do
-            hLeaf <- resolveOpenedScrutinees m hClosed (openedScrutinees scrutinees')
+            hLeaf <- resolveOpenedScrutineesAndAliases m hClosed scrutinees'
             expand hLeaf e
         _ ->
           residualizeDataElim h m traceID isNoetic scrutinees' decisionTree'
@@ -947,7 +951,7 @@ residualizeDataElim h m traceID isNoetic scrutinees decisionTree = do
   let (os, es, ts) = unzip3 residual
   let hOpened = withNormalized [(o, e) | (o, e, _) <- substituted] $ withTypeValues (openedTypes scrutinees) h
   (cursorBinders, hOs) <- enterCursors hOpened $ zipWith (\o t -> (m, VK.normal, o, t)) os ts
-  hResidual <- resolveOpenedScrutinees m hOs (openedScrutinees scrutinees)
+  hResidual <- resolveOpenedScrutineesAndAliases m hOs scrutinees
   decisionTree' <- inlineDecisionTree hResidual decisionTree
   let os' = map getBinderIdent cursorBinders
   registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es) ts) decisionTree'
@@ -976,26 +980,42 @@ resolveKnownSwitches h scrutinees tree =
       return (scrutinees, tree)
     DT.Unreachable ->
       return (scrutinees, tree)
-    DT.Switch (cursor, _) (fallbackTree, caseList) -> do
-      known <- lookupKnownValue h scrutinees cursor
+    DT.Switch (cursor, cursorType) (fallbackTree, caseList) -> do
+      let cursor' = resolveCursorAlias scrutinees cursor
+      known <- lookupKnownValue h scrutinees cursor'
       case known of
         Just (e, KnownData disc consImpTypes consArgs constructor) -> do
           stepDataElim h
           case findClause disc caseList of
-            Nothing -> do
-              scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
-              resolveKnownSwitches h scrutinees' fallbackTree
+            Nothing ->
+              resolveKnownSwitches h scrutinees fallbackTree
             Just (consImpVars, fields, cont) -> do
               let scrutinees' = scrutinees {openedTypes = zip consImpVars consImpTypes ++ openedTypes scrutinees}
-              scrutinees'' <- openScrutinee h scrutinees' cursor constructor consArgs fields
+              scrutinees'' <- openScrutinee h scrutinees' cursor' e constructor consArgs fields
               resolveKnownSwitches h scrutinees'' cont
         Just (e, KnownLiteral size literal)
           | all DT.isLiteralCase caseList -> do
               stepDataElim h
-              scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
+              scrutinees' <- openScrutinee h scrutinees cursor' e (const e) [] []
               resolveKnownSwitches h scrutinees' $ fromMaybe fallbackTree $ findLiteralClause size literal caseList
-        _ ->
-          return (scrutinees, tree)
+        _ -> do
+          (scrutinees', fallbackTree') <- resolveKnownSwitches h scrutinees fallbackTree
+          (scrutinees'', caseList') <- mapAccumM (resolveKnownSwitchesInCase h) scrutinees' caseList
+          return (scrutinees'', DT.Switch (cursor', cursorType) (fallbackTree', caseList'))
+
+resolveKnownSwitchesInCase ::
+  Handle ->
+  Scrutinees ->
+  DT.Case TM.Type TM.Term ->
+  App (Scrutinees, DT.Case TM.Type TM.Term)
+resolveKnownSwitchesInCase h scrutinees decisionCase =
+  case decisionCase of
+    DT.LiteralCase mPat literal cont -> do
+      (scrutinees', cont') <- resolveKnownSwitches h scrutinees cont
+      return (scrutinees', DT.LiteralCase mPat literal cont')
+    DT.ConsCase record -> do
+      (scrutinees', cont') <- resolveKnownSwitches h scrutinees $ DT.cont record
+      return (scrutinees', DT.ConsCase record {DT.cont = cont'})
 
 stepDataElim :: Handle -> App ()
 stepDataElim h = do
@@ -1004,12 +1024,16 @@ stepDataElim h = do
 
 lookupKnownValue :: Handle -> Scrutinees -> Ident -> App (Maybe (Normal, KnownValue))
 lookupKnownValue h scrutinees cursor =
-  case lookupSplit cursor $ closedScrutinees scrutinees of
+  case lookup cursor $ openedScrutinees scrutinees of
+    Just (OpenedScrutinee {openedValue}) ->
+      return $ (openedValue,) <$> asKnownValue openedValue
     Nothing ->
-      return Nothing
-    Just ((e, cursorType), _) -> do
-      e' <- reflectLiteral h cursorType e
-      return $ (e',) <$> asKnownValue e'
+      case lookupSplit cursor $ closedScrutinees scrutinees of
+        Nothing ->
+          return Nothing
+        Just ((e, cursorType), _) -> do
+          e' <- reflectLiteral h cursorType e
+          return $ (e',) <$> asKnownValue e'
 
 asKnownValue :: Normal -> Maybe KnownValue
 asKnownValue e =
@@ -1026,20 +1050,30 @@ openScrutinee ::
   Handle ->
   Scrutinees ->
   Ident ->
+  Normal ->
   ([Normal] -> Normal) ->
   [Normal] ->
   [(Ident, TM.Type)] ->
   App Scrutinees
-openScrutinee h scrutinees cursor constructor consArgs fields = do
+openScrutinee h scrutinees cursor e constructor consArgs fields = do
   let fieldCursors = map fst fields
-  fieldTypes <- mapM (inlineType' (withTypeValues (openedTypes scrutinees) h) . snd) fields
-  let closed = maybe (closedScrutinees scrutinees) snd $ lookupSplit cursor $ closedScrutinees scrutinees
-  let opened = OpenedScrutinee {constructor, arguments = fieldCursors}
-  return $
-    scrutinees
-      { closedScrutinees = closed ++ zip3 fieldCursors consArgs fieldTypes,
-        openedScrutinees = (cursor, opened) : openedScrutinees scrutinees
-      }
+  case lookup cursor $ openedScrutinees scrutinees of
+    Just (OpenedScrutinee {arguments}) -> do
+      let aliases = IntMap.fromList [(Ident.toInt x, (x, y)) | (x, y) <- zip fieldCursors arguments, x /= y]
+      return $ scrutinees {cursorAliases = IntMap.union aliases $ cursorAliases scrutinees}
+    Nothing -> do
+      fieldTypes <- mapM (inlineType' (withTypeValues (openedTypes scrutinees) h) . snd) fields
+      let closed = maybe (closedScrutinees scrutinees) snd $ lookupSplit cursor $ closedScrutinees scrutinees
+      let opened = OpenedScrutinee {openedValue = e, constructor, arguments = fieldCursors}
+      return $
+        scrutinees
+          { closedScrutinees = closed ++ zip3 fieldCursors consArgs fieldTypes,
+            openedScrutinees = (cursor, opened) : openedScrutinees scrutinees
+          }
+
+resolveCursorAlias :: Scrutinees -> Ident -> Ident
+resolveCursorAlias scrutinees cursor =
+  maybe cursor snd $ IntMap.lookup (Ident.toInt cursor) (cursorAliases scrutinees)
 
 --  handle: {x := e1, y := e2}
 --  opened: [ (z, (\a   -> Bar(a),    [y]))
@@ -1050,6 +1084,11 @@ openScrutinee h scrutinees cursor constructor consArgs fields = do
 --    , z := Bar(e2)
 --    , w := Foo(Bar(e2), e1)
 --    }
+resolveOpenedScrutineesAndAliases :: Hint -> Handle -> Scrutinees -> App Handle
+resolveOpenedScrutineesAndAliases m h scrutinees = do
+  h' <- resolveOpenedScrutinees m h $ openedScrutinees scrutinees
+  return $ foldr resolveAlias h' $ cursorAliases scrutinees
+
 resolveOpenedScrutinees :: Hint -> Handle -> [(Ident, OpenedScrutinee)] -> App Handle
 resolveOpenedScrutinees m h context =
   case context of
@@ -1059,6 +1098,11 @@ resolveOpenedScrutinees m h context =
       arguments' <- mapM (\x -> inlineNormal h (m :< TM.Var x)) arguments
       let h' = withNormalized [(cursor, constructor arguments')] h
       resolveOpenedScrutinees m h' rest
+
+resolveAlias :: (Ident, Ident) -> Handle -> Handle
+resolveAlias (alias, cursor) h = do
+  let entry = maybe (RenamedTerm cursor) pendingEntry $ IntMap.lookup (Ident.toInt cursor) (pendingTerms h)
+  withPendingTerms [(Ident.toInt alias, entry)] h
 
 asComponent :: Normal -> TM.Term -> Normal
 asComponent parent e =
