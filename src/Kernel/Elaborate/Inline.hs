@@ -889,13 +889,13 @@ inlineLocalDef h m kind attr mxt impParams expParams defaultParams e = do
 type Scrutinee =
   (Ident, Normal, TM.Type)
 
-data FactoredDataIntro = FactoredDataIntro
+data OpenedScrutinee = OpenedScrutinee
   { constructor :: [Normal] -> Normal,
     arguments :: [Ident]
   }
 
 type CursorContext =
-  [(Ident, FactoredDataIntro)]
+  [(Ident, OpenedScrutinee)]
 
 reduceDataElim ::
   Handle ->
@@ -937,7 +937,7 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
                       let constructor args = do
                             let e' = mIntro :< TM.DataIntro attr consName dataArgs consImpTypes (map normalTerm args)
                             Normal e' (all isNormalValue args)
-                      let dataIntro = FactoredDataIntro {constructor, arguments = newCursors}
+                      let dataIntro = OpenedScrutinee {constructor, arguments = newCursors}
                       let cursorContext' = (cursor, dataIntro) : cursorContext
                       continueDataElim hTyped m traceID isNoetic cursorContext' (oets'' ++ newCursorList) cont
                 term
@@ -1006,7 +1006,7 @@ resolveCursorContext m h context =
   case context of
     [] ->
       return h
-    (cursor, FactoredDataIntro {..}) : rest -> do
+    (cursor, OpenedScrutinee {..}) : rest -> do
       arguments' <- mapM (\x -> inlineNormal h (m :< TM.Var x)) arguments
       let h' = withNormalized [(cursor, constructor arguments')] h
       resolveCursorContext m h' rest
