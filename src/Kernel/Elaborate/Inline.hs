@@ -589,8 +589,7 @@ inlineNormal h term = do
       let (os, es, ts) = unzip3 oets
       es' <- mapM (inlineNormal h) es
       ts' <- mapM (inlineType' h) ts
-      let scrutinees = Scrutinees (zip3 os es' ts') [] []
-      reduceDataElim h m traceID isNoetic scrutinees decisionTree
+      reduceDataElim h m traceID isNoetic (zip3 os es' ts') decisionTree
     m :< TM.BoxIntro traceID letSeq e -> do
       (letSeq', hLet) <- inlineLetSeq h letSeq
       e' <- inline' hLet e
@@ -910,40 +909,28 @@ reduceDataElim ::
   Hint ->
   TraceID ->
   Bool ->
-  Scrutinees ->
+  [Scrutinee] ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-reduceDataElim h m traceID isNoetic scrutinees decisionTree = do
-  let residualTree = residualizeDataElim h m traceID isNoetic scrutinees decisionTree
+reduceDataElim h m traceID isNoetic oets decisionTree = do
+  let scrutinees =
+        Scrutinees
+          { closedScrutinees = oets,
+            openedScrutinees = [],
+            openedTypes = []
+          }
   if isNoetic || isInsideBoundaryQuote h
-    then residualTree
+    then residualizeDataElim h m traceID isNoetic scrutinees decisionTree
     else do
-      case decisionTree of
+      (scrutinees', decisionTree') <- resolveKnownSwitches h scrutinees decisionTree
+      case decisionTree' of
         DT.Leaf _ e -> do
-          let hOpened = withTypeValues (openedTypes scrutinees) h
-          bindScrutinees hOpened m (closedScrutinees scrutinees) $ \hClosed -> do
-            hLeaf <- resolveOpenedScrutinees m hClosed (openedScrutinees scrutinees)
+          let hOpened = withTypeValues (openedTypes scrutinees') h
+          bindScrutinees hOpened m (closedScrutinees scrutinees') $ \hClosed -> do
+            hLeaf <- resolveOpenedScrutinees m hClosed (openedScrutinees scrutinees')
             expand hLeaf e
-        DT.Unreachable ->
-          residualTree
-        DT.Switch (cursor, _) (fallbackTree, caseList) -> do
-          known <- lookupKnownValue h scrutinees cursor
-          case known of
-            Just (e, KnownData disc consImpTypes consArgs constructor) -> do
-              case findClause disc caseList of
-                Nothing -> do
-                  scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
-                  continueDataElim h m traceID isNoetic scrutinees' fallbackTree
-                Just (consImpVars, fields, cont) -> do
-                  let scrutinees' = scrutinees {openedTypes = zip consImpVars consImpTypes ++ openedTypes scrutinees}
-                  scrutinees'' <- openScrutinee h scrutinees' cursor constructor consArgs fields
-                  continueDataElim h m traceID isNoetic scrutinees'' cont
-            Just (e, KnownLiteral size literal)
-              | all DT.isLiteralCase caseList -> do
-                  scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
-                  continueDataElim h m traceID isNoetic scrutinees' $ fromMaybe fallbackTree $ findLiteralClause size literal caseList
-            _ ->
-              residualTree
+        _ ->
+          residualizeDataElim h m traceID isNoetic scrutinees' decisionTree'
 
 residualizeDataElim ::
   Handle ->
@@ -975,18 +962,42 @@ bindScrutinees h m scrutinees cont =
           cont' <- bindFloatedLocalDefs hRest $ bindScrutinees hRest m rest cont
           return $ asNormal $ m :< TM.Let binder (normalTerm e) (normalTerm cont')
 
-continueDataElim ::
+resolveKnownSwitches ::
   Handle ->
-  Hint ->
-  TraceID ->
-  Bool ->
   Scrutinees ->
   DT.DecisionTree TM.Type TM.Term ->
-  App Normal
-continueDataElim h m traceID isNoetic scrutinees decisionTree = do
+  App (Scrutinees, DT.DecisionTree TM.Type TM.Term)
+resolveKnownSwitches h scrutinees tree =
+  case tree of
+    DT.Leaf {} ->
+      return (scrutinees, tree)
+    DT.Unreachable ->
+      return (scrutinees, tree)
+    DT.Switch (cursor, _) (fallbackTree, caseList) -> do
+      known <- lookupKnownValue h scrutinees cursor
+      case known of
+        Just (e, KnownData disc consImpTypes consArgs constructor) -> do
+          stepDataElim h
+          case findClause disc caseList of
+            Nothing -> do
+              scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
+              resolveKnownSwitches h scrutinees' fallbackTree
+            Just (consImpVars, fields, cont) -> do
+              let scrutinees' = scrutinees {openedTypes = zip consImpVars consImpTypes ++ openedTypes scrutinees}
+              scrutinees'' <- openScrutinee h scrutinees' cursor constructor consArgs fields
+              resolveKnownSwitches h scrutinees'' cont
+        Just (e, KnownLiteral size literal)
+          | all DT.isLiteralCase caseList -> do
+              stepDataElim h
+              scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
+              resolveKnownSwitches h scrutinees' $ fromMaybe fallbackTree $ findLiteralClause size literal caseList
+        _ ->
+          return (scrutinees, tree)
+
+stepDataElim :: Handle -> App ()
+stepDataElim h = do
   liftIO $ incrementStep h
   detectPossibleInfiniteLoop h
-  reduceDataElim h m traceID isNoetic scrutinees decisionTree
 
 lookupKnownValue :: Handle -> Scrutinees -> Ident -> App (Maybe (Normal, KnownValue))
 lookupKnownValue h scrutinees cursor =
