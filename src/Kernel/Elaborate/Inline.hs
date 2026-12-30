@@ -927,36 +927,23 @@ reduceDataElim h m traceID isNoetic scrutinees decisionTree = do
         DT.Unreachable ->
           residualTree
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
-          case lookupSplit cursor $ closedScrutinees scrutinees of
-            Nothing ->
+          known <- lookupKnownValue h scrutinees cursor
+          case known of
+            Just (e, KnownData disc consImpTypes consArgs constructor) -> do
+              case findClause disc caseList of
+                Nothing -> do
+                  scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
+                  continueDataElim h m traceID isNoetic scrutinees' fallbackTree
+                Just (consImpVars, fields, cont) -> do
+                  let scrutinees' = scrutinees {openedTypes = zip consImpVars consImpTypes ++ openedTypes scrutinees}
+                  scrutinees'' <- openScrutinee h scrutinees' cursor constructor consArgs fields
+                  continueDataElim h m traceID isNoetic scrutinees'' cont
+            Just (e, KnownLiteral size literal)
+              | all DT.isLiteralCase caseList -> do
+                  scrutinees' <- openScrutinee h scrutinees cursor (const e) [] []
+                  continueDataElim h m traceID isNoetic scrutinees' $ fromMaybe fallbackTree $ findLiteralClause size literal caseList
+            _ ->
               residualTree
-            Just ((scrutinee, cursorType), rest) -> do
-              let remaining = scrutinees {closedScrutinees = rest}
-              e <- reflectLiteral h cursorType scrutinee
-              case asKnownValue e of
-                Just (KnownData disc consImpTypes consArgs constructor) -> do
-                  case findClause disc caseList of
-                    Nothing ->
-                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic remaining fallbackTree
-                    Just (consImpVars, fields, cont) -> do
-                      let types = zip consImpVars consImpTypes ++ openedTypes scrutinees
-                      let hTyped = withTypeValues types h
-                      fieldTypes <- mapM (inlineType' hTyped . snd) fields
-                      let fieldCursors = map fst fields
-                      let opened = OpenedScrutinee {constructor, arguments = fieldCursors}
-                      let scrutinees' =
-                            Scrutinees
-                              { closedScrutinees = rest ++ zip3 fieldCursors consArgs fieldTypes,
-                                openedScrutinees = (cursor, opened) : openedScrutinees scrutinees,
-                                openedTypes = types
-                              }
-                      continueDataElim h m traceID isNoetic scrutinees' cont
-                Just (KnownLiteral size literal)
-                  | all DT.isLiteralCase caseList -> do
-                      let cont = fromMaybe fallbackTree $ findLiteralClause size literal caseList
-                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic remaining cont
-                _ ->
-                  residualTree
 
 residualizeDataElim ::
   Handle ->
@@ -1001,6 +988,15 @@ continueDataElim h m traceID isNoetic scrutinees decisionTree = do
   detectPossibleInfiniteLoop h
   reduceDataElim h m traceID isNoetic scrutinees decisionTree
 
+lookupKnownValue :: Handle -> Scrutinees -> Ident -> App (Maybe (Normal, KnownValue))
+lookupKnownValue h scrutinees cursor =
+  case lookupSplit cursor $ closedScrutinees scrutinees of
+    Nothing ->
+      return Nothing
+    Just ((e, cursorType), _) -> do
+      e' <- reflectLiteral h cursorType e
+      return $ (e',) <$> asKnownValue e'
+
 asKnownValue :: Normal -> Maybe KnownValue
 asKnownValue e =
   case normalTerm e of
@@ -1011,6 +1007,25 @@ asKnownValue e =
       Just $ KnownData discriminant consImpTypes (map (asComponent e) consArgs) constructor
     term ->
       uncurry KnownLiteral <$> asLiteralTerm term
+
+openScrutinee ::
+  Handle ->
+  Scrutinees ->
+  Ident ->
+  ([Normal] -> Normal) ->
+  [Normal] ->
+  [(Ident, TM.Type)] ->
+  App Scrutinees
+openScrutinee h scrutinees cursor constructor consArgs fields = do
+  let fieldCursors = map fst fields
+  fieldTypes <- mapM (inlineType' (withTypeValues (openedTypes scrutinees) h) . snd) fields
+  let closed = maybe (closedScrutinees scrutinees) snd $ lookupSplit cursor $ closedScrutinees scrutinees
+  let opened = OpenedScrutinee {constructor, arguments = fieldCursors}
+  return $
+    scrutinees
+      { closedScrutinees = closed ++ zip3 fieldCursors consArgs fieldTypes,
+        openedScrutinees = (cursor, opened) : openedScrutinees scrutinees
+      }
 
 --  handle: {x := e1, y := e2}
 --  opened: [ (z, (\a   -> Bar(a),    [y]))
