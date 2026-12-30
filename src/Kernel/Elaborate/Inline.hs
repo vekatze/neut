@@ -907,13 +907,7 @@ reduceDataElim ::
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
 reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
-  let (os, es', ts') = unzip3 oets'
-  let residualTree = do
-        (cursorBinders, hOs) <- enterCursors h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
-        hResidual <- resolveCursorContext m hOs cursorContext
-        decisionTree' <- inlineDecisionTree hResidual decisionTree
-        let os' = map getBinderIdent cursorBinders
-        registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es') ts') decisionTree'
+  let residualTree = residualizeDataElim h m traceID isNoetic cursorContext oets' decisionTree
   if isNoetic || isInsideBoundaryQuote h
     then residualTree
     else do
@@ -953,6 +947,23 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
                 _ ->
                   residualTree
+
+residualizeDataElim ::
+  Handle ->
+  Hint ->
+  TraceID ->
+  Bool ->
+  CursorContext ->
+  [Scrutinee] ->
+  DT.DecisionTree TM.Type TM.Term ->
+  App Normal
+residualizeDataElim h m traceID isNoetic cursorContext oets decisionTree = do
+  let (os, es, ts) = unzip3 oets
+  (cursorBinders, hOs) <- enterCursors h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts
+  hResidual <- resolveCursorContext m hOs cursorContext
+  decisionTree' <- inlineDecisionTree hResidual decisionTree
+  let os' = map getBinderIdent cursorBinders
+  registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es) ts) decisionTree'
 
 bindScrutinees :: Handle -> Hint -> [Scrutinee] -> (Handle -> App Normal) -> App Normal
 bindScrutinees h m scrutinees cont =
