@@ -908,7 +908,6 @@ reduceDataElim ::
   App Normal
 reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
   let (os, es', ts') = unzip3 oets'
-  let residualOets = zip3 os (map normalTerm es') ts'
   let residualTree = do
         (cursorBinders, hOs) <- enterCursors h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts'
         hResidual <- resolveCursorContext m hOs cursorContext
@@ -924,7 +923,7 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
             hLeaf <- resolveCursorContext m hClosed cursorContext
             expand hLeaf e
         DT.Unreachable ->
-          registerResidual h $ m :< TM.DataElim traceID isNoetic residualOets DT.Unreachable
+          residualTree
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
           case lookupSplit cursor oets' of
             Nothing ->
