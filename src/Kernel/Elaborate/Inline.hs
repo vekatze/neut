@@ -589,7 +589,8 @@ inlineNormal h term = do
       let (os, es, ts) = unzip3 oets
       es' <- mapM (inlineNormal h) es
       ts' <- mapM (inlineType' h) ts
-      reduceDataElim h m traceID isNoetic [] (zip3 os es' ts') decisionTree
+      let scrutinees = Scrutinees (zip3 os es' ts') [] []
+      reduceDataElim h m traceID isNoetic scrutinees decisionTree
     m :< TM.BoxIntro traceID letSeq e -> do
       (letSeq', hLet) <- inlineLetSeq h letSeq
       e' <- inline' hLet e
@@ -894,8 +895,11 @@ data OpenedScrutinee = OpenedScrutinee
     arguments :: [Ident]
   }
 
-type CursorContext =
-  [(Ident, OpenedScrutinee)]
+data Scrutinees = Scrutinees
+  { closedScrutinees :: [Scrutinee],
+    openedScrutinees :: [(Ident, OpenedScrutinee)],
+    openedTypes :: [(Ident, TM.Type)]
+  }
 
 data KnownValue
   = KnownData D.Discriminant [TM.Type] [Normal] ([Normal] -> Normal)
@@ -906,45 +910,51 @@ reduceDataElim ::
   Hint ->
   TraceID ->
   Bool ->
-  CursorContext ->
-  [Scrutinee] ->
+  Scrutinees ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
-  let residualTree = residualizeDataElim h m traceID isNoetic cursorContext oets' decisionTree
+reduceDataElim h m traceID isNoetic scrutinees decisionTree = do
+  let residualTree = residualizeDataElim h m traceID isNoetic scrutinees decisionTree
   if isNoetic || isInsideBoundaryQuote h
     then residualTree
     else do
       case decisionTree of
         DT.Leaf _ e -> do
-          bindScrutinees h m oets' $ \hClosed -> do
-            hLeaf <- resolveCursorContext m hClosed cursorContext
+          let hOpened = withTypeValues (openedTypes scrutinees) h
+          bindScrutinees hOpened m (closedScrutinees scrutinees) $ \hClosed -> do
+            hLeaf <- resolveOpenedScrutinees m hClosed (openedScrutinees scrutinees)
             expand hLeaf e
         DT.Unreachable ->
           residualTree
         DT.Switch (cursor, _) (fallbackTree, caseList) -> do
-          case lookupSplit cursor oets' of
+          case lookupSplit cursor $ closedScrutinees scrutinees of
             Nothing ->
               residualTree
-            Just ((scrutinee, cursorType), oets'') -> do
+            Just ((scrutinee, cursorType), rest) -> do
+              let remaining = scrutinees {closedScrutinees = rest}
               e <- reflectLiteral h cursorType scrutinee
               case asKnownValue e of
                 Just (KnownData disc consImpTypes consArgs constructor) -> do
                   case findClause disc caseList of
                     Nothing ->
-                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
-                    Just (consImpVars, newBaseCursorList, cont) -> do
-                      let hTyped = withTypeValues (zip consImpVars consImpTypes) h
-                      newCursorTypes <- mapM (inlineType' hTyped . snd) newBaseCursorList
-                      let newCursors = map fst newBaseCursorList
-                      let newCursorList = zip3 newCursors consArgs newCursorTypes
-                      let dataIntro = OpenedScrutinee {constructor, arguments = newCursors}
-                      let cursorContext' = (cursor, dataIntro) : cursorContext
-                      continueDataElim hTyped m traceID isNoetic cursorContext' (oets'' ++ newCursorList) cont
+                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic remaining fallbackTree
+                    Just (consImpVars, fields, cont) -> do
+                      let types = zip consImpVars consImpTypes ++ openedTypes scrutinees
+                      let hTyped = withTypeValues types h
+                      fieldTypes <- mapM (inlineType' hTyped . snd) fields
+                      let fieldCursors = map fst fields
+                      let opened = OpenedScrutinee {constructor, arguments = fieldCursors}
+                      let scrutinees' =
+                            Scrutinees
+                              { closedScrutinees = rest ++ zip3 fieldCursors consArgs fieldTypes,
+                                openedScrutinees = (cursor, opened) : openedScrutinees scrutinees,
+                                openedTypes = types
+                              }
+                      continueDataElim h m traceID isNoetic scrutinees' cont
                 Just (KnownLiteral size literal)
                   | all DT.isLiteralCase caseList -> do
                       let cont = fromMaybe fallbackTree $ findLiteralClause size literal caseList
-                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
+                      continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic remaining cont
                 _ ->
                   residualTree
 
@@ -953,14 +963,14 @@ residualizeDataElim ::
   Hint ->
   TraceID ->
   Bool ->
-  CursorContext ->
-  [Scrutinee] ->
+  Scrutinees ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-residualizeDataElim h m traceID isNoetic cursorContext oets decisionTree = do
-  let (os, es, ts) = unzip3 oets
-  (cursorBinders, hOs) <- enterCursors h $ zipWith (\o t -> (m, VK.normal, o, t)) os ts
-  hResidual <- resolveCursorContext m hOs cursorContext
+residualizeDataElim h m traceID isNoetic scrutinees decisionTree = do
+  let (os, es, ts) = unzip3 $ closedScrutinees scrutinees
+  let hOpened = withTypeValues (openedTypes scrutinees) h
+  (cursorBinders, hOs) <- enterCursors hOpened $ zipWith (\o t -> (m, VK.normal, o, t)) os ts
+  hResidual <- resolveOpenedScrutinees m hOs (openedScrutinees scrutinees)
   decisionTree' <- inlineDecisionTree hResidual decisionTree
   let os' = map getBinderIdent cursorBinders
   registerResidual h $ m :< TM.DataElim traceID isNoetic (zip3 os' (map normalTerm es) ts) decisionTree'
@@ -983,14 +993,13 @@ continueDataElim ::
   Hint ->
   TraceID ->
   Bool ->
-  CursorContext ->
-  [Scrutinee] ->
+  Scrutinees ->
   DT.DecisionTree TM.Type TM.Term ->
   App Normal
-continueDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
+continueDataElim h m traceID isNoetic scrutinees decisionTree = do
   liftIO $ incrementStep h
   detectPossibleInfiniteLoop h
-  reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree
+  reduceDataElim h m traceID isNoetic scrutinees decisionTree
 
 asKnownValue :: Normal -> Maybe KnownValue
 asKnownValue e =
@@ -1003,24 +1012,24 @@ asKnownValue e =
     term ->
       uncurry KnownLiteral <$> asLiteralTerm term
 
---  handle:  {x := e1, y := e2}
---  context: [ (z, (\a   -> Bar(a),    [y]))
---           , (w, (\a b -> Foo(a, b), [z, x]))
---           ]
+--  handle: {x := e1, y := e2}
+--  opened: [ (z, (\a   -> Bar(a),    [y]))
+--          , (w, (\a b -> Foo(a, b), [z, x]))
+--          ]
 -- ~> { x := e1
 --    , y := e2
 --    , z := Bar(e2)
 --    , w := Foo(Bar(e2), e1)
 --    }
-resolveCursorContext :: Hint -> Handle -> CursorContext -> App Handle
-resolveCursorContext m h context =
+resolveOpenedScrutinees :: Hint -> Handle -> [(Ident, OpenedScrutinee)] -> App Handle
+resolveOpenedScrutinees m h context =
   case context of
     [] ->
       return h
     (cursor, OpenedScrutinee {..}) : rest -> do
       arguments' <- mapM (\x -> inlineNormal h (m :< TM.Var x)) arguments
       let h' = withNormalized [(cursor, constructor arguments')] h
-      resolveCursorContext m h' rest
+      resolveOpenedScrutinees m h' rest
 
 asComponent :: Normal -> TM.Term -> Normal
 asComponent parent e =
