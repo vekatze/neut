@@ -897,6 +897,10 @@ data OpenedScrutinee = OpenedScrutinee
 type CursorContext =
   [(Ident, OpenedScrutinee)]
 
+data KnownValue
+  = KnownData D.Discriminant [TM.Type] [Normal] ([Normal] -> Normal)
+  | KnownLiteral IntSize L.Literal
+
 reduceDataElim ::
   Handle ->
   Hint ->
@@ -924,25 +928,21 @@ reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
               residualTree
             Just ((scrutinee, cursorType), oets'') -> do
               e <- reflectLiteral h cursorType scrutinee
-              case normalTerm e of
-                mIntro :< TM.DataIntro attr@(AttrDI.Attr {..}) consName dataArgs consImpTypes consArgs -> do
-                  case findClause discriminant caseList of
+              case asKnownValue e of
+                Just (KnownData disc consImpTypes consArgs constructor) -> do
+                  case findClause disc caseList of
                     Nothing ->
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' fallbackTree
                     Just (consImpVars, newBaseCursorList, cont) -> do
                       let hTyped = withTypeValues (zip consImpVars consImpTypes) h
                       newCursorTypes <- mapM (inlineType' hTyped . snd) newBaseCursorList
                       let newCursors = map fst newBaseCursorList
-                      let newCursorList = zip3 newCursors (map (asComponent e) consArgs) newCursorTypes
-                      let constructor args = do
-                            let e' = mIntro :< TM.DataIntro attr consName dataArgs consImpTypes (map normalTerm args)
-                            Normal e' (all isNormalValue args)
+                      let newCursorList = zip3 newCursors consArgs newCursorTypes
                       let dataIntro = OpenedScrutinee {constructor, arguments = newCursors}
                       let cursorContext' = (cursor, dataIntro) : cursorContext
                       continueDataElim hTyped m traceID isNoetic cursorContext' (oets'' ++ newCursorList) cont
-                term
-                  | Just (size, literal) <- asLiteralTerm term,
-                    all DT.isLiteralCase caseList -> do
+                Just (KnownLiteral size literal)
+                  | all DT.isLiteralCase caseList -> do
                       let cont = fromMaybe fallbackTree $ findLiteralClause size literal caseList
                       continueDataElim (withNormalized [(cursor, e)] h) m traceID isNoetic cursorContext oets'' cont
                 _ ->
@@ -991,6 +991,17 @@ continueDataElim h m traceID isNoetic cursorContext oets' decisionTree = do
   liftIO $ incrementStep h
   detectPossibleInfiniteLoop h
   reduceDataElim h m traceID isNoetic cursorContext oets' decisionTree
+
+asKnownValue :: Normal -> Maybe KnownValue
+asKnownValue e =
+  case normalTerm e of
+    m :< TM.DataIntro attr@(AttrDI.Attr {discriminant}) consName dataArgs consImpTypes consArgs -> do
+      let constructor args = do
+            let e' = m :< TM.DataIntro attr consName dataArgs consImpTypes (map normalTerm args)
+            Normal e' (all isNormalValue args)
+      Just $ KnownData discriminant consImpTypes (map (asComponent e) consArgs) constructor
+    term ->
+      uncurry KnownLiteral <$> asLiteralTerm term
 
 --  handle:  {x := e1, y := e2}
 --  context: [ (z, (\a   -> Bar(a),    [y]))
