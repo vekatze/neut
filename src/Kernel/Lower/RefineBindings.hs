@@ -9,56 +9,60 @@ data Demand
   = DemandReturn
   | DemandYield [Bool]
 
-refine :: LC.Comp -> LC.FinalComp
-refine lowComp =
-  snd $ rewriteComp DemandReturn lowComp
+data Result = Result
+  { live :: IntSet.IntSet,
+    term :: LC.FinalComp
+  }
 
-rewriteComp :: Demand -> LC.Comp -> (IntSet.IntSet, LC.FinalComp)
+refine :: LC.Comp -> LC.FinalComp
+refine =
+  term . rewriteComp DemandReturn
+
+rewriteComp :: Demand -> LC.Comp -> Result
 rewriteComp demand lowComp =
   case lowComp of
     LC.Return value ->
-      (usedValueSet value, LC.Return value)
+      Result (usedValueSet value) (LC.Return value)
     LC.ReturnVoid ->
-      (IntSet.empty, LC.ReturnVoid)
+      Result IntSet.empty LC.ReturnVoid
     LC.Let x op cont -> do
-      let (liveCont, cont') = rewriteComp demand cont
-      let liveAfterDef = IntSet.delete (toInt x) liveCont
-      if IntSet.member (toInt x) liveCont || not (isDiscardable op)
+      let rest = rewriteComp demand cont
+      if IntSet.member (toInt x) (live rest) || not (isDiscardable op)
         then do
+          let liveAfterDef = IntSet.delete (toInt x) (live rest)
           let liveSet = IntSet.union liveAfterDef (usedOpSet op)
-          (liveSet, LC.Let x op cont')
-        else do
-          (liveAfterDef, cont')
+          Result liveSet (LC.Let x op (term rest))
+        else rest
     LC.Perform op cont -> do
-      let (liveCont, cont') = rewriteComp demand cont
-      let liveSet = IntSet.union (usedOpSet op) liveCont
-      (liveSet, LC.Perform op cont')
+      let rest = rewriteComp demand cont
+      let liveSet = IntSet.union (usedOpSet op) (live rest)
+      Result liveSet (LC.Perform op (term rest))
     LC.Switch value defaultBranch branchList (LC.Join phiTargets cont) -> do
-      let (liveCont, cont') = rewriteComp demand cont
-      let liveMask = map (\(phiTarget, _) -> IntSet.member (toInt phiTarget) liveCont) phiTargets
+      let rest = rewriteComp demand cont
+      let liveMask = map (\(x, _) -> IntSet.member (toInt x) (live rest)) phiTargets
       let phiTargets' = filterByMask liveMask phiTargets
-      let branchDemand = DemandYield liveMask
-      let (liveDefault, defaultBranch') = rewriteComp branchDemand defaultBranch
-      let (caseTags, caseBranches) = unzip branchList
-      let rewrittenBranchList = map (rewriteComp branchDemand) caseBranches
-      let liveCaseList = map fst rewrittenBranchList
-      let caseBranches' = map snd rewrittenBranchList
-      let liveBeforeSwitch = deleteMany liveCont (map fst phiTargets)
-      let liveSet =
-            IntSet.unions $
-              usedValueSet value : liveBeforeSwitch : liveDefault : liveCaseList
-      (liveSet, LC.Switch value defaultBranch' (zip caseTags caseBranches') (LC.Bind phiTargets' cont'))
+      let rewriteBranch = rewriteComp (DemandYield liveMask)
+      let fallback = rewriteBranch defaultBranch
+      let cases = map (fmap rewriteBranch) branchList
+      let branches = fallback : map snd cases
+      let liveBeforeSwitch = deleteMany (live rest) (map fst phiTargets)
+      let liveAfterTest = IntSet.unions (liveBeforeSwitch : map live branches)
+      let liveSet = IntSet.union (usedValueSet value) liveAfterTest
+      let switchCont = LC.Bind phiTargets' (term rest)
+      let defaultBranch' = term fallback
+      let branchList' = map (fmap term) cases
+      Result liveSet (LC.Switch value defaultBranch' branchList' switchCont)
     LC.TailCall mustTail value valueList ->
-      (IntSet.unions $ usedValueSet value : map usedValueSet valueList, LC.TailCall mustTail value valueList)
+      Result (IntSet.union (usedValueSet value) (usedValueListSet valueList)) (LC.TailCall mustTail value valueList)
     LC.Unreachable ->
-      (IntSet.empty, LC.Unreachable)
-    LC.Yield valueList ->
-      case demand of
-        DemandReturn ->
-          (usedValueListSet valueList, LC.Yield valueList)
-        DemandYield liveMask -> do
-          let valueList' = filterByMask liveMask valueList
-          (usedValueListSet valueList', LC.Yield valueList')
+      Result IntSet.empty LC.Unreachable
+    LC.Yield valueList -> do
+      let values = case demand of
+            DemandReturn ->
+              valueList
+            DemandYield liveMask ->
+              filterByMask liveMask valueList
+      Result (usedValueListSet values) (LC.Yield values)
 
 isDiscardable :: LC.Op -> Bool
 isDiscardable op =
