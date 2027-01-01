@@ -3,6 +3,7 @@ module Kernel.Lower.RefineBindings (refine) where
 import Data.IntSet qualified as IntSet
 import Language.Common.Ident
 import Language.Common.Ident.Reify
+import Language.Common.LowType (LowType)
 import Language.LowComp.LowComp qualified as LC
 
 data Demand
@@ -48,7 +49,7 @@ rewriteComp demand lowComp =
       let liveBeforeSwitch = deleteMany (live rest) (map fst phiTargets)
       let liveAfterTest = IntSet.unions (liveBeforeSwitch : map live branches)
       let liveSet = IntSet.union (usedValueSet value) liveAfterTest
-      let switchCont = LC.Bind phiTargets' (term rest)
+      let switchCont = makeSwitchCont demand phiTargets' rest
       let defaultBranch' = term fallback
       let branchList' = map (fmap term) cases
       Result liveSet (LC.Switch value defaultBranch' branchList' switchCont)
@@ -63,6 +64,25 @@ rewriteComp demand lowComp =
             DemandYield liveMask ->
               filterByMask liveMask valueList
       Result (usedValueListSet values) (LC.Yield values)
+
+makeSwitchCont :: Demand -> [(Ident, LowType)] -> Result -> LC.SwitchCont
+makeSwitchCont demand phiTargets rest =
+  case (demand, term rest) of
+    (DemandYield _, LC.Yield values)
+      | forwards phiTargets values ->
+          LC.Forward
+    _ ->
+      LC.Bind phiTargets (term rest)
+
+forwards :: [(Ident, LowType)] -> [LC.Value] -> Bool
+forwards phiTargets values =
+  case (phiTargets, values) of
+    ([], []) ->
+      True
+    ((phiTarget, _) : restTargets, LC.VarLocal x : restValues) ->
+      phiTarget == x && forwards restTargets restValues
+    _ ->
+      False
 
 isDiscardable :: LC.Op -> Bool
 isDiscardable op =

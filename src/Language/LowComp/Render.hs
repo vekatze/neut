@@ -33,13 +33,17 @@ renderComp level comp =
       line level ("let " <> toText' x <> " = " <> renderOp op) <> renderComp level cont
     LC.Perform op cont ->
       line level (renderOp op) <> renderComp level cont
-    LC.Switch value defaultBranch caseList (LC.Bind _ cont) ->
+    LC.Switch value defaultBranch caseList cont ->
       line level ("switch " <> renderValue value <> " {")
         <> T.concat (map (renderCase level) caseList)
         <> line level "| default =>"
         <> renderComp (level + 1) defaultBranch
         <> line level "}"
-        <> renderComp level cont
+        <> case cont of
+          LC.Bind _ body ->
+            renderComp level body
+          LC.Forward ->
+            line level "forward"
     LC.TailCall _ value args ->
       line level ("tail-call " <> renderValue value <> renderValues args)
     LC.Unreachable ->

@@ -91,6 +91,7 @@ type FinalComp =
 
 data SwitchCont
   = Bind [(Ident, LowType)] FinalComp
+  | Forward
   deriving (Show)
 
 data CompF cont
