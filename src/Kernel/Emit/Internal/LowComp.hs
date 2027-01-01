@@ -38,7 +38,12 @@ data Handle = Handle
   }
 
 data Goal
-  = Join Label (IORef [Incoming])
+  = Join JoinPoint
+
+data JoinPoint = JoinPoint
+  { joinPointLabel :: Label,
+    incomingRef :: IORef [Incoming]
+  }
 
 type Incoming =
   (Label, [LC.Value])
@@ -64,19 +69,19 @@ emitLowComp h lowComp =
       case goal h of
         Nothing ->
           return $ emitOp $ unwordsL ["ret", retType h, emitValue (dataSize h) d]
-        Just (Join label _) ->
-          return $ emitJump label
+        Just (Join joinPoint) ->
+          return $ emitJump $ joinPointLabel joinPoint
     LC.ReturnVoid -> do
       case goal h of
         Nothing ->
           return $ emitOp "ret void"
-        Just (Join label _) ->
-          return $ emitJump label
+        Just (Join joinPoint) ->
+          return $ emitJump $ joinPointLabel joinPoint
     LC.Yield values -> do
       case (goal h, currentLabel h) of
-        (Just (Join label incomingRef), Just current) -> do
-          modifyIORef' incomingRef ((current, values) :)
-          return $ emitJump label
+        (Just (Join joinPoint), Just current) -> do
+          modifyIORef' (incomingRef joinPoint) ((current, values) :)
+          return $ emitJump $ joinPointLabel joinPoint
         _ ->
           error $ "compiler bug: the block `" <> show (currentLabel h) <> "` can't pass its values to a goal"
     LC.TailCall mustTail f args -> do
@@ -95,18 +100,8 @@ emitLowComp h lowComp =
       return $ op <> ret
     LC.Switch d defaultBranch branchList cont -> do
       labels <- newSwitchLabels (gensymHandle h) (length branchList)
-      let switchOp =
-            emitOp $
-              unwordsL
-                [ "switch",
-                  emitLowType LT.slotLowType,
-                  emitValue (dataSize h) d <> ",",
-                  "label",
-                  emitIdentAsLabelVar (defaultLabel labels),
-                  showBranchList $ zip (map fst branchList) (caseLabels labels)
-                ]
       blocks <- emitSwitchBlocks h labels defaultBranch (map snd branchList) cont
-      return $ switchOp <> blocks
+      return $ emitSwitchOp h d labels (map fst branchList) <> blocks
     LC.Perform op cont -> do
       let lowOp = emitLowOp (emitOpHandle h) "" op
       a <- emitLowComp h cont
@@ -118,32 +113,51 @@ emitLowComp h lowComp =
     LC.Unreachable -> do
       return $ emitOp "unreachable"
 
+emitSwitchOp :: Handle -> LC.Value -> SwitchLabels -> [Integer] -> [Builder]
+emitSwitchOp h d labels caseTags =
+  emitOp $
+    unwordsL
+      [ "switch",
+        emitLowType LT.slotLowType,
+        emitValue (dataSize h) d <> ",",
+        "label",
+        emitIdentAsLabelVar (defaultLabel labels),
+        showBranchList $ zip caseTags (caseLabels labels)
+      ]
+
 emitSwitchBlocks :: Handle -> SwitchLabels -> LC.FinalComp -> [LC.FinalComp] -> LC.SwitchCont -> IO [Builder]
 emitSwitchBlocks h labels defaultBranch caseBranches switchCont = do
   let labeledBranches = zip (caseLabels labels) caseBranches ++ [(defaultLabel labels, defaultBranch)]
   case switchCont of
     LC.Bind phiTargets cont -> do
-      incomingRef <- newIORef []
-      branchBlocks <- emitBranches h (Join (joinLabel labels) incomingRef) labeledBranches
-      incomings <- reverse <$> readIORef incomingRef
+      joinPoint <- newJoinPoint labels
+      branchBlocks <- emitBranches h (Join joinPoint) labeledBranches
+      incomings <- reverse <$> readIORef (incomingRef joinPoint)
       let joinHead = emitLabel (emitIdentAsLabel (joinLabel labels))
       if null incomings && not (null phiTargets)
         then return $ branchBlocks <> (joinHead : emitOp "unreachable")
         else do
-          let (incomingLabels, incomingValues) = unzip incomings
-          let phiOps =
-                flip concatMap (zip phiTargets (transpose incomingValues)) $ \((phiTarget, phiType), values) -> do
-                  let phiList = emitPhiList (dataSize h) $ zip values incomingLabels
-                  let phiOp = unwordsL ["phi", emitLowType phiType, phiList]
-                  emitOp $ emitValue (dataSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
           a <- emitLowComp (h {currentLabel = Just (joinLabel labels)}) cont
-          return $ branchBlocks <> (joinHead : phiOps <> a)
+          return $ branchBlocks <> (joinHead : emitPhiOps h phiTargets incomings <> a)
     LC.Forward ->
       case goal h of
         Just enclosingGoal ->
           emitBranches h enclosingGoal labeledBranches
         Nothing ->
           error $ "compiler bug: the switch `" <> show (joinLabel labels) <> "` has no enclosing goal"
+
+emitPhiOps :: Handle -> [(Ident, LT.LowType)] -> [Incoming] -> [Builder]
+emitPhiOps h phiTargets incomings = do
+  let (incomingLabels, incomingValues) = unzip incomings
+  flip concatMap (zip phiTargets (transpose incomingValues)) $ \((phiTarget, phiType), values) -> do
+    let phiList = emitPhiList (dataSize h) $ zip values incomingLabels
+    let phiOp = unwordsL ["phi", emitLowType phiType, phiList]
+    emitOp $ emitValue (dataSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
+
+newJoinPoint :: SwitchLabels -> IO JoinPoint
+newJoinPoint labels = do
+  incomingRef <- newIORef []
+  return $ JoinPoint {joinPointLabel = joinLabel labels, incomingRef}
 
 emitBranches :: Handle -> Goal -> [(Label, LC.FinalComp)] -> IO [Builder]
 emitBranches h branchGoal labeledBranches = do
