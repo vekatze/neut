@@ -6,12 +6,9 @@ module Kernel.Emit.Internal.LowComp
 where
 
 import Control.Monad
-import Control.Monad.IO.Class
 import Data.ByteString.Builder
 import Data.IORef
-import Data.IntMap qualified as IntMap
 import Data.List (transpose)
-import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Gensym.Handle qualified as Gensym
 import Kernel.Common.Allocator (AllocatorSpec)
@@ -24,7 +21,6 @@ import Kernel.Emit.LowValue
 import Language.Common.CreateSymbol qualified as Gensym
 import Language.Common.DataSize qualified as DS
 import Language.Common.Ident
-import Language.Common.Ident.Reify
 import Language.Common.Ident.Reify qualified as Ident
 import Language.Common.LowType qualified as LT
 import Language.LowComp.LowComp qualified as LC
@@ -38,9 +34,14 @@ data Handle = Handle
     dataSize :: DS.DataSize,
     retType :: Builder,
     currentLabel :: Maybe Label,
-    goalLabel :: Maybe Label,
-    labelMapRef :: IORef (IntMap.IntMap Ident)
+    goal :: Maybe Goal
   }
+
+data Goal
+  = Join Label (IORef [Incoming])
+
+type Incoming =
+  (Label, [LC.Value])
 
 data SwitchLabels = SwitchLabels
   { caseLabels :: [Label],
@@ -51,8 +52,7 @@ data SwitchLabels = SwitchLabels
 new :: Gensym.Handle -> Global.Handle -> Builder -> AllocatorSpec -> IO Handle
 new gensymHandle globalHandle retType allocatorSpec = do
   let currentLabel = Nothing
-  let goalLabel = Nothing
-  labelMapRef <- liftIO $ newIORef IntMap.empty
+  let goal = Nothing
   let dataSize = Platform.getDataSize (Global.platformHandle globalHandle)
   let emitOpHandle = EmitOp.new dataSize allocatorSpec
   return $ Handle {..}
@@ -61,23 +61,24 @@ emitLowComp :: Handle -> LC.Comp -> IO [Builder]
 emitLowComp h lowComp =
   case lowComp of
     LC.Return d -> do
-      case goalLabel h of
+      case goal h of
         Nothing ->
           return $ emitOp $ unwordsL ["ret", retType h, emitValue (dataSize h) d]
-        Just label ->
+        Just (Join label _) ->
           return $ emitJump label
     LC.ReturnVoid -> do
-      case goalLabel h of
+      case goal h of
         Nothing ->
           return $ emitOp "ret void"
-        Just label ->
+        Just (Join label _) ->
           return $ emitJump label
-    LC.Phi _ -> do
-      case goalLabel h of
-        Nothing ->
-          error $ "compiler bug: no goal label is found for the block `" <> show (currentLabel h) <> "`"
-        Just label ->
+    LC.Phi values -> do
+      case (goal h, currentLabel h) of
+        (Just (Join label incomingRef), Just current) -> do
+          modifyIORef' incomingRef ((current, values) :)
           return $ emitJump label
+        _ ->
+          error $ "compiler bug: the block `" <> show (currentLabel h) <> "` can't pass its values to a goal"
     LC.TailCall mustTail f args -> do
       let tailMarker = if mustTail then "musttail call fastcc" else "tail call fastcc"
       tmp <- Gensym.newIdentFromText (gensymHandle h) "tmp"
@@ -90,7 +91,7 @@ emitLowComp h lowComp =
                   emitInternalReturnType LT.slotLowType,
                   emitValue (dataSize h) f <> showInternalArgs (dataSize h) (map (LT.slotLowType,) args)
                 ]
-      ret <- emitLowComp (h {goalLabel = Nothing}) $ LC.Return (LC.VarLocal tmp)
+      ret <- emitLowComp (h {goal = Nothing}) $ LC.Return (LC.VarLocal tmp)
       return $ op <> ret
     LC.Switch d defaultBranch branchList phiTargets cont -> do
       labels <- newSwitchLabels (gensymHandle h) (length branchList)
@@ -120,19 +121,9 @@ emitLowComp h lowComp =
 emitSwitchBlocks :: Handle -> SwitchLabels -> LC.Comp -> [LC.Comp] -> [(Ident, LT.LowType)] -> LC.Comp -> IO [Builder]
 emitSwitchBlocks h labels defaultBranch caseBranches phiTargets cont = do
   let labeledBranches = zip (caseLabels labels) caseBranches ++ [(defaultLabel labels, defaultBranch)]
-  case currentLabel h of
-    Nothing ->
-      return ()
-    Just current -> do
-      liftIO $ modifyIORef' (labelMapRef h) $ IntMap.insert (toInt current) (joinLabel labels)
-  branchBlocks <- emitBranches h (joinLabel labels) labeledBranches
-  currentLabelMap <- liftIO $ readIORef $ labelMapRef h
-  let (allLabelList, allBranchList) = unzip labeledBranches
-  let resolvedLabelList = resolveLabelList currentLabelMap allLabelList
-  let incomings =
-        flip mapMaybe (zip resolvedLabelList allBranchList) $ \(label, branch) -> do
-          values <- LC.getPhiList branch
-          return (label, values)
+  incomingRef <- newIORef []
+  branchBlocks <- emitBranches h (Join (joinLabel labels) incomingRef) labeledBranches
+  incomings <- reverse <$> readIORef incomingRef
   let joinHead = emitLabel (emitIdentAsLabel (joinLabel labels))
   if null incomings && not (null phiTargets)
     then return $ branchBlocks <> (joinHead : emitOp "unreachable")
@@ -146,11 +137,11 @@ emitSwitchBlocks h labels defaultBranch caseBranches phiTargets cont = do
       a <- emitLowComp (h {currentLabel = Just (joinLabel labels)}) cont
       return $ branchBlocks <> (joinHead : phiOps <> a)
 
-emitBranches :: Handle -> Label -> [(Label, LC.Comp)] -> IO [Builder]
+emitBranches :: Handle -> Goal -> [(Label, LC.Comp)] -> IO [Builder]
 emitBranches h branchGoal labeledBranches = do
   blocks <-
     forM labeledBranches $ \(label, branch) -> do
-      a <- emitLowComp (h {currentLabel = Just label, goalLabel = Just branchGoal}) branch
+      a <- emitLowComp (h {currentLabel = Just label, goal = Just branchGoal}) branch
       return $ emitLabel (emitIdentAsLabel label) : a
   return $ concat blocks
 
@@ -177,18 +168,6 @@ newSwitchSpecialLabel gensymHandle switchID suffix = do
 switchLabelPrefix :: Ident -> T.Text
 switchLabelPrefix switchID =
   "switch-label:s" <> T.pack (show (Ident.toInt switchID))
-
-resolveLabelList :: IntMap.IntMap Ident -> [Ident] -> [Ident]
-resolveLabelList labelMapRef xs =
-  case xs of
-    [] ->
-      []
-    x : rest ->
-      case IntMap.lookup (toInt x) labelMapRef of
-        Just y ->
-          resolveLabelList labelMapRef $ y : rest
-        Nothing ->
-          x : resolveLabelList labelMapRef rest
 
 emitLowOp :: EmitOp.Handle -> Builder -> LC.Op -> [Builder]
 emitLowOp ax prefix op =

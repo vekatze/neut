@@ -20,7 +20,6 @@ module Language.LowComp.LowComp
     nop,
     mapOpValues,
     foldOpValues,
-    getPhiList,
   )
 where
 
@@ -250,34 +249,3 @@ type StaticDataInfo = (T.Text, [StaticMember])
 nop :: Value -> Op
 nop v =
   Bitcast v Pointer Pointer
-
-getPhiList :: Comp -> Maybe [Value]
-getPhiList comp =
-  case comp of
-    Phi vs ->
-      return vs
-    Return {} ->
-      Nothing
-    ReturnVoid ->
-      Nothing
-    Let _ _ cont ->
-      getPhiList cont
-    Perform _ cont ->
-      getPhiList cont
-    Switch _ defaultBranch caseList _ cont -> do
-      let branchList = defaultBranch : map snd caseList
-      if any reachesJoin branchList
-        then getPhiList cont
-        else Nothing
-    TailCall {} ->
-      Nothing
-    Unreachable ->
-      Nothing
-
-reachesJoin :: Comp -> Bool
-reachesJoin comp =
-  case getPhiList comp of
-    Just _ ->
-      True
-    Nothing ->
-      False
