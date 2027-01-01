@@ -42,6 +42,12 @@ data Handle = Handle
     labelMapRef :: IORef (IntMap.IntMap Ident)
   }
 
+data SwitchLabels = SwitchLabels
+  { caseLabels :: [Label],
+    defaultLabel :: Label,
+    joinLabel :: Label
+  }
+
 new :: Gensym.Handle -> Global.Handle -> Builder -> AllocatorSpec -> IO Handle
 new gensymHandle globalHandle retType allocatorSpec = do
   let currentLabel = Nothing
@@ -58,20 +64,20 @@ emitLowComp h lowComp =
       case goalLabel h of
         Nothing ->
           return $ emitOp $ unwordsL ["ret", retType h, emitValue (dataSize h) d]
-        Just joinLabel ->
-          return $ emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar joinLabel]
+        Just label ->
+          return $ emitJump label
     LC.ReturnVoid -> do
       case goalLabel h of
         Nothing ->
           return $ emitOp "ret void"
-        Just joinLabel ->
-          return $ emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar joinLabel]
+        Just label ->
+          return $ emitJump label
     LC.Phi _ -> do
       case goalLabel h of
         Nothing ->
           error $ "compiler bug: no goal label is found for the block `" <> show (currentLabel h) <> "`"
-        Just joinLabel ->
-          return $ emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar joinLabel]
+        Just label ->
+          return $ emitJump label
     LC.TailCall mustTail f args -> do
       let tailMarker = if mustTail then "musttail call fastcc" else "tail call fastcc"
       tmp <- Gensym.newIdentFromText (gensymHandle h) "tmp"
@@ -87,52 +93,19 @@ emitLowComp h lowComp =
       ret <- emitLowComp (h {goalLabel = Nothing}) $ LC.Return (LC.VarLocal tmp)
       return $ op <> ret
     LC.Switch d defaultBranch branchList phiTargets cont -> do
-      switchID <- Gensym.newIdentFromText (gensymHandle h) "switch"
-      labelList <- mapM (newSwitchCaseLabel (gensymHandle h) switchID) [0 .. length branchList - 1]
-      defaultLabel <- newSwitchSpecialLabel (gensymHandle h) switchID "d"
-      let switchOpStr =
+      labels <- newSwitchLabels (gensymHandle h) (length branchList)
+      let switchOp =
             emitOp $
               unwordsL
                 [ "switch",
                   emitLowType LT.slotLowType,
                   emitValue (dataSize h) d <> ",",
                   "label",
-                  emitIdentAsLabelVar defaultLabel,
-                  showBranchList $ zip (map fst branchList) labelList
+                  emitIdentAsLabelVar (defaultLabel labels),
+                  showBranchList $ zip (map fst branchList) (caseLabels labels)
                 ]
-      let labelBranchList = zip labelList (map snd branchList) ++ [(defaultLabel, defaultBranch)]
-      goalLabel <- newSwitchSpecialLabel (gensymHandle h) switchID "g"
-      case currentLabel h of
-        Nothing ->
-          return ()
-        Just current -> do
-          liftIO $ modifyIORef' (labelMapRef h) $ IntMap.insert (toInt current) goalLabel
-      blockAsmList <-
-        forM labelBranchList $ \(label, branch) -> do
-          a <- emitLowComp (h {currentLabel = Just label, goalLabel = Just goalLabel}) branch
-          return $ emitLabel (emitIdentAsLabel label) : a
-      goalBlock <- do
-        currentLabelMap <- liftIO $ readIORef $ labelMapRef h
-        let (allLabelList, allBranchList) = unzip labelBranchList
-        let resolvedLabelList = resolveLabelList currentLabelMap allLabelList
-        let phiBranchList =
-              flip mapMaybe (zip resolvedLabelList allBranchList) $ \(label, branch) -> do
-                values <- LC.getPhiList branch
-                return (label, values)
-        let (reachableLabels, phiValueLists) = unzip phiBranchList
-        let phiValueListList = transpose phiValueLists
-        let phiOpList =
-              flip map (zip phiTargets phiValueListList) $ \((phiTarget, phiType), values) -> do
-                let phiList = emitPhiList (dataSize h) $ zip values reachableLabels
-                let phiOp = unwordsL ["phi", emitLowType phiType, phiList]
-                emitOp $ emitValue (dataSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
-        if null phiBranchList && not (null phiTargets)
-          then return $ emitLabel (emitIdentAsLabel goalLabel) : emitOp "unreachable"
-          else do
-            let phiOpStr = concat phiOpList
-            a <- emitLowComp (h {currentLabel = Just goalLabel}) cont
-            return $ emitLabel (emitIdentAsLabel goalLabel) : phiOpStr <> a
-      return $ switchOpStr <> concat blockAsmList <> goalBlock
+      blocks <- emitSwitchBlocks h labels defaultBranch (map snd branchList) phiTargets cont
+      return $ switchOp <> blocks
     LC.Perform op cont -> do
       let lowOp = emitLowOp (emitOpHandle h) "" op
       a <- emitLowComp h cont
@@ -143,6 +116,55 @@ emitLowComp h lowComp =
       return $ lowOp <> a
     LC.Unreachable -> do
       return $ emitOp "unreachable"
+
+emitSwitchBlocks :: Handle -> SwitchLabels -> LC.Comp -> [LC.Comp] -> [(Ident, LT.LowType)] -> LC.Comp -> IO [Builder]
+emitSwitchBlocks h labels defaultBranch caseBranches phiTargets cont = do
+  let labeledBranches = zip (caseLabels labels) caseBranches ++ [(defaultLabel labels, defaultBranch)]
+  case currentLabel h of
+    Nothing ->
+      return ()
+    Just current -> do
+      liftIO $ modifyIORef' (labelMapRef h) $ IntMap.insert (toInt current) (joinLabel labels)
+  branchBlocks <- emitBranches h (joinLabel labels) labeledBranches
+  currentLabelMap <- liftIO $ readIORef $ labelMapRef h
+  let (allLabelList, allBranchList) = unzip labeledBranches
+  let resolvedLabelList = resolveLabelList currentLabelMap allLabelList
+  let incomings =
+        flip mapMaybe (zip resolvedLabelList allBranchList) $ \(label, branch) -> do
+          values <- LC.getPhiList branch
+          return (label, values)
+  let joinHead = emitLabel (emitIdentAsLabel (joinLabel labels))
+  if null incomings && not (null phiTargets)
+    then return $ branchBlocks <> (joinHead : emitOp "unreachable")
+    else do
+      let (incomingLabels, incomingValues) = unzip incomings
+      let phiOps =
+            flip concatMap (zip phiTargets (transpose incomingValues)) $ \((phiTarget, phiType), values) -> do
+              let phiList = emitPhiList (dataSize h) $ zip values incomingLabels
+              let phiOp = unwordsL ["phi", emitLowType phiType, phiList]
+              emitOp $ emitValue (dataSize h) (LC.VarLocal phiTarget) <> " = " <> phiOp
+      a <- emitLowComp (h {currentLabel = Just (joinLabel labels)}) cont
+      return $ branchBlocks <> (joinHead : phiOps <> a)
+
+emitBranches :: Handle -> Label -> [(Label, LC.Comp)] -> IO [Builder]
+emitBranches h branchGoal labeledBranches = do
+  blocks <-
+    forM labeledBranches $ \(label, branch) -> do
+      a <- emitLowComp (h {currentLabel = Just label, goalLabel = Just branchGoal}) branch
+      return $ emitLabel (emitIdentAsLabel label) : a
+  return $ concat blocks
+
+emitJump :: Label -> [Builder]
+emitJump label =
+  emitOp $ unwordsL ["br", "label", emitIdentAsLabelVar label]
+
+newSwitchLabels :: Gensym.Handle -> Int -> IO SwitchLabels
+newSwitchLabels gensymHandle caseCount = do
+  switchID <- Gensym.newIdentFromText gensymHandle "switch"
+  caseLabels <- mapM (newSwitchCaseLabel gensymHandle switchID) [0 .. caseCount - 1]
+  defaultLabel <- newSwitchSpecialLabel gensymHandle switchID "d"
+  joinLabel <- newSwitchSpecialLabel gensymHandle switchID "g"
+  return $ SwitchLabels {..}
 
 newSwitchCaseLabel :: Gensym.Handle -> Ident -> Int -> IO Ident
 newSwitchCaseLabel gensymHandle switchID caseIndex = do
