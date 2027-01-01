@@ -91,6 +91,7 @@ type FinalComp =
 
 data SwitchCont
   = Bind [(Ident, LowType)] FinalComp
+  | Dispatch FinalComp [(Integer, FinalComp)] SwitchCont
   | Forward
   deriving (Show)
 

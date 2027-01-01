@@ -43,9 +43,7 @@ reduce' h sub lowComp = do
       return $ LC.Perform op' cont'
     LC.Switch d defaultBranch ces cont -> do
       let d' = substLowValue sub d
-      ces' <- mapM (traverse $ reduce' h sub) ces
-      defaultBranch' <- reduce' h sub defaultBranch
-      cont' <- reduceSwitchCont h sub cont
+      (defaultBranch', ces', cont') <- reduceBranches h sub defaultBranch ces cont
       return $ LC.Switch d' defaultBranch' ces' cont'
     LC.TailCall mustTail d ds -> do
       let d' = substLowValue sub d
@@ -57,6 +55,19 @@ reduce' h sub lowComp = do
       let ds' = map (substLowValue sub) ds
       return $ LC.Yield ds'
 
+reduceBranches ::
+  Handle ->
+  SubstLowComp ->
+  LC.FinalComp ->
+  [(Integer, LC.FinalComp)] ->
+  LC.SwitchCont ->
+  IO (LC.FinalComp, [(Integer, LC.FinalComp)], LC.SwitchCont)
+reduceBranches h sub defaultBranch ces cont = do
+  ces' <- mapM (traverse $ reduce' h sub) ces
+  defaultBranch' <- reduce' h sub defaultBranch
+  cont' <- reduceSwitchCont h sub cont
+  return (defaultBranch', ces', cont')
+
 reduceSwitchCont :: Handle -> SubstLowComp -> LC.SwitchCont -> IO LC.SwitchCont
 reduceSwitchCont h sub switchCont =
   case switchCont of
@@ -66,5 +77,8 @@ reduceSwitchCont h sub switchCont =
       let sub' = IntMap.union newSub sub
       cont' <- reduce' h sub' cont
       return $ LC.Bind phiList' cont'
+    LC.Dispatch defaultBranch ces cont -> do
+      (defaultBranch', ces', cont') <- reduceBranches h sub defaultBranch ces cont
+      return $ LC.Dispatch defaultBranch' ces' cont'
     LC.Forward ->
       return LC.Forward
