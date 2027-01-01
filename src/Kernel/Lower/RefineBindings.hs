@@ -12,7 +12,8 @@ data Demand
 
 data Result = Result
   { live :: IntSet.IntSet,
-    term :: LC.FinalComp
+    term :: LC.FinalComp,
+    dispatchableScrutinee :: Maybe Ident
   }
 
 refine :: LC.Comp -> LC.FinalComp
@@ -23,21 +24,21 @@ rewriteComp :: Demand -> LC.Comp -> Result
 rewriteComp demand lowComp =
   case lowComp of
     LC.Return value ->
-      Result (usedValueSet value) (LC.Return value)
+      Result (usedValueSet value) (LC.Return value) Nothing
     LC.ReturnVoid ->
-      Result IntSet.empty LC.ReturnVoid
+      Result IntSet.empty LC.ReturnVoid Nothing
     LC.Let x op cont -> do
       let rest = rewriteComp demand cont
       if IntSet.member (toInt x) (live rest) || not (isDiscardable op)
         then do
           let liveAfterDef = IntSet.delete (toInt x) (live rest)
           let liveSet = IntSet.union liveAfterDef (usedOpSet op)
-          Result liveSet (LC.Let x op (term rest))
+          Result liveSet (LC.Let x op (term rest)) Nothing
         else rest
     LC.Perform op cont -> do
       let rest = rewriteComp demand cont
       let liveSet = IntSet.union (usedOpSet op) (live rest)
-      Result liveSet (LC.Perform op (term rest))
+      Result liveSet (LC.Perform op (term rest)) Nothing
     LC.Switch value defaultBranch branchList (LC.Join phiTargets cont) -> do
       let rest = rewriteComp demand cont
       let liveMask = map (\(x, _) -> IntSet.member (toInt x) (live rest)) phiTargets
@@ -52,25 +53,34 @@ rewriteComp demand lowComp =
       let switchCont = makeSwitchCont demand phiTargets' rest
       let defaultBranch' = term fallback
       let branchList' = map (fmap term) cases
-      Result liveSet (LC.Switch value defaultBranch' branchList' switchCont)
+      let scrutinee = case value of
+            LC.VarLocal x
+              | IntSet.notMember (toInt x) liveAfterTest ->
+                  Just x
+            _ ->
+              Nothing
+      Result liveSet (LC.Switch value defaultBranch' branchList' switchCont) scrutinee
     LC.TailCall mustTail value valueList ->
-      Result (IntSet.union (usedValueSet value) (usedValueListSet valueList)) (LC.TailCall mustTail value valueList)
+      Result (IntSet.union (usedValueSet value) (usedValueListSet valueList)) (LC.TailCall mustTail value valueList) Nothing
     LC.Unreachable ->
-      Result IntSet.empty LC.Unreachable
+      Result IntSet.empty LC.Unreachable Nothing
     LC.Yield valueList -> do
       let values = case demand of
             DemandReturn ->
               valueList
             DemandYield liveMask ->
               filterByMask liveMask valueList
-      Result (usedValueListSet values) (LC.Yield values)
+      Result (usedValueListSet values) (LC.Yield values) Nothing
 
 makeSwitchCont :: Demand -> [(Ident, LowType)] -> Result -> LC.SwitchCont
 makeSwitchCont demand phiTargets rest =
-  case (demand, term rest) of
-    (DemandYield _, LC.Yield values)
+  case (demand, term rest, phiTargets) of
+    (DemandYield _, LC.Yield values, _)
       | forwards phiTargets values ->
           LC.Forward
+    (_, LC.Switch _ defaultBranch branchList switchCont, [(target, _)])
+      | dispatchableScrutinee rest == Just target ->
+          LC.Dispatch defaultBranch branchList switchCont
     _ ->
       LC.Bind phiTargets (term rest)
 
