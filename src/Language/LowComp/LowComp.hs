@@ -1,6 +1,10 @@
 module Language.LowComp.LowComp
   ( Value (..),
-    Comp (..),
+    CompF (..),
+    Comp,
+    Join (..),
+    FinalComp,
+    SwitchCont (..),
     Op (..),
     AllocID,
     FreeID,
@@ -76,14 +80,27 @@ type Label =
 type MustTail =
   Bool
 
-data Comp
+type Comp =
+  CompF Join
+
+data Join = Join [(Ident, LowType)] Comp
+  deriving (Show)
+
+type FinalComp =
+  CompF SwitchCont
+
+data SwitchCont
+  = Bind [(Ident, LowType)] FinalComp
+  deriving (Show)
+
+data CompF cont
   = Return Value -- UpIntro
   | ReturnVoid
-  | Let Ident Op Comp -- UpElim
+  | Let Ident Op (CompF cont) -- UpElim
   -- `Perform` is `Let` that discards the result of Op. This `Perform` is required separately
   -- since LLVM doesn't allow us to write something like `%foo = store i32 3, i32* %ptr`.
-  | Perform Op Comp
-  | Switch Value Comp [(Integer, Comp)] [(Ident, LowType)] Comp
+  | Perform Op (CompF cont)
+  | Switch Value (CompF cont) [(Integer, CompF cont)] cont
   | TailCall MustTail Value [Value]
   | Unreachable -- for empty case analysis
   | Yield [Value]
@@ -211,7 +228,7 @@ type Def =
 data DefContent = DefContent
   { codType :: LowType,
     params :: [(Ident, LowType)],
-    body :: Comp
+    body :: FinalComp
   }
 
 type LowCodeInfo =

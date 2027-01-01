@@ -22,7 +22,7 @@ renderDef (name, LC.DefContent {codType = codType, params = params, body = body}
     <> renderComp 1 body
     <> "}"
 
-renderComp :: Int -> LC.Comp -> Text
+renderComp :: Int -> LC.FinalComp -> Text
 renderComp level comp =
   case comp of
     LC.Return value ->
@@ -33,7 +33,7 @@ renderComp level comp =
       line level ("let " <> toText' x <> " = " <> renderOp op) <> renderComp level cont
     LC.Perform op cont ->
       line level (renderOp op) <> renderComp level cont
-    LC.Switch value defaultBranch caseList _ cont ->
+    LC.Switch value defaultBranch caseList (LC.Bind _ cont) ->
       line level ("switch " <> renderValue value <> " {")
         <> T.concat (map (renderCase level) caseList)
         <> line level "| default =>"
@@ -47,7 +47,7 @@ renderComp level comp =
     LC.Yield values ->
       line level ("yield [" <> T.intercalate ", " (map renderValue values) <> "]")
 
-renderCase :: Int -> (Integer, LC.Comp) -> Text
+renderCase :: Int -> (Integer, LC.FinalComp) -> Text
 renderCase level (key, branch) =
   line level ("| <Int " <> tshow key <> "> =>") <> renderComp (level + 1) branch
 

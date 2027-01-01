@@ -106,7 +106,7 @@ collectItems pos acc lowComp =
           collectItems (pos + 1) ((pos, FreeItem ptr size op droppedRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainCont op) : acc) cont
-    LC.Switch d defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces (LC.Join phiTargets cont) -> do
       defaultSegment <- toSegment defaultBranch
       caseSegments <- forM ces $ \(c, e) -> do
         e' <- toSegment e
@@ -172,7 +172,7 @@ prependItem cont item =
         e' <- fromSegment e
         return (c, e')
       phiTargets <- readIORef (switchPhiTargets switch)
-      return $ LC.Switch (switchValue switch) defaultBranch ces phiTargets cont
+      return $ LC.Switch (switchValue switch) defaultBranch ces (LC.Join phiTargets cont)
 
 process :: MatchMode -> Leftover -> GensymHandle.Handle -> Segment -> IO ()
 process matchMode leftover gensymHandle segment =

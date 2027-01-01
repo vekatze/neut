@@ -78,7 +78,7 @@ analyze env lowComp =
               Analysis (release freeID origin <> report) join
         _ ->
           analyze env cont
-    LC.Switch _ defaultBranch ces phiTargets cont -> do
+    LC.Switch _ defaultBranch ces (LC.Join phiTargets cont) -> do
       let branchEnv = env {phiTargetList = map fst phiTargets}
       let branchAnalyses = map (analyze branchEnv) (defaultBranch : map snd ces)
       let reachedJoinList = mapMaybe analysisJoin branchAnalyses
@@ -181,12 +181,12 @@ cancelMallocFree report lowComp =
               foldr (LC.Perform . LC.StackLifetimeEnd) cont' (IntSet.toAscList freedAllocIDSet)
         _ ->
           LC.Perform op cont'
-    LC.Switch d defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces (LC.Join phiTargets cont) -> do
       let defaultBranch' = cancelMallocFree report defaultBranch
       let (cs, es) = unzip ces
       let es' = map (cancelMallocFree report) es
       let cont' = cancelMallocFree report cont
-      LC.Switch d defaultBranch' (zip cs es') phiTargets cont'
+      LC.Switch d defaultBranch' (zip cs es') (LC.Join phiTargets cont')
     LC.TailCall {} ->
       lowComp
     LC.Unreachable ->

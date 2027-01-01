@@ -58,13 +58,13 @@ rewriteComp env lowComp =
       let op' = rewriteOp env op
       let cont' = rewriteComp env cont
       LC.Perform op' cont'
-    LC.Switch value defaultBranch branchList phiTargets cont -> do
+    LC.Switch value defaultBranch branchList (LC.Join phiTargets cont) -> do
       let value' = rewriteValue env value
       let defaultBranch' = rewriteComp env defaultBranch
       let (caseTags, caseBranches) = unzip branchList
       let caseBranches' = map (rewriteComp env) caseBranches
       let cont' = rewriteComp env cont
-      LC.Switch value' defaultBranch' (zip caseTags caseBranches') phiTargets cont'
+      LC.Switch value' defaultBranch' (zip caseTags caseBranches') (LC.Join phiTargets cont')
     LC.TailCall mustTail value valueList ->
       LC.TailCall mustTail (rewriteValue env value) (map (rewriteValue env) valueList)
     LC.Unreachable ->

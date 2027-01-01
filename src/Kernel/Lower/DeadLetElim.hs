@@ -9,11 +9,11 @@ data Demand
   = DemandReturn
   | DemandYield [Bool]
 
-deadLetElim :: LC.Comp -> LC.Comp
+deadLetElim :: LC.Comp -> LC.FinalComp
 deadLetElim lowComp =
   snd $ rewriteComp DemandReturn lowComp
 
-rewriteComp :: Demand -> LC.Comp -> (IntSet.IntSet, LC.Comp)
+rewriteComp :: Demand -> LC.Comp -> (IntSet.IntSet, LC.FinalComp)
 rewriteComp demand lowComp =
   case lowComp of
     LC.Return value ->
@@ -33,7 +33,7 @@ rewriteComp demand lowComp =
       let (liveCont, cont') = rewriteComp demand cont
       let liveSet = IntSet.union (usedOpSet op) liveCont
       (liveSet, LC.Perform op cont')
-    LC.Switch value defaultBranch branchList phiTargets cont -> do
+    LC.Switch value defaultBranch branchList (LC.Join phiTargets cont) -> do
       let (liveCont, cont') = rewriteComp demand cont
       let liveMask = map (\(phiTarget, _) -> IntSet.member (toInt phiTarget) liveCont) phiTargets
       let phiTargets' = filterByMask liveMask phiTargets
@@ -47,9 +47,9 @@ rewriteComp demand lowComp =
       let liveSet =
             IntSet.unions $
               usedValueSet value : liveBeforeSwitch : liveDefault : liveCaseList
-      (liveSet, LC.Switch value defaultBranch' (zip caseTags caseBranches') phiTargets' cont')
-    LC.TailCall _ value valueList ->
-      (IntSet.unions $ usedValueSet value : map usedValueSet valueList, lowComp)
+      (liveSet, LC.Switch value defaultBranch' (zip caseTags caseBranches') (LC.Bind phiTargets' cont'))
+    LC.TailCall mustTail value valueList ->
+      (IntSet.unions $ usedValueSet value : map usedValueSet valueList, LC.TailCall mustTail value valueList)
     LC.Unreachable ->
       (IntSet.empty, LC.Unreachable)
     LC.Yield valueList ->

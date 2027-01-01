@@ -20,11 +20,11 @@ new :: Gensym.Handle -> Handle
 new gensymHandle = do
   Handle {..}
 
-reduce :: Handle -> SubstLowComp -> LC.Comp -> IO LC.Comp
+reduce :: Handle -> SubstLowComp -> LC.FinalComp -> IO LC.FinalComp
 reduce h sub lowComp = do
   reduce' h sub lowComp
 
-reduce' :: Handle -> SubstLowComp -> LC.Comp -> IO LC.Comp
+reduce' :: Handle -> SubstLowComp -> LC.FinalComp -> IO LC.FinalComp
 reduce' h sub lowComp = do
   case lowComp of
     LC.Return d ->
@@ -41,7 +41,7 @@ reduce' h sub lowComp = do
       let op' = substOp sub op
       cont' <- reduce' h sub cont
       return $ LC.Perform op' cont'
-    LC.Switch d defaultBranch ces phiList cont -> do
+    LC.Switch d defaultBranch ces (LC.Bind phiList cont) -> do
       let d' = substLowValue sub d
       let (cs, es) = unzip ces
       es' <- mapM (reduce' h sub) es
@@ -50,7 +50,7 @@ reduce' h sub lowComp = do
       let newSub = IntMap.fromList $ zipWith (\(x, _) (y, _) -> (Ident.toInt x, LC.VarLocal y)) phiList phiList'
       let sub' = IntMap.union newSub sub
       cont' <- reduce' h sub' cont
-      return $ LC.Switch d' defaultBranch' (zip cs es') phiList' cont'
+      return $ LC.Switch d' defaultBranch' (zip cs es') (LC.Bind phiList' cont')
     LC.TailCall mustTail d ds -> do
       let d' = substLowValue sub d
       let ds' = map (substLowValue sub) ds

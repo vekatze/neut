@@ -57,7 +57,7 @@ new gensymHandle globalHandle retType allocatorSpec = do
   let emitOpHandle = EmitOp.new dataSize allocatorSpec
   return $ Handle {..}
 
-emitLowComp :: Handle -> LC.Comp -> IO [Builder]
+emitLowComp :: Handle -> LC.FinalComp -> IO [Builder]
 emitLowComp h lowComp =
   case lowComp of
     LC.Return d -> do
@@ -93,7 +93,7 @@ emitLowComp h lowComp =
                 ]
       ret <- emitLowComp (h {goal = Nothing}) $ LC.Return (LC.VarLocal tmp)
       return $ op <> ret
-    LC.Switch d defaultBranch branchList phiTargets cont -> do
+    LC.Switch d defaultBranch branchList (LC.Bind phiTargets cont) -> do
       labels <- newSwitchLabels (gensymHandle h) (length branchList)
       let switchOp =
             emitOp $
@@ -118,7 +118,7 @@ emitLowComp h lowComp =
     LC.Unreachable -> do
       return $ emitOp "unreachable"
 
-emitSwitchBlocks :: Handle -> SwitchLabels -> LC.Comp -> [LC.Comp] -> [(Ident, LT.LowType)] -> LC.Comp -> IO [Builder]
+emitSwitchBlocks :: Handle -> SwitchLabels -> LC.FinalComp -> [LC.FinalComp] -> [(Ident, LT.LowType)] -> LC.FinalComp -> IO [Builder]
 emitSwitchBlocks h labels defaultBranch caseBranches phiTargets cont = do
   let labeledBranches = zip (caseLabels labels) caseBranches ++ [(defaultLabel labels, defaultBranch)]
   incomingRef <- newIORef []
@@ -137,7 +137,7 @@ emitSwitchBlocks h labels defaultBranch caseBranches phiTargets cont = do
       a <- emitLowComp (h {currentLabel = Just (joinLabel labels)}) cont
       return $ branchBlocks <> (joinHead : phiOps <> a)
 
-emitBranches :: Handle -> Goal -> [(Label, LC.Comp)] -> IO [Builder]
+emitBranches :: Handle -> Goal -> [(Label, LC.FinalComp)] -> IO [Builder]
 emitBranches h branchGoal labeledBranches = do
   blocks <-
     forM labeledBranches $ \(label, branch) -> do
