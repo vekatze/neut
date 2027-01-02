@@ -1,4 +1,4 @@
-module Kernel.Lower.DeadLetElim (deadLetElim) where
+module Kernel.Lower.RefineBindings (refine) where
 
 import Data.IntSet qualified as IntSet
 import Language.Common.Ident
@@ -9,8 +9,8 @@ data Demand
   = DemandReturn
   | DemandYield [Bool]
 
-deadLetElim :: LC.Comp -> LC.FinalComp
-deadLetElim lowComp =
+refine :: LC.Comp -> LC.FinalComp
+refine lowComp =
   snd $ rewriteComp DemandReturn lowComp
 
 rewriteComp :: Demand -> LC.Comp -> (IntSet.IntSet, LC.FinalComp)

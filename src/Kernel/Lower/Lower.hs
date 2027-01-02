@@ -36,10 +36,10 @@ import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Target
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Lower.CoercionCancel qualified as CoercionCancel
-import Kernel.Lower.DeadLetElim qualified as DeadLetElim
 import Kernel.Lower.FreeMallocCancel qualified as FreeMallocCancel
 import Kernel.Lower.HoistStackAlloc qualified as HoistStackAlloc
 import Kernel.Lower.MallocFreeCancel qualified as MallocFreeCancel
+import Kernel.Lower.RefineBindings qualified as RefineBindings
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.BasePrimType qualified as BPT
@@ -170,7 +170,7 @@ optimize h = do
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
     >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)
     >=> return . CoercionCancel.coercionCancel (dataSize h)
-    >=> return . DeadLetElim.deadLetElim
+    >=> return . RefineBindings.refine
 
 lowerStmt :: Handle -> C.CompStmt -> App (Maybe LC.Def)
 lowerStmt h stmt = do
