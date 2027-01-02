@@ -363,7 +363,7 @@ lowerComp h term k =
               { inTailPosition = inTailPosition k,
                 sendResult = \t val -> do
                   (branchPhiName, branchPhiVar) <- liftIO $ newValueLocal h "phi"
-                  return $ LC.Let branchPhiName (moveOf t val) (LC.Phi [branchPhiVar])
+                  return $ LC.Let branchPhiName (moveOf t val) (LC.Yield [branchPhiVar])
               }
       defaultCase <- lowerComp h defaultBranch' branchCont
       caseList <-

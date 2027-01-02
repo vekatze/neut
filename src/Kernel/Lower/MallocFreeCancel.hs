@@ -89,7 +89,7 @@ analyze env lowComp =
       Analysis (escape env) Nothing
     LC.Unreachable ->
       Analysis mempty Nothing
-    LC.Phi values ->
+    LC.Yield values ->
       case (phiTargetList env, values) of
         ([target], [value]) ->
           Analysis mempty (Just $! moveToTarget env target value)
@@ -191,5 +191,5 @@ cancelMallocFree report lowComp =
       lowComp
     LC.Unreachable ->
       lowComp
-    LC.Phi {} ->
+    LC.Yield {} ->
       lowComp

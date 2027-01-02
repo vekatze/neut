@@ -86,7 +86,7 @@ data Comp
   | Switch Value Comp [(Integer, Comp)] [(Ident, LowType)] Comp
   | TailCall MustTail Value [Value]
   | Unreachable -- for empty case analysis
-  | Phi [Value]
+  | Yield [Value]
   deriving (Show)
 
 type AllocID =

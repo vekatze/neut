@@ -57,6 +57,6 @@ reduce' h sub lowComp = do
       return $ LC.TailCall mustTail d' ds'
     LC.Unreachable ->
       return LC.Unreachable
-    LC.Phi ds -> do
+    LC.Yield ds -> do
       let ds' = map (substLowValue sub) ds
-      return $ LC.Phi ds'
+      return $ LC.Yield ds'

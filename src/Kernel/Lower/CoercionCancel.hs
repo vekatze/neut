@@ -69,9 +69,9 @@ rewriteComp env lowComp =
       LC.TailCall mustTail (rewriteValue env value) (map (rewriteValue env) valueList)
     LC.Unreachable ->
       LC.Unreachable
-    LC.Phi valueList -> do
+    LC.Yield valueList -> do
       let valueList' = map (rewriteValue env) valueList
-      LC.Phi valueList'
+      LC.Yield valueList'
 
 rewriteOp :: Env -> LC.Op -> LC.Op
 rewriteOp env =

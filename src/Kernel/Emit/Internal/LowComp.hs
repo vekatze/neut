@@ -72,7 +72,7 @@ emitLowComp h lowComp =
           return $ emitOp "ret void"
         Just (Join label _) ->
           return $ emitJump label
-    LC.Phi values -> do
+    LC.Yield values -> do
       case (goal h, currentLabel h) of
         (Just (Join label incomingRef), Just current) -> do
           modifyIORef' incomingRef ((current, values) :)

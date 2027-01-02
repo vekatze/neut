@@ -44,8 +44,8 @@ renderComp level comp =
       line level ("tail-call " <> renderValue value <> renderValues args)
     LC.Unreachable ->
       line level "⊥"
-    LC.Phi values ->
-      line level ("phi [" <> T.intercalate ", " (map renderValue values) <> "]")
+    LC.Yield values ->
+      line level ("yield [" <> T.intercalate ", " (map renderValue values) <> "]")
 
 renderCase :: Int -> (Integer, LC.Comp) -> Text
 renderCase level (key, branch) =

@@ -7,7 +7,7 @@ import Language.LowComp.LowComp qualified as LC
 
 data Demand
   = DemandReturn
-  | DemandPhi [Bool]
+  | DemandYield [Bool]
 
 deadLetElim :: LC.Comp -> LC.Comp
 deadLetElim lowComp =
@@ -37,7 +37,7 @@ rewriteComp demand lowComp =
       let (liveCont, cont') = rewriteComp demand cont
       let liveMask = map (\(phiTarget, _) -> IntSet.member (toInt phiTarget) liveCont) phiTargets
       let phiTargets' = filterByMask liveMask phiTargets
-      let branchDemand = DemandPhi liveMask
+      let branchDemand = DemandYield liveMask
       let (liveDefault, defaultBranch') = rewriteComp branchDemand defaultBranch
       let (caseTags, caseBranches) = unzip branchList
       let rewrittenBranchList = map (rewriteComp branchDemand) caseBranches
@@ -52,13 +52,13 @@ rewriteComp demand lowComp =
       (IntSet.unions $ usedValueSet value : map usedValueSet valueList, lowComp)
     LC.Unreachable ->
       (IntSet.empty, LC.Unreachable)
-    LC.Phi valueList ->
+    LC.Yield valueList ->
       case demand of
         DemandReturn ->
-          (usedValueListSet valueList, LC.Phi valueList)
-        DemandPhi liveMask -> do
+          (usedValueListSet valueList, LC.Yield valueList)
+        DemandYield liveMask -> do
           let valueList' = filterByMask liveMask valueList
-          (usedValueListSet valueList', LC.Phi valueList')
+          (usedValueListSet valueList', LC.Yield valueList')
 
 isDiscardable :: LC.Op -> Bool
 isDiscardable op =

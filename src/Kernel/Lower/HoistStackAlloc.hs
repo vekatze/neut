@@ -75,7 +75,7 @@ collectHoistableSlotMap dataSize lowComp =
       IntMap.empty
     LC.Unreachable ->
       IntMap.empty
-    LC.Phi {} ->
+    LC.Yield {} ->
       IntMap.empty
 
 getKnownByteSize :: DS.DataSize -> LC.StackAllocInfo -> Maybe Integer
@@ -115,7 +115,7 @@ analyzeConflicts slotMap active lowComp =
       (Nothing, IntMap.empty)
     LC.Unreachable ->
       (Nothing, IntMap.empty)
-    LC.Phi {} ->
+    LC.Yield {} ->
       (Just active, IntMap.empty)
 
 stepConflict :: IntMap.IntMap HoistableSlot -> ActiveSlotSet -> LC.Op -> (ActiveSlotSet, ConflictGraph)
@@ -242,7 +242,7 @@ rewriteComp slotAssignment physicalSlotIdentMap lowComp =
       lowComp
     LC.Unreachable ->
       lowComp
-    LC.Phi {} ->
+    LC.Yield {} ->
       lowComp
 
 prependPhysicalSlotMap :: IntMap.IntMap Ident -> IntMap.IntMap PhysicalSlot -> LC.Comp -> LC.Comp
