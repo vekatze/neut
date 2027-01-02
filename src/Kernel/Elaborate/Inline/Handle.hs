@@ -62,6 +62,7 @@ data Pending a = Pending
 data PendingTerm
   = Normalized Normal
   | RenamedTerm Ident
+  | Cursor Ident
 
 newtype Instantiation = Instantiation
   { traceRemapping :: Maybe TermTrace.Remapping

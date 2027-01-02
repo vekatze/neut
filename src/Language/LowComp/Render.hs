@@ -22,7 +22,7 @@ renderDef (name, LC.DefContent {codType = codType, params = params, body = body}
     <> renderComp 1 body
     <> "}"
 
-renderComp :: Int -> LC.Comp -> Text
+renderComp :: Int -> LC.FinalComp -> Text
 renderComp level comp =
   case comp of
     LC.Return value ->
@@ -33,21 +33,31 @@ renderComp level comp =
       line level ("let " <> toText' x <> " = " <> renderOp op) <> renderComp level cont
     LC.Perform op cont ->
       line level (renderOp op) <> renderComp level cont
-    LC.Switch value defaultBranch caseList _ cont ->
+    LC.Switch value defaultBranch caseList cont ->
       line level ("switch " <> renderValue value <> " {")
-        <> T.concat (map (renderCase level) caseList)
-        <> line level "| default =>"
-        <> renderComp (level + 1) defaultBranch
-        <> line level "}"
-        <> renderComp level cont
+        <> renderBranches level defaultBranch caseList cont
     LC.TailCall _ value args ->
       line level ("tail-call " <> renderValue value <> renderValues args)
     LC.Unreachable ->
       line level "⊥"
-    LC.Phi values ->
-      line level ("phi [" <> T.intercalate ", " (map renderValue values) <> "]")
+    LC.Yield values ->
+      line level ("yield [" <> T.intercalate ", " (map renderValue values) <> "]")
 
-renderCase :: Int -> (Integer, LC.Comp) -> Text
+renderBranches :: Int -> LC.FinalComp -> [(Integer, LC.FinalComp)] -> LC.SwitchCont -> Text
+renderBranches level defaultBranch caseList cont =
+  T.concat (map (renderCase level) caseList)
+    <> line level "| default =>"
+    <> renderComp (level + 1) defaultBranch
+    <> line level "}"
+    <> case cont of
+      LC.Bind _ body ->
+        renderComp level body
+      LC.Dispatch nextDefault nextCases nextCont ->
+        line level "dispatch {" <> renderBranches level nextDefault nextCases nextCont
+      LC.Forward ->
+        line level "forward"
+
+renderCase :: Int -> (Integer, LC.FinalComp) -> Text
 renderCase level (key, branch) =
   line level ("| <Int " <> tshow key <> "> =>") <> renderComp (level + 1) branch
 

@@ -417,7 +417,7 @@ emitDefinition ::
   LT.LowType ->
   Builder ->
   Builder ->
-  LC.Comp ->
+  LC.FinalComp ->
   IO [Builder]
 emitDefinition h gensymHandle isInternal maybeName extraAttributes retType name args asm = do
   let attributes = archFunctionAttributes (getArch h) ++ extraAttributes

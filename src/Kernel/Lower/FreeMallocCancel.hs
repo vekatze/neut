@@ -44,7 +44,7 @@ data Terminal
   | TerminalReturnVoid
   | TerminalTailCall Bool LC.Value [LC.Value]
   | TerminalUnreachable
-  | TerminalPhi (IORef [LC.Value])
+  | TerminalYield (IORef [LC.Value])
 
 data Segment = Segment
   { segmentItems :: IntMap.IntMap Item,
@@ -106,7 +106,7 @@ collectItems pos acc lowComp =
           collectItems (pos + 1) ((pos, FreeItem ptr size op droppedRef) : acc) cont
         _ ->
           collectItems (pos + 1) ((pos, PlainCont op) : acc) cont
-    LC.Switch d defaultBranch ces phiTargets cont -> do
+    LC.Switch d defaultBranch ces (LC.Join phiTargets cont) -> do
       defaultSegment <- toSegment defaultBranch
       caseSegments <- forM ces $ \(c, e) -> do
         e' <- toSegment e
@@ -124,9 +124,9 @@ collectItems pos acc lowComp =
       return (reverse acc, TerminalTailCall mustTail f args)
     LC.Unreachable ->
       return (reverse acc, TerminalUnreachable)
-    LC.Phi values -> do
+    LC.Yield values -> do
       valuesRef <- newIORef values
-      return (reverse acc, TerminalPhi valuesRef)
+      return (reverse acc, TerminalYield valuesRef)
 
 fromSegment :: Segment -> IO LC.Comp
 fromSegment segment = do
@@ -139,8 +139,8 @@ fromSegment segment = do
       return $ LC.TailCall mustTail f args
     TerminalUnreachable ->
       return LC.Unreachable
-    TerminalPhi valuesRef ->
-      LC.Phi <$> readIORef valuesRef
+    TerminalYield valuesRef ->
+      LC.Yield <$> readIORef valuesRef
   body <- foldM prependItem terminal (reverse (IntMap.elems (segmentItems segment)))
   frees <- readIORef (sunkFrees segment)
   return $ foldr LC.Perform body frees
@@ -172,7 +172,7 @@ prependItem cont item =
         e' <- fromSegment e
         return (c, e')
       phiTargets <- readIORef (switchPhiTargets switch)
-      return $ LC.Switch (switchValue switch) defaultBranch ces phiTargets cont
+      return $ LC.Switch (switchValue switch) defaultBranch ces (LC.Join phiTargets cont)
 
 process :: MatchMode -> Leftover -> GensymHandle.Handle -> Segment -> IO ()
 process matchMode leftover gensymHandle segment =
@@ -471,7 +471,7 @@ appendCapturedValue (branch, capture) =
       Nothing
     CaptureFound commit value ->
       case segmentTerminal branch of
-        TerminalPhi valuesRef ->
+        TerminalYield valuesRef ->
           Just $ do
             commit
             modifyIORef' valuesRef (++ [value])

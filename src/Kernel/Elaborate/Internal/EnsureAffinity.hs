@@ -433,16 +433,19 @@ analyzeDecisionTree ::
   App [AffineConstraint]
 analyzeDecisionTree h tree =
   case tree of
-    DT.Leaf _ letSeq body -> do
-      (cs1, h') <- analyzeLet h letSeq
-      cs2 <- analyze h' body
-      return $ cs1 ++ cs2
+    DT.Leaf _ body ->
+      analyze h body
     DT.Unreachable -> do
       return []
     DT.Switch (_, cursorType) caseList -> do
       cs1 <- analyzeType h cursorType
       cs2 <- analyzeClauseList h caseList
       return $ cs1 ++ cs2
+    DT.Select tag selector cont -> do
+      cs1 <- analyzeDecisionTree h selector
+      (cs2, h') <- analyzeBinder h [tag]
+      cs3 <- analyzeDecisionTree h' cont
+      return $ cs1 ++ cs2 ++ cs3
 
 analyzeClauseList ::
   Handle ->

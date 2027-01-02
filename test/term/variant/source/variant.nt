@@ -1,5 +1,6 @@
 import {
   core::debug {assert},
+  core::int.io {print-int-line},
 }
 
 data nat {
@@ -354,8 +355,6 @@ define literal-match-in-cons(xs: list(int)) -> int {
     20
   | Cons(_, _) =>
     333
-  | Cons(4, _) =>
-    40
   }
 }
 
@@ -413,12 +412,10 @@ define literal-match-narrow-N(x: &int8) -> int {
   }
 }
 
-define literal-match-first-wins(x: int) -> int {
+define literal-match-with-negative(x: int) -> int {
   match x {
   | 1 =>
     10
-  | 1 =>
-    20
   | -1 =>
     30
   | _ =>
@@ -564,9 +561,9 @@ define test-literal-match-width() -> unit {
   let r on min8 = literal-match-narrow-N(min8);
   let _ = min8;
   assert("&int8: -128", eq-int(r, 1));
-  assert("first clause wins", eq-int(literal-match-first-wins(1), 10));
-  assert("negative label", eq-int(literal-match-first-wins(-1), 30));
-  assert("fallback", eq-int(literal-match-first-wins(2), 50));
+  assert("positive label", eq-int(literal-match-with-negative(1), 10));
+  assert("negative label", eq-int(literal-match-with-negative(-1), 30));
+  assert("fallback", eq-int(literal-match-with-negative(2), 50));
 }
 
 define literal-match-in-cons-N(xs: &list(int)) -> int {
@@ -579,8 +576,6 @@ define literal-match-in-cons-N(xs: &list(int)) -> int {
     20
   | Cons(k, _) =>
     *k
-  | Cons(4, _) =>
-    40
   }
 }
 
@@ -843,7 +838,171 @@ define test-known-head-kept() -> unit {
   assert("known nested head kept, false", eq-int(known-nested-head-kept(*"abc", False), 6));
 }
 
+data result {
+| Bad(empty)
+| Good(int)
+}
+
+define absurd<a>(x: empty) -> a {
+  match x {}
+}
+
+define absurd-two(x: empty, y: empty) -> int {
+  match x, y {}
+}
+
+define absurd-wildcard(x: empty) -> int {
+  match x {
+  | _ =>
+    1
+  }
+}
+
+define add-results(r: result, s: result) -> int {
+  match r, s {
+  | Good(a), Good(b) =>
+    add-int(a, b)
+  | Bad(e), Good(_) =>
+    absurd-wildcard(e)
+  | Bad(e1), Bad(e2) =>
+    absurd-two(e1, e2)
+  | _, Bad(e) =>
+    absurd(e)
+  }
+}
+
+define add-results-N(r: &result, s: &result) -> int {
+  case r, s {
+  | Good(a), Good(b) =>
+    add-int(*a, *b)
+  | Bad(e), _ =>
+    case e {}
+  | _, Bad(e) =>
+    case e {}
+  }
+}
+
+define test-empty-type() -> unit {
+  assert("empty type in a match", eq-int(add-results(Good(1), Good(2)), 3));
+  let r = Good(3);
+  let s = Good(4);
+  let v on r, s = add-results-N(r, s);
+  let _ = r;
+  let _ = s;
+  assert("empty type in a case", eq-int(v, 7));
+}
+
+define print-and-return(n: int, xs: list(int)) -> list(int) {
+  print-int-line(n);
+  xs
+}
+
+define match-effectful-scrutinees() -> int {
+  match print-and-return(1, Nil), print-and-return(2, Nil), List::[5] {
+  | _, _, Cons(a, _) =>
+    a
+  | _, _, Nil =>
+    0
+  }
+}
+
+define test-scrutinee-order() -> unit {
+  assert("scrutinees are evaluated in order", eq-int(match-effectful-scrutinees(), 5));
+}
+
+data shape {
+| Grow(shape, int, shape)
+| Single(int)
+| Double(int, int)
+}
+
+define match-shapes-repeatedly(x: &shape, y: &shape) -> int {
+  case x, y {
+  | _, Grow(Grow(_, _, _), _, _) =>
+    101
+  | Grow(_, _, Double(_, _)), _ =>
+    102
+  | _, _ =>
+    case x, y {
+    | _, Grow(Grow(_, _, _), _, _) =>
+      91
+    | Grow(_, _, Double(_, _)), _ =>
+      92
+    | _, _ =>
+      case x, y {
+      | _, Grow(Grow(_, _, _), _, _) =>
+        81
+      | Grow(_, _, Double(_, _)), _ =>
+        82
+      | _, _ =>
+        case x, y {
+        | _, Grow(Grow(_, _, _), _, _) =>
+          71
+        | Grow(_, _, Double(_, _)), _ =>
+          72
+        | _, _ =>
+          case x, y {
+          | _, Grow(Grow(_, _, _), _, _) =>
+            61
+          | Grow(_, _, Double(_, _)), _ =>
+            62
+          | _, _ =>
+            case x, y {
+            | _, Grow(Grow(_, _, _), _, _) =>
+              51
+            | Grow(_, _, Double(_, _)), _ =>
+              52
+            | _, _ =>
+              case x, y {
+              | _, Grow(Grow(_, _, _), _, _) =>
+                41
+              | Grow(_, _, Double(_, _)), _ =>
+                42
+              | _, _ =>
+                case x, y {
+                | _, Grow(Grow(_, _, _), _, _) =>
+                  31
+                | Grow(_, _, Double(_, _)), _ =>
+                  32
+                | _, _ =>
+                  case x, y {
+                  | _, Grow(Grow(_, _, _), _, _) =>
+                    21
+                  | Grow(_, _, Double(_, _)), _ =>
+                    22
+                  | _, _ =>
+                    case x, y {
+                    | _, Grow(Grow(_, _, _), _, _) =>
+                      11
+                    | Grow(_, _, Double(_, _)), _ =>
+                      12
+                    | _, _ =>
+                      0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+define test-shared-clause() -> unit {
+  pin x = Single(1);
+  pin y = Grow(Single(2), 3, Double(4, 5));
+  let v1 = match-shapes-repeatedly(x, y);
+  let v2 = match-shapes-repeatedly(y, x);
+  assert("the fallback clause is selected at every level", eq-int(v1, 0));
+  assert("the second clause is selected at the outermost level", eq-int(v2, 102));
+}
+
 define main() -> unit {
+  test-shared-clause();
+  test-scrutinee-order();
+  test-empty-type();
   test-syntax();
   test-record-update();
   test-record-update-copied();

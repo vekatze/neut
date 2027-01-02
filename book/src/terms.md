@@ -1820,6 +1820,8 @@ A pattern that binds a `+` field of a constructor carries the same `+`, as in `|
 
 An integer pattern requires its scrutinee to have an integer type.
 
+Unreachable clauses are rejected.
+
 ### Semantics
 
 The semantics of `match` is the same as the semantics of ordinary pattern matching, except that ADT values are _consumed_ after branching.

@@ -561,7 +561,7 @@ selectSwitchClause keyValue fallback clauses =
 
 makeSwitchLeaf :: Hint -> TM.Term -> DT.DecisionTree TM.Type TM.Term
 makeSwitchLeaf m body =
-  DT.Leaf [] [] (m :< TM.CodeElim noTrace body)
+  DT.Leaf [] (m :< TM.CodeElim noTrace body)
 
 makeSwitchClause :: Hint -> SwitchClause -> DT.Case TM.Type TM.Term
 makeSwitchClause m (SwitchClause key body) =

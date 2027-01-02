@@ -81,12 +81,14 @@ removeBinders binders zs =
 freeVarsDecisionTree :: DT.DecisionTree WT.WeakType WT.WeakTerm -> S.Set Ident
 freeVarsDecisionTree tree =
   case tree of
-    DT.Leaf _ letSeq e ->
-      freeVars (WT.fromLetSeq letSeq e)
+    DT.Leaf _ e ->
+      freeVars e
     DT.Unreachable ->
       S.empty
     DT.Switch _ (fallbackClause, clauseList) ->
       S.unions $ freeVarsDecisionTree fallbackClause : map freeVarsCase clauseList
+    DT.Select tag selector cont ->
+      S.union (freeVarsDecisionTree selector) (removeBinders [tag] (freeVarsDecisionTree cont))
 
 freeVarsCase :: DT.Case WT.WeakType WT.WeakTerm -> S.Set Ident
 freeVarsCase decisionCase = do

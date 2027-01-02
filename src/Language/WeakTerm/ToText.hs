@@ -300,10 +300,9 @@ renderDataElim kit isNoetic xets tree = do
 renderDecisionTree :: Kit -> DT.DecisionTree WT.WeakType WT.WeakTerm -> T.Text
 renderDecisionTree kit tree =
   case tree of
-    DT.Leaf xs letSeq cont -> do
+    DT.Leaf xs cont -> do
       let leafVars = T.intercalate ", " (map (showVariable (distinctVars kit)) xs)
       indentText (level kit) ("leaf " <> inBracket leafVars <> " {")
-        <> renderLeafLetSeq (atLevel kit (level kit + 1)) letSeq
         <> "\n"
         <> toTextIndented (atLevel kit (level kit + 1)) cont
         <> "\n"
@@ -322,21 +321,14 @@ renderDecisionTree kit tree =
         <> renderDecisionTree (atLevel kit (level kit + 1)) fallbackClause
         <> "\n"
         <> indentText (level kit) "}"
-
-renderLeafLetSeq :: Kit -> [(BinderF WT.WeakType, WT.WeakTerm)] -> T.Text
-renderLeafLetSeq kit letSeq =
-  T.concat (map (renderLeafLet kit) letSeq)
-
-renderLeafLet :: Kit -> (BinderF WT.WeakType, WT.WeakTerm) -> T.Text
-renderLeafLet kit ((_, k, x, t), e) = do
-  let binding =
-        showVarWithKind (distinctVars kit) k x
-          <> ": "
-          <> toTextType t
-          <> " = "
-          <> toTextIndented (atLevel kit 0) e
-  "\n"
-    <> indentText (level kit) binding
+    DT.Select (_, _, tag, _) selector cont ->
+      indentText (level kit) ("select " <> showVariable (distinctVars kit) tag <> " {")
+        <> "\n"
+        <> renderDecisionTree (atLevel kit (level kit + 1)) selector
+        <> "\n"
+        <> indentText (level kit) "}"
+        <> "\n"
+        <> renderDecisionTree kit cont
 
 renderDecisionCase :: Kit -> DT.Case WT.WeakType WT.WeakTerm -> T.Text
 renderDecisionCase kit decisionCase =

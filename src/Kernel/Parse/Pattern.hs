@@ -6,11 +6,14 @@ module Kernel.Parse.Pattern
     Specializer (..),
     new,
     getHeadConstructors,
+    coversAllConstructors,
     swapColumn,
     getClauseBody,
     mapMaybeRowM,
     consRow,
     unconsRow,
+    getRows,
+    eraseBinders,
   )
 where
 
@@ -23,6 +26,7 @@ import Kernel.Parse.Vector qualified as Vector
 import Language.Common.Arity qualified as Arity
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
+import Language.Common.GlobalName (ConsCount)
 import Language.Common.Ident
 import Language.Common.IsConstLike
 import Language.Common.Literal qualified as L
@@ -39,7 +43,9 @@ data Pattern
 data ConsInfo = ConsInfo
   { consDD :: DD.DefiniteDescription,
     isConstLike :: IsConstLike,
+    consCount :: ConsCount,
     disc :: D.Discriminant,
+    dataDD :: DD.DefiniteDescription,
     dataArity :: Arity.Arity,
     consImpParamNames :: [T.Text],
     consArity :: Arity.Arity,
@@ -76,6 +82,24 @@ unconsRow (MakePatternMatrix mat) = do
   (headRow, rest) <- V.uncons mat
   return (headRow, MakePatternMatrix rest)
 
+getRows :: PatternMatrix a -> [PatternRow a]
+getRows (MakePatternMatrix rows) =
+  V.toList rows
+
+eraseBinders :: Pattern -> Pattern
+eraseBinders pat =
+  case pat of
+    Var {} ->
+      WildcardVar
+    WildcardVar ->
+      WildcardVar
+    Cons consInfo -> do
+      let impBinders' = map (const Nothing) (impBinders consInfo)
+      let args' = map (fmap eraseBinders) (args consInfo)
+      Cons $ consInfo {impBinders = impBinders', args = args'}
+    Literal _ ->
+      pat
+
 new :: [PatternRow a] -> PatternMatrix a
 new rows =
   MakePatternMatrix $ V.fromList rows
@@ -85,6 +109,23 @@ getHeadConstructors ::
   [(Hint, Specializer)]
 getHeadConstructors (MakePatternMatrix rows) = do
   getColumnConstructors $ mapMaybe getHeadConstructors' $ V.toList rows
+
+coversAllConstructors :: [(Hint, Specializer)] -> Bool
+coversAllConstructors headConstructors =
+  case headConstructors of
+    (_, ConsSpecializer consInfo) : _ ->
+      length headConstructors == consCount consInfo
+        && all (isConstructorOf (dataDD consInfo) . snd) headConstructors
+    _ ->
+      False
+
+isConstructorOf :: DD.DefiniteDescription -> Specializer -> Bool
+isConstructorOf dd specializer =
+  case specializer of
+    ConsSpecializer consInfo ->
+      dataDD consInfo == dd
+    LiteralSpecializer _ ->
+      False
 
 getHeadConstructors' :: PatternRow a -> Maybe (Hint, Pattern)
 getHeadConstructors' (rows, _) =

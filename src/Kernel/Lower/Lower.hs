@@ -36,10 +36,10 @@ import Kernel.Common.Handle.Global.Platform qualified as Platform
 import Kernel.Common.Target
 import Kernel.Common.Trace qualified as Trace
 import Kernel.Lower.CoercionCancel qualified as CoercionCancel
-import Kernel.Lower.DeadLetElim qualified as DeadLetElim
 import Kernel.Lower.FreeMallocCancel qualified as FreeMallocCancel
 import Kernel.Lower.HoistStackAlloc qualified as HoistStackAlloc
 import Kernel.Lower.MallocFreeCancel qualified as MallocFreeCancel
+import Kernel.Lower.RefineBindings qualified as RefineBindings
 import Language.Common.Arity qualified as Arity
 import Language.Common.BaseLowType qualified as BLT
 import Language.Common.BasePrimType qualified as BPT
@@ -162,7 +162,7 @@ summarize h stmtList = do
   exportList <- readIORef $ exportListRef h
   return (declEnv, globalEnv, stmtList, staticTextList, Map.toList staticDataMap, exportList)
 
-optimize :: Handle -> LC.Comp -> IO LC.Comp
+optimize :: Handle -> LC.Comp -> IO LC.FinalComp
 optimize h = do
   let freeMallocCancel matchMode leftover = FreeMallocCancel.freeMallocCancel matchMode leftover (gensymHandle h)
   return . MallocFreeCancel.mallocFreeCancel
@@ -170,7 +170,7 @@ optimize h = do
     >=> freeMallocCancel FreeMallocCancel.Compatible FreeMallocCancel.SinkIntoBranches
     >=> HoistStackAlloc.hoistStackAlloc (gensymHandle h) (dataSize h)
     >=> return . CoercionCancel.coercionCancel (dataSize h)
-    >=> return . DeadLetElim.deadLetElim
+    >=> return . RefineBindings.refine
 
 lowerStmt :: Handle -> C.CompStmt -> App (Maybe LC.Def)
 lowerStmt h stmt = do
@@ -212,7 +212,7 @@ makeExposedEntry h dd (domList, cod) = do
       LC.Let resultVar (LC.Call False (LC.VarGlobal dd) callArgs) returnResult
   return $ LC.DefContent codType (zip params domTypes) body
 
-uncastValues :: Handle -> [(Ident, (LC.Value, LT.LowType))] -> LC.Comp -> App LC.Comp
+uncastValues :: Handle -> [(Ident, (LC.Value, LT.LowType))] -> LC.CompF cont -> App (LC.CompF cont)
 uncastValues h xvs cont =
   case xvs of
     [] ->
@@ -363,7 +363,7 @@ lowerComp h term k =
               { inTailPosition = inTailPosition k,
                 sendResult = \t val -> do
                   (branchPhiName, branchPhiVar) <- liftIO $ newValueLocal h "phi"
-                  return $ LC.Let branchPhiName (moveOf t val) (LC.Phi [branchPhiVar])
+                  return $ LC.Let branchPhiName (moveOf t val) (LC.Yield [branchPhiVar])
               }
       defaultCase <- lowerComp h defaultBranch' branchCont
       caseList <-
@@ -377,7 +377,7 @@ lowerComp h term k =
       rest <- sendResult k LT.slotLowType phiValue
       (castVar, castValue) <- liftIO $ newValueLocal h "cast"
       lowerValueLetCast h castVar v LT.slotLowType
-        =<< return (LC.Switch castValue defaultCase caseList [(phiName, LT.slotLowType)] rest)
+        =<< return (LC.Switch castValue defaultCase caseList (LC.Join [(phiName, LT.slotLowType)] rest))
     C.DestinationReturn dest sizeComp result ->
       liftIO (lowerDestinationReturn h dest sizeComp result)
         >>= liftIO . Reduce.reduce (reduceHandle h)
@@ -697,7 +697,7 @@ lowerValueLetCastPrimArgs h xdts cont =
       lowerValueLetCast h x d (LT.PrimNum t)
         =<< lowerValueLetCastPrimArgs h rest cont
 
-cast :: Handle -> Ident -> LC.Value -> LT.LowType -> LC.Comp -> App LC.Comp
+cast :: Handle -> Ident -> LC.Value -> LT.LowType -> LC.CompF cont -> App (LC.CompF cont)
 cast h var v lowType = do
   case lowType of
     LT.PrimNum codPrim@(PT.Int size) ->
@@ -713,13 +713,13 @@ cast h var v lowType = do
     _ -> \cont ->
       return $ LC.Let var (LC.IntToPointer v LT.slotLowType) cont
 
-narrowSlot :: Ident -> LC.Value -> PT.PrimType -> Int -> LC.Comp -> App LC.Comp
+narrowSlot :: Ident -> LC.Value -> PT.PrimType -> Int -> LC.CompF cont -> App (LC.CompF cont)
 narrowSlot var v codPrim bitSize cont =
   if bitSize == slotBitSize
     then return $ LC.Let var (moveOf (LT.PrimNum codPrim) v) cont
     else return $ LC.Let var (LC.PrimOp (PrimConvOp ConvOp.Trunc slotPrimType codPrim) [v]) cont
 
-uncast :: Handle -> Ident -> LC.Value -> LT.LowType -> LC.Comp -> App LC.Comp
+uncast :: Handle -> Ident -> LC.Value -> LT.LowType -> LC.CompF cont -> App (LC.CompF cont)
 uncast h var castedValue lowType = do
   case lowType of
     LT.PrimNum srcPrim@(PT.Int size) ->
@@ -735,7 +735,7 @@ uncast h var castedValue lowType = do
     _ -> \cont ->
       return $ LC.Let var (LC.PointerToInt castedValue LT.slotLowType) cont
 
-widenToSlot :: Ident -> LC.Value -> PT.PrimType -> Int -> LC.Comp -> App LC.Comp
+widenToSlot :: Ident -> LC.Value -> PT.PrimType -> Int -> LC.CompF cont -> App (LC.CompF cont)
 widenToSlot var v srcPrim bitSize cont =
   if bitSize == slotBitSize
     then return $ LC.Let var (moveOf LT.slotLowType v) cont

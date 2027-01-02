@@ -90,12 +90,14 @@ removeBinders binder zs =
 collectDecisionTree :: DT.DecisionTree TM.Type TM.Term -> [(Hint, Ident)]
 collectDecisionTree tree =
   case tree of
-    DT.Leaf _ letSeq e ->
-      collect (TM.fromLetSeq letSeq e)
+    DT.Leaf _ e ->
+      collect e
     DT.Unreachable ->
       []
     DT.Switch _ caseList ->
       collectCaseList caseList
+    DT.Select tag selector cont ->
+      collectDecisionTree selector ++ removeBinders [tag] (collectDecisionTree cont)
 
 collectCaseList :: DT.CaseList TM.Type TM.Term -> [(Hint, Ident)]
 collectCaseList (fallbackClause, clauseList) = do

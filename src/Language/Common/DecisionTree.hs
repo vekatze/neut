@@ -6,12 +6,15 @@ module Language.Common.DecisionTree
     getConstructors,
     isUnreachable,
     isLiteralCase,
+    getCaseBody,
+    getSwitchedCursors,
     findCase,
   )
 where
 
 import Binary.Derive (deriveBinary)
 import Data.Maybe (catMaybes)
+import Data.Set qualified as S
 import Language.Common.Binder
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Discriminant qualified as D
@@ -22,9 +25,10 @@ import Logger.Hint
 
 -- t: type parameter, a: term parameter
 data DecisionTree t a
-  = Leaf [Ident] [(BinderF t, a)] a
+  = Leaf [Ident] a
   | Unreachable
   | Switch (Ident, t) (CaseList t a)
+  | Select (BinderF t) (DecisionTree t a) (DecisionTree t a)
   deriving (Functor, Foldable, Traversable)
 
 type CaseList t a = (DecisionTree t a, [Case t a])
@@ -70,6 +74,26 @@ isLiteralCase decisionCase =
       True
     ConsCase {} ->
       False
+
+getCaseBody :: Case t a -> DecisionTree t a
+getCaseBody decisionCase =
+  case decisionCase of
+    ConsCase (ConsCaseRecord {cont}) ->
+      cont
+    LiteralCase _ _ cont ->
+      cont
+
+getSwitchedCursors :: DecisionTree t a -> S.Set Ident
+getSwitchedCursors tree =
+  case tree of
+    Leaf {} ->
+      S.empty
+    Unreachable ->
+      S.empty
+    Switch (cursor, _) (fallbackTree, caseList) ->
+      S.insert cursor $ foldMap getSwitchedCursors $ fallbackTree : map getCaseBody caseList
+    Select _ selector cont ->
+      S.union (getSwitchedCursors selector) (getSwitchedCursors cont)
 
 findCase :: D.Discriminant -> Case t a -> Maybe ([Ident], [(Ident, t)], DecisionTree t a)
 findCase consDisc decisionCase =

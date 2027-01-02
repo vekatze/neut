@@ -148,13 +148,15 @@ chainOfTypeBinder tenv binder ts =
 chainOfDecisionTree :: ChainEnv -> Hint -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree tenv m tree =
   case tree of
-    DT.Leaf xs letSeq e -> do
-      concatMap (chainOfVar tenv m) xs ++ chainOf' tenv (TM.fromLetSeq letSeq e)
+    DT.Leaf xs e -> do
+      concatMap (chainOfVar tenv m) xs ++ chainOf' tenv e
     DT.Unreachable ->
       []
     DT.Switch (cursor, _) caseList ->
       -- the cursor must be treated as an immediate
       (m, VK.normal, cursor, m :< TM.Tau) : chainOfCaseList tenv m caseList
+    DT.Select tag selector cont ->
+      chainOfDecisionTree tenv m selector ++ chainOfDecisionTree' tenv m [tag] cont
 
 chainOfDecisionTree' :: ChainEnv -> Hint -> [BinderF TM.Type] -> DT.DecisionTree TM.Type TM.Term -> [BinderF TM.Type]
 chainOfDecisionTree' tenv m xts tree =

@@ -1,5 +1,6 @@
 module Language.Common.GlobalName
   ( GlobalName (..),
+    ConsCount,
     getIsConstLike,
     isNullary,
     disableConstLikeFlag,
@@ -17,6 +18,9 @@ import Language.Common.PrimOp
 import Language.Common.PrimType qualified as PT
 import Language.Common.RuleKind (RuleKind)
 
+type ConsCount =
+  Int
+
 data GlobalName
   = TopLevelFuncTerm Arity IsConstLike IsDestinationPassing
   | TopLevelMetaTerm Arity
@@ -24,7 +28,7 @@ data GlobalName
   | PrimType PT.PrimType
   | PrimOp PrimOp
   | Data Arity [(DD.DefiniteDescription, GlobalName)] IsConstLike
-  | DataIntro Arity [T.Text] [IsSourceArg] D.Discriminant IsConstLike
+  | DataIntro DD.DefiniteDescription Arity [T.Text] [IsSourceArg] ConsCount D.Discriminant IsConstLike
   | Rule RuleKind
   | Trope
   | Namespace
@@ -38,7 +42,7 @@ getIsConstLike gn =
       isConstLike
     Data _ _ isConstLike ->
       isConstLike
-    DataIntro _ _ _ _ isConstLike ->
+    DataIntro _ _ _ _ _ _ isConstLike ->
       isConstLike
     Trope ->
       False
@@ -56,7 +60,7 @@ isNullary gn =
       arity == fromInt 0
     Data arity _ _ ->
       arity == fromInt 0
-    DataIntro dataArity consImpParamNames consSourceFlags _ _ ->
+    DataIntro _ dataArity consImpParamNames consSourceFlags _ _ _ ->
       dataArity == fromInt 0 && null consImpParamNames && null consSourceFlags
     Rule {} ->
       False
@@ -78,8 +82,8 @@ disableConstLikeFlag gn =
       TopLevelFuncType arity False
     Data arity consInfo _ ->
       Data arity consInfo False
-    DataIntro dataArity consImpParamNames consSourceFlags discriminant False ->
-      DataIntro dataArity consImpParamNames consSourceFlags discriminant False
+    DataIntro dataDD dataArity consImpParamNames consSourceFlags consCount discriminant False ->
+      DataIntro dataDD dataArity consImpParamNames consSourceFlags consCount discriminant False
     Trope ->
       Trope
     _ ->

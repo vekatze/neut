@@ -547,13 +547,12 @@ substTree ::
   IO (Outcome (DT.DecisionTree TM.Type TM.Term))
 substTree h env tree =
   case tree of
-    DT.Leaf xs letSeq e -> do
+    DT.Leaf xs e -> do
       let xs' = map (substLeafVar h env) xs
-      (letSeq', env') <- substLetSeq h env letSeq
-      e' <- substTerm h env' e
-      let change = release env $ changes xs' <> changeOf letSeq' <> changeOf e'
+      e' <- substTerm h env e
+      let change = changes xs' <> changeOf e'
       let xs'' = concat $ zipWith (\x x' -> valueOr [x] x') xs xs'
-      return $ build change $ DT.Leaf xs'' (valueOr letSeq letSeq') (valueOr e e')
+      return $ build change $ DT.Leaf xs'' (valueOr e e')
     DT.Unreachable ->
       return Kept
     DT.Switch (cursorVar, cursor) caseList -> do
@@ -562,6 +561,12 @@ substTree h env tree =
       caseList' <- substCaseList h env caseList
       let change = changeOf cursorVar' <> changeOf cursor' <> changeOf caseList'
       return $ build change $ DT.Switch (valueOr cursorVar cursorVar', valueOr cursor cursor') (valueOr caseList caseList')
+    DT.Select tag selector cont -> do
+      selector' <- substTree h env selector
+      (tag', env') <- substTermBinder h env tag
+      cont' <- substTree h env' cont
+      let change = release env $ changeOf selector' <> changeOf tag' <> changeOf cont'
+      return $ build change $ DT.Select (valueOr tag tag') (valueOr selector selector') (valueOr cont cont')
 
 substCaseList ::
   Handle ->

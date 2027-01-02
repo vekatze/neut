@@ -10,9 +10,11 @@ import Control.Comonad.Cofree hiding (section)
 import Control.Monad
 import Control.Monad.Except (liftEither)
 import Control.Monad.IO.Class (MonadIO (liftIO))
+import Data.Foldable (toList)
 import Data.HashMap.Strict qualified as Map
 import Data.IORef
 import Data.Maybe (catMaybes)
+import Data.Set qualified as S
 import Data.Text qualified as T
 import Data.Vector qualified as V
 import Kernel.Common.Handle.Global.ModulePath (renderDD)
@@ -30,9 +32,11 @@ import Language.Common.DecisionTree qualified as DT
 import Language.Common.DefiniteDescription qualified as DD
 import Language.Common.Ident
 import Language.Common.Ident.Reify qualified as Ident
+import Language.Common.Literal qualified as L
 import Language.Common.Noema qualified as N
 import Language.Common.VarKind qualified as VK
 import Language.WeakTerm.CreateHole qualified as WT
+import Language.WeakTerm.WeakPrimValue qualified as WPV
 import Language.WeakTerm.WeakTerm qualified as WT
 import Logger.Hint
 
@@ -40,13 +44,70 @@ import Logger.Hint
 --   https://dl.acm.org/doi/10.1145/1411304.1411311
 compilePatternMatrix ::
   H.Handle ->
+  Hint ->
   N.IsNoetic ->
   V.Vector (Hint, Ident) ->
-  PAT.PatternMatrix ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm) ->
+  PAT.PatternMatrix Clause ->
   App (DT.DecisionTree WT.WeakType WT.WeakTerm)
-compilePatternMatrix h isNoetic occurrences mat = do
+compilePatternMatrix h m isNoetic occurrences mat = do
+  let rows = PAT.getRows mat
+  let indexedRows = zip [0 ..] rows
+  selector <- compileRows h True occurrences $ map (toSelectorRow m) indexedRows
+  let leafIndices = getLeafIndices selector
+  let reachableIndices = S.fromList leafIndices
+  ensureClauseReachability indexedRows reachableIndices
+  let hasDuplicateIndices = length leafIndices > S.size reachableIndices
+  if hasDuplicateIndices
+    then do
+      tag <- liftIO $ Gensym.newIdentFromText (H.gensymHandle h) "tag"
+      let tagType = WT.intType m
+      clauseList <- mapM (compileSelectedRow h isNoetic occurrences) indexedRows
+      return $
+        DT.Select (m, VK.normal, tag, tagType) selector $
+          DT.Switch (tag, tagType) (DT.Unreachable, clauseList)
+    else compileRows h isNoetic occurrences rows
+
+type Clause =
+  ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm)
+
+type ClauseRow =
+  PAT.PatternRow Clause
+
+type ClauseIndex =
+  Integer
+
+toSelectorRow :: Hint -> (ClauseIndex, ClauseRow) -> ClauseRow
+toSelectorRow m (i, (patterns, _)) =
+  (fmap (fmap PAT.eraseBinders) patterns, ([], [], m :< WT.Prim (WPV.Int (WT.intType m) i)))
+
+getLeafIndices :: DT.DecisionTree WT.WeakType WT.WeakTerm -> [ClauseIndex]
+getLeafIndices selector =
+  [i | _ :< WT.Prim (WPV.Int _ i) <- toList selector]
+
+ensureClauseReachability :: [(ClauseIndex, ClauseRow)] -> S.Set ClauseIndex -> App ()
+ensureClauseReachability indexedRows reachableIndices =
+  forM_ indexedRows $ \(i, (patterns, (_, _, mBody :< _))) ->
+    when (S.notMember i reachableIndices) $
+      raiseError (maybe mBody (fst . fst) (V.uncons patterns)) "This clause is unreachable"
+
+compileSelectedRow ::
+  H.Handle ->
+  N.IsNoetic ->
+  V.Vector (Hint, Ident) ->
+  (ClauseIndex, ClauseRow) ->
+  App (DT.Case WT.WeakType WT.WeakTerm)
+compileSelectedRow h isNoetic occurrences (i, row@(_, (_, _, mBody :< _))) =
+  DT.LiteralCase mBody (L.Int i) <$> compileRows h isNoetic occurrences [row]
+
+compileRows ::
+  H.Handle ->
+  N.IsNoetic ->
+  V.Vector (Hint, Ident) ->
+  [ClauseRow] ->
+  App (DT.DecisionTree WT.WeakType WT.WeakTerm)
+compileRows h isNoetic occurrences rows = do
   consCaseVarsRef <- liftIO $ newIORef Map.empty
-  compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat
+  compilePatternMatrix' h consCaseVarsRef isNoetic occurrences $ PAT.new rows
 
 data ConsCaseVars = ConsCaseVars
   { consImpVars :: [Ident],
@@ -78,7 +139,7 @@ compilePatternMatrix' ::
   ConsCaseVarsRef ->
   N.IsNoetic ->
   V.Vector (Hint, Ident) ->
-  PAT.PatternMatrix ([Ident], [(BinderF WT.WeakType, WT.WeakTerm)], WT.WeakTerm) ->
+  PAT.PatternMatrix Clause ->
   App (DT.DecisionTree WT.WeakType WT.WeakTerm)
 compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
   case PAT.unconsRow mat of
@@ -90,7 +151,7 @@ compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
           let occurrences' = map (\(mo, o) -> mo :< WT.Var o) $ V.toList occurrences
           cursorVars <- liftIO $ mapM (castToNoemaIfNecessary h isNoetic) occurrences'
           letSeq <- liftIO $ asLetSeq h $ zip usedVars cursorVars
-          return $ DT.Leaf freedVars (letSeq ++ innerLetSeq) body
+          return $ DT.Leaf freedVars $ WT.fromLetSeq (letSeq ++ innerLetSeq) body
         Left (mCol, i) -> do
           if i > 0
             then do
@@ -136,9 +197,12 @@ compilePatternMatrix' h consCaseVarsRef isNoetic occurrences mat =
                             consBinders = consBinders',
                             cont = specialDecisionTree
                           }
-              fallbackMatrix <- PATF.getFallbackMatrix h isNoetic cursor mat
               fallbackClause <-
-                compilePatternMatrix' h consCaseVarsRef isNoetic (V.tail occurrences) fallbackMatrix
+                if PAT.coversAllConstructors headConstructors
+                  then return DT.Unreachable
+                  else do
+                    fallbackMatrix <- PATF.getFallbackMatrix h isNoetic cursor mat
+                    compilePatternMatrix' h consCaseVarsRef isNoetic (V.tail occurrences) fallbackMatrix
               t <- liftIO $ WT.createTypeHole (H.gensymHandle h) mCursor []
               return $ DT.Switch (cursor, t) (fallbackClause, clauseList)
 
